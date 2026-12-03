@@ -26,6 +26,8 @@ src/aise/trace/graph.py    traceability graph (trace.json per showcase)
 src/aise/ui/app.py         Streamlit UI: chat + artefact tabs
 showcases/<name>/          generated artefacts per showcase project
 tests/                     tests for the environment itself (no LLM calls)
+docs/                      decisions, report notes, AI log, architecture (see Documentation duty)
+.claude/commands/          /log, /decision, /showcase
 ```
 
 ## Commands
@@ -40,5 +42,26 @@ AISE_MOCK=1 streamlit run src/aise/ui/app.py   # replay cached LLM answers only
 - Python 3.11+, type hints, Pydantic models for all agent outputs.
 - Keep agent instructions in the agent module as a module-level `INSTRUCTIONS` string.
 - Tests in `tests/` must not call the LLM. Use fake outputs.
-- LLM: only `deepseek/deepseek-v4.1-flash-1017` via OpenRouter (course rule, daily budget). Never hardcode the key; never commit `.env`.
-- Small commits. Log notable AI-assisted work in `docs/ai-log.md` (needed for the individual reports).
+- LLM: only `deepseek/deepseek-v4.1-flash-1017` via OpenRouter (course rule, daily budget). Never hardcode the key; never read or commit `.env` (use `.env.example`).
+- Small commits with clear messages. **No AI co-author trailers** (no `Co-authored-by: Claude`, no "Generated with" lines).
+
+## Documentation duty (IMPORTANT: the individual reports depend on it)
+Each of us writes a 6-page report on the design choices, what failed, and how we used AI to build this. Record it while working, not afterwards:
+
+| When | Where | What |
+|---|---|---|
+| A design or architecture choice is made or changed | `docs/decisions.md` | New `Dn` entry (Context / Decision / Why / Consequences). Never delete: mark old ones `superseded by Dn`. |
+| An agent or phase works well or badly, a limit shows up | `docs/report-notes.md` under P1 to P7 | Date, what happened, evidence (file, commit, screenshot). Record failures honestly. |
+| Any task done with an AI assistant | `docs/ai-log.md` | One row: date, who, tool + mode (prompting, completion, agentic), task, what worked / failed. |
+| Architecture changes (agents, tools, data flow) | `docs/architecture.md` | Keep the diagram current (needed for C4). |
+
+**Definition of done** for every task: `pytest` passes, the docs above are updated, then commit. At the end of a session run `/log`.
+If you are unsure whether something is a decision worth recording: record it, briefly.
+
+## Grading criteria to keep in mind
+C1 phases beyond coding · C2 artefacts stay aligned under change · C3 usability · C4 documented agent architecture · C5 developer connected to the code (navigate requirement ↔ diagram ↔ code) · C6 three showcases end to end · C7 artefact quality (a test must fail on an injected bug). Code generation alone earns nothing.
+
+## Showcases (planned)
+- small: *Putzplan-Roulette*, CLI that assigns flat-share chores fairly, with a hall of shame (live demo)
+- medium: tbd
+- larger: *Buzzword-Bingo Live*, real-time multiplayer bingo for lectures, several services, LLM generates cards from slides
