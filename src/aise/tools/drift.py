@@ -1,0 +1,85 @@
+"""Deterministic drift detection: Mermaid class diagram vs. Python code (AST)."""
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+from pydantic import BaseModel
+
+CLASS_BLOCK = re.compile(r"^\s*class\s+(\w+)(?:~\w+~)?\s*\{(.*?)^\s*\}", re.S | re.M)
+CLASS_LINE = re.compile(r"^\s*class\s+(\w+)\s*$", re.M)
+MEMBER_LINE = re.compile(r"^\s*(\w+)\s*:\s*(.+)$", re.M)   # Name : +method()
+METHOD = re.compile(r"[+\-#~]?\s*(\w+)\s*\(")
+
+
+def classes_from_mermaid(text: str) -> dict[str, set[str]]:
+    classes: dict[str, set[str]] = {}
+    for name, body in CLASS_BLOCK.findall(text):
+        classes[name] = {m for line in body.splitlines() if (m := _method(line))}
+    for name in CLASS_LINE.findall(text):
+        classes.setdefault(name, set())
+    for name, member in MEMBER_LINE.findall(text):
+        if name in classes or "classDiagram" in text:
+            if m := _method(member):
+                classes.setdefault(name, set()).add(m)
+    return classes
+
+
+def _method(line: str) -> str | None:
+    m = METHOD.search(line)
+    return m[1] if m else None
+
+
+def classes_from_python(src_dir: Path) -> dict[str, set[str]]:
+    classes: dict[str, set[str]] = {}
+    for file in src_dir.rglob("*.py"):
+        try:
+            tree = ast.parse(file.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                classes[node.name] = {
+                    f.name for f in node.body
+                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and not f.name.startswith("__")
+                }
+    return classes
+
+
+class DriftReport(BaseModel):
+    only_in_design: list[str]
+    only_in_code: list[str]
+    methods_only_in_design: dict[str, list[str]]
+    methods_only_in_code: dict[str, list[str]]
+
+    @property
+    def in_sync(self) -> bool:
+        return not (self.only_in_design or self.only_in_code
+                    or self.methods_only_in_design or self.methods_only_in_code)
+
+    def summary(self) -> str:
+        if self.in_sync:
+            return "Design and code are in sync."
+        parts = []
+        if self.only_in_design:
+            parts.append(f"Classes only in design: {', '.join(self.only_in_design)}")
+        if self.only_in_code:
+            parts.append(f"Classes only in code: {', '.join(self.only_in_code)}")
+        for cls, ms in self.methods_only_in_design.items():
+            parts.append(f"{cls}: methods only in design: {', '.join(ms)}")
+        for cls, ms in self.methods_only_in_code.items():
+            parts.append(f"{cls}: methods only in code: {', '.join(ms)}")
+        return "\n".join(parts)
+
+
+def detect_drift(class_diagram: str, src_dir: Path) -> DriftReport:
+    design = classes_from_mermaid(class_diagram)
+    code = classes_from_python(src_dir)
+    shared = design.keys() & code.keys()
+    return DriftReport(
+        only_in_design=sorted(design.keys() - code.keys()),
+        only_in_code=sorted(code.keys() - design.keys()),
+        methods_only_in_design={c: sorted(design[c] - code[c]) for c in sorted(shared) if design[c] - code[c]},
+        methods_only_in_code={c: sorted(code[c] - design[c]) for c in sorted(shared) if code[c] - design[c]},
+    )
