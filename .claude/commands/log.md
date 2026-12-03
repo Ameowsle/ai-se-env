@@ -7,5 +7,6 @@ Review what was done in this session (conversation and `git diff` / recent commi
 2. `docs/report-notes.md`: add dated observations under the matching phase P1 to P7 (what the agents did well or badly, limits, failures, evidence).
 3. `docs/ai-log.md`: add one row per task done with an AI assistant (date, who, tool + mode, task, worked / failed).
 4. `docs/architecture.md`: update if agents, tools or data flow changed.
+5. `evidence/`: if something now proves a grading criterion, add or update its file and the row in `evidence/README.md`.
 
 Only record what actually happened. If you do not know who worked on something or why a choice was made, ask instead of guessing. Show a short summary of what you added.

@@ -64,3 +64,18 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 
 **D12 Streamlit UI** · 2026-12-03 · accepted
 - Why: Chat + artefact tabs in pure Python, fast to build; a polished UI is secondary per the requirements.
+
+**D13 Showcases chosen to cover one kind of change each** · 2026-12-03 · accepted (medium still open)
+- Context: C2 asks for one change of each kind (requirement, design, code). C6 asks for three projects of increasing size; the larger one should expose limits.
+- Decision: small = Putzplan-Roulette (CLI, requirement change, live demo); medium = tbd (design change); larger = Buzzword-Bingo Live (real time, several services; hand edit detected as drift, plus a bug ticket).
+- Why: Vague, everyday descriptions force the RequirementsAgent to ask questions; the three maintenance changes together cover C2 instead of repeating the same kind three times.
+- Consequences: The generated bingo app must work without an API key (fixed word list), LLM-generated cards are optional.
+
+**D14 Evidence index per grading criterion** · 2026-12-03 · accepted
+- Decision: `evidence/README.md` lists, per criterion C1 to C7, what we show, where, and whether it is done. Evidence files are only created from real runs.
+- Why: With 11 days left we build towards what can be shown; the index doubles as checklist for demo and report.
+
+**D15 Issues, branches and CI for our own work** · 2026-12-03 · accepted
+- Decision: One GitHub issue per task with a criterion label, branch per issue, pull request, GitHub Actions runs the offline tests on every push.
+- Why: Two people work in parallel with AI assistants that change many files; issues split the work, CI catches breakage, the history shows who did what for the reports.
+- Consequences: Slight overhead; tiny fixes may go straight to `main`.

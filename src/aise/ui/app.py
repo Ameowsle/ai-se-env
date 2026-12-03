@@ -5,14 +5,21 @@ Start from the repo root:  streamlit run src/aise/ui/app.py
 from __future__ import annotations
 
 import html
+import sys
+from pathlib import Path
 
 import streamlit as st
 import streamlit.components.v1 as components
 
-from aise.orchestrator import PHASES, Orchestrator, Phase
+# Make `aise` importable without relying on the editable install (see CLAUDE.md, Commands).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from aise.config import get_settings  # noqa: E402
+from aise.orchestrator import PHASES, Orchestrator, Phase  # noqa: E402
 
 st.set_page_config(page_title="aise", layout="wide")
-SHOWCASES = ["todo", "library", "larger"]
+# Every folder below showcases/ is a showcase project.
+SHOWCASES = sorted(p.name for p in get_settings().showcases_dir.iterdir() if p.is_dir())
 HINTS = {
     Phase.REQUIREMENTS: "Describe the software you want, or answer the questions…",
     Phase.DESIGN: "Ask why, or request changes to the design…",

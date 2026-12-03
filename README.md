@@ -31,8 +31,19 @@ streamlit run src/aise/ui/app.py
 Every LLM answer is cached in `.cache/llm/`. With `AISE_MOCK=1` the environment replays cached answers only, so a demo works without network or budget.
 
 ## Showcases
-| Showcase | Size | Folder |
-|---|---|---|
-| To-do list | small | `showcases/todo` |
-| Library management | medium | `showcases/library` |
-| tbd | larger | `showcases/larger` |
+| Showcase | Size | Folder | Status |
+|---|---|---|---|
+| Putzplan-Roulette (flat-share chore roulette, CLI) | small | `showcases/1-putzplan` | planned |
+| tbd | medium | `showcases/2-medium` | open |
+| Buzzword-Bingo Live (real-time, several services) | larger | `showcases/3-bingo` | planned |
+
+Every folder below `showcases/` appears in the UI.
+
+## Where to find what
+| | |
+|---|---|
+| Architecture: agents, tools, artefact flow | [docs/architecture.md](docs/architecture.md) |
+| Design decisions, including changed ones | [docs/decisions.md](docs/decisions.md) |
+| Evidence per grading criterion | [evidence/README.md](evidence/README.md) |
+| How we used AI to build this | [docs/ai-log.md](docs/ai-log.md) |
+| Assignment | [docs/course/](docs/course/requirements-summary.md) |
