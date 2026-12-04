@@ -10,7 +10,7 @@ from aise.agents.requirements import RequirementItem, RequirementsResult
 from aise.agents.reviewer import DesignReview, Finding
 from aise.agents.tester import TestFile, TestSuite
 from aise.config import Settings
-from aise.orchestrator import Orchestrator, Phase
+from aise.orchestrator import Orchestrator, Phase, _check_summary
 
 USE_CASES = 'flowchart LR\n    U((User)) --> UC1(["UC-1: Add item"])\n'
 CLASSES = "classDiagram\n    class TodoList {\n        +add(title)\n        +count()\n    }\n"
@@ -52,13 +52,16 @@ class Script:
     def __init__(self):
         self.queue = defaultdict(list)
         self.prompts = []
+        self.unexpected = []                    # calls nobody scripted; the fixture fails the test on them
 
     def add(self, agent: str, *outputs):
         self.queue[agent] += outputs
 
     def run(self, agent, prompt):
-        assert self.queue[agent.name], f"unexpected extra call to {agent.name}"
         self.prompts.append((agent.name, prompt))
+        if not self.queue[agent.name]:
+            self.unexpected.append(agent.name)
+            raise AssertionError(f"unexpected extra call to {agent.name}")
         out = self.queue[agent.name].pop(0)
         if isinstance(out, Exception):          # a scripted failure, e.g. the daily budget is used up
             raise out
@@ -70,7 +73,10 @@ class Script:
 
 @pytest.fixture
 def script():
-    return Script()
+    s = Script()
+    yield s
+    # the orchestrator turns every exception into a chat reply, so an extra call has to fail the test here
+    assert not s.unexpected, f"unexpected extra LLM calls: {s.unexpected}"
 
 
 @pytest.fixture
@@ -166,6 +172,8 @@ def test_inconsistent_design_is_corrected_once(designed, script):
     assert "TodoList.remove() is called but is not a method in the class diagram" in script.calls("DesignAgent")[-1]
     assert "Design check passed after one automatic correction." in reply
     assert designed.state.design_problems == []
+    # the rationale of the rejected first answer is not kept
+    assert designed.ws.read("design/rationale.md").count("## Change") == 1
 
 
 def test_remaining_problems_are_shown_and_the_developer_decides(designed, script):
@@ -292,3 +300,21 @@ def test_design_check_for_the_ui_follows_edited_requirements(designed):
     designed.update_requirements(designed.ws.read("requirements.md")
                                  + "- **REQ-2** (functional, must): The system shall remove items.\n")
     assert designed.current_design_problems() == ["REQ-2 is not realized by any design element"]
+
+
+def test_ticket_links_survive_a_design_change(designed, script):
+    designed.goto(Phase.MAINTENANCE)
+    script.add("MaintenanceAgent", ImpactAnalysis(
+        kind="change_request", summary="Add remove.", questions=[], message="Ready.",
+        changes=[ArtefactChange(artefact="design", ids=["CLS-TodoList"], description="Add remove(id)")]))
+    designed.send("Let the user remove items")
+    assert "CLS-TodoList" in designed.graph.downstream("TICKET-1")
+    script.add("DesignAgent", design_result(action="update"))
+    assert "design updated" in designed.apply_ticket()
+    assert "CLS-TodoList" in designed.graph.downstream("TICKET-1")     # the design nodes were rebuilt in between
+
+
+def test_check_summary_states_the_real_number_of_problems():
+    text = _check_summary([f"problem {n}" for n in range(27)], corrected=False)
+    assert "27 problem(s) remain" in text
+    assert "and 7 more (not listed)" in text and "problem 20" not in text

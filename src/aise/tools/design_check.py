@@ -48,7 +48,12 @@ def lint_mermaid(kind: str, source: str) -> list[str]:
     if allowed and not head.startswith(allowed):
         problems.append(f"a {kind} diagram must start with {' or '.join(allowed)}, not '{head[:30]}'")
 
-    plain = ASYNC_ARROW.sub("", QUOTED.sub('""', source))
+    # Brackets are counted in the structure only: comment lines are gone already, and in a sequence
+    # diagram everything after the colon is free text of a message or a note.
+    text = QUOTED.sub('""', "\n".join(lines))
+    if head.startswith("sequenceDiagram"):
+        text = "\n".join(line.split(":", 1)[0] for line in text.splitlines())
+    plain = ASYNC_ARROW.sub("", text)
     for opener, closer in ("()", "[]", "{}"):
         if plain.count(opener) != plain.count(closer):
             problems.append(f"unbalanced {opener}{closer}")
@@ -152,4 +157,11 @@ def check_design(diagrams: list[tuple[str, str, str]], elements: list[dict], req
                  for c in sorted(classes) if c not in class_elements]
     covered = {r for e in elements for r in e["realizes"]}
     problems += [f"{r} is not realized by any design element" for r in requirement_ids if r not in covered]
-    return problems[:MAX_PROBLEMS]
+    return problems
+
+
+def shorten(problems: list[str], limit: int = MAX_PROBLEMS) -> list[str]:
+    """At most `limit` lines for the chat, the prompt and the UI, with a note on how many were left out."""
+    if len(problems) <= limit:
+        return problems
+    return problems[:limit] + [f"and {len(problems) - limit} more (not listed)"]

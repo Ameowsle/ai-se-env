@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
 from .config import Settings, get_settings
-from .tools.design_check import check_design
+from .tools.design_check import check_design, shorten
 from .tools.drift import DriftReport, detect_drift
 from .tools.git import commit_as_agent
 from .tools.testing import TestReport, run_pytest
@@ -82,7 +82,7 @@ def _check_summary(problems: list[str], corrected: bool) -> str:
     if not problems:
         return f"✅ Design check passed{tried}."
     return (f"⚠️ Design check: {len(problems)} problem(s) remain{tried}. You can ask for a fix or approve anyway.\n"
-            + "\n".join(f"- {p}" for p in problems))
+            + "\n".join(f"- {p}" for p in shorten(problems)))
 
 
 def action(fn):
@@ -292,12 +292,13 @@ class Orchestrator:
         if r.action == "answer" or not (r.diagrams or r.removed):
             return f"{r.message}\n\n{UNCHANGED}"
 
+        fresh = r.action == "create"               # a new design replaces the rationale, a change adds to it
         self._write_design(r)
         problems, corrected, failed = self._check_design(), False, ""
         self.state.design_problems = problems      # recorded now: the correction call below may fail
         if problems:
             fix = ("An automatic check found these problems in your design. Fix them and return the "
-                   "complete design (action update).\n" + "\n".join(f"- {p}" for p in problems))
+                   "complete design (action update).\n" + "\n".join(f"- {p}" for p in shorten(problems)))
             try:
                 r2 = self._run(agent, self._ctx(design=True) + _sec("Developer", text) + _sec("Problems to fix", fix))
             except Exception as e:                 # e.g. daily budget used up: keep the first design and its warnings
@@ -308,6 +309,7 @@ class Orchestrator:
                     r = r2
                     self._write_design(r)
                     problems = self.state.design_problems = self._check_design()
+        self._write_rationale(r.rationale, fresh)   # once, for the answer that was kept
 
         after = self._design_files()
         changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
@@ -336,11 +338,12 @@ class Orchestrator:
         elements = [e.model_dump() for e in r.elements] or index["elements"]
         self.ws.write("design/index.json",
                       json.dumps({"diagrams": list(merged.values()), "elements": elements}, indent=2) + "\n")
-        if r.action == "update" and self.ws.read("design/rationale.md"):
-            self.ws.write("design/rationale.md", self.ws.read("design/rationale.md") + f"\n## Change\n{r.rationale}\n")
-        else:
-            self.ws.write("design/rationale.md", f"# Design rationale\n\n{r.rationale}\n")
         self._relink_design()
+
+    def _write_rationale(self, rationale: str, fresh: bool) -> None:
+        old = "" if fresh else self.ws.read("design/rationale.md")
+        text = old + f"\n## Change\n{rationale}\n" if old else f"# Design rationale\n\n{rationale}\n"
+        self.ws.write("design/rationale.md", text)
 
     def _design_index(self) -> dict:
         """design/index.json: kind and title of every diagram, and the elements with their requirement links."""
@@ -357,6 +360,7 @@ class Orchestrator:
 
     def _relink_design(self) -> None:
         index = self._design_index()
+        tickets = self._ticket_links()
         for kind in ("use_case", "class", "diagram"):
             self.graph.remove_kind(kind)
         sources = {d["id"]: self.ws.read(f"design/{d['id']}.mmd") for d in index["diagrams"]}
@@ -370,7 +374,17 @@ class Orchestrator:
             for did, source in sources.items():
                 if _mentions(source, e["name"]) or _mentions(source, e["id"]):
                     self.graph.link(e["id"], f"DIAG-{did}", "shown_in")
+        self._restore(tickets)
         self._relink_code()
+
+    def _ticket_links(self) -> list:
+        """Links from a ticket to what it changes. Saved before a part of the graph is rebuilt."""
+        return [link for link in self.graph.links if link.relation == "changes"]
+
+    def _restore(self, links: list) -> None:
+        for link in links:
+            if link.source in self.graph.nodes and link.target in self.graph.nodes:
+                self.graph.link(link.source, link.target, link.relation)
 
     def _history(self, phases: tuple[Phase, ...], agent: str, current: str, limit: int = 8) -> str:
         """The last messages between the developer and this agent, so that 'yes, do that' has something to
@@ -459,6 +473,7 @@ class Orchestrator:
 
     def _relink_code(self) -> None:
         """Code links come from `# Implements:` comments, so hand edits are picked up too."""
+        tickets = self._ticket_links()
         self.graph.remove_kind("file")
         for f in self.ws.files("src", "*.py"):
             self.graph.add(f, "file")
@@ -466,8 +481,10 @@ class Orchestrator:
                 for i in (x.strip() for x in m[1].split(",")):
                     if i in self.graph.nodes:
                         self.graph.link(i, f, "implemented_in")
+        self._restore(tickets)
 
     def _relink_tests(self) -> None:
+        tickets = self._ticket_links()
         self.graph.remove_kind("test")
         for f in self.ws.files("tests", "test_*.py"):
             for name, n in TEST_FN.findall(self.ws.read(f)):
@@ -475,6 +492,7 @@ class Orchestrator:
                 self.graph.add(tid, "test")
                 if f"REQ-{n}" in self.graph.nodes:
                     self.graph.link(f"REQ-{n}", tid, "verified_by")
+        self._restore(tickets)
 
     def _say(self, role: str, content: str, agent: str = "") -> None:
         self.state.chat.append(ChatMessage(role=role, content=content, agent=agent, phase=self.state.phase))

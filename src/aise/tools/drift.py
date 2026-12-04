@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-CLASS_BLOCK = re.compile(r"^\s*class\s+(\w+)(?:~\w+~)?\s*\{(.*?)^\s*\}", re.S | re.M)
+CLASS_BLOCK = re.compile(r"^\s*class\s+(\w+)(?:~\w+~)?\s*\{([^{}]*)\}", re.M)   # body on one line or many
 CLASS_LINE = re.compile(r"^\s*class\s+(\w+)\s*$", re.M)
 MEMBER_LINE = re.compile(r"^\s*(\w+)\s*:\s*(.+)$", re.M)   # Name : +method()
 METHOD = re.compile(r"[+\-#~]?\s*(\w+)\s*\(")
@@ -27,6 +27,10 @@ def classes_from_mermaid(text: str) -> dict[str, set[str]]:
 
 
 def _method(line: str) -> str | None:
+    """Method name of a member line. `created: now()` and `count = len(x)` are attributes with a default."""
+    before_call = line.split("(", 1)[0]
+    if ":" in before_call or "=" in before_call:
+        return None
     m = METHOD.search(line)
     return m[1] if m else None
 

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aise.config import get_settings  # noqa: E402
 from aise.orchestrator import PHASES, Orchestrator, Phase  # noqa: E402
+from aise.tools.design_check import shorten  # noqa: E402
 
 st.set_page_config(page_title="aise", layout="wide")
 # Every folder below showcases/ is a showcase project.
@@ -115,7 +116,7 @@ with art_col:
         if ws.files("design", "*.mmd"):
             if problems := orch.current_design_problems():
                 st.warning("Design check: these problems remain. Ask for a fix in the chat, or approve anyway.\n\n"
-                           + "\n".join(f"- {p}" for p in problems))
+                           + "\n".join(f"- {p}" for p in shorten(problems)))
             else:
                 st.success("Design check passed: diagrams are consistent and every requirement is covered.")
 
