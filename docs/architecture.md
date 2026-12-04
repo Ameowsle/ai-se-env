@@ -15,6 +15,7 @@ flowchart LR
     O --> T1[[run_pytest]]
     O --> T2[[drift check<br/>Mermaid vs AST]]
     O --> T3[[git commit as agent]]
+    O --> T4[[design check<br/>Mermaid, sequences vs classes, coverage]]
     O <--> WS[(showcases/name<br/>requirements.md, design/*.mmd,<br/>src, tests, deploy, tickets)]
     O <--> TG[(trace.json<br/>REQ → UC/CLS → file → test)]
     RA & DA & DR & CA & TA & AN & DE & MA -.-> LLM{{DeepSeek v4.1 Flash<br/>via OpenRouter}}
@@ -27,7 +28,8 @@ flowchart LR
 | Agents propose, orchestrator persists | Agents return Pydantic objects (structured output). Only the orchestrator writes files and updates the trace graph. |
 | Traceability | IDs everywhere: `REQ-n`, `UC-n`, `CLS-Name`, `# Implements:` comments in code, `test_req_<n>_` test names. The graph is rebuilt from these annotations, so hand edits are picked up. |
 | Consistency under change | Tickets (P7) get an impact analysis, then the orchestrator re-runs the affected agents in order requirements → design → code → tests → deployment, runs the tests and the drift check. |
-| Deterministic checks | Running tests and detecting drift are plain code, not LLM calls. |
+| Deterministic checks | Running tests, detecting drift and checking the design are plain code, not LLM calls. |
+| Design stays consistent | After every design change the design check runs: Mermaid structure, sequence participants and calls against the class diagram, requirement coverage. The DesignAgent gets one chance to correct; the rest is a warning for the developer. A question never changes the design. |
 | Attribution | With `AISE_AUTOCOMMIT=1`, approved artefacts are committed with the producing agent as git author and an `Approved-by: developer` trailer. |
 | Robust demo | All LLM answers are cached; `AISE_MOCK=1` replays them. |
 

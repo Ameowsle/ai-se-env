@@ -65,6 +65,7 @@ with st.sidebar:
     act(f"Approve {phase}", orch.approve)
     if phase in (Phase.DESIGN, Phase.REFINEMENT):
         act("Review design", orch.review_design)
+        act("Check design", orch.run_design_check)
     if phase == Phase.TEST:
         act("Run tests", orch.run_tests)
         act("Analyse failures", orch.analyse_failures,
@@ -110,6 +111,28 @@ with art_col:
             st.rerun()
 
     with tabs[1]:
+        # The deterministic design check (no LLM), run on the files as they are now: the banner cannot be stale.
+        if ws.files("design", "*.mmd"):
+            if problems := orch.current_design_problems():
+                st.warning("Design check: these problems remain. Ask for a fix in the chat, or approve anyway.\n\n"
+                           + "\n".join(f"- {p}" for p in problems))
+            else:
+                st.success("Design check passed: diagrams are consistent and every requirement is covered.")
+
+        # Open findings of the DesignReviewer: the developer decides per finding.
+        for n, finding in enumerate(orch.state.review, 1):
+            with st.container(border=True):
+                st.markdown(f"**Review finding {n} ({finding['severity']})** · {finding['element']}\n\n"
+                            f"{finding['problem']}\n\n*Suggestion:* {finding['suggestion']}")
+                accept, dismiss = st.columns(2)
+                if accept.button("Accept and apply", key=f"accept-{n}"):
+                    with st.spinner("DesignAgent applies the finding…"):
+                        orch.accept_finding(n)
+                    st.rerun()
+                if dismiss.button("Dismiss", key=f"dismiss-{n}"):
+                    orch.dismiss_finding(n)
+                    st.rerun()
+
         for f in ws.files("design", "*.mmd"):
             code = ws.read(f)
             st.markdown(f"**{f}**")
@@ -156,7 +179,8 @@ with art_col:
                 if hits:
                     st.markdown(f"**{kind}**: " + ", ".join(f"`{h}`" for h in hits))
             st.divider()
-            st.caption("Requirements without design: " + (", ".join(g.uncovered("requirement", "class")) or "none"))
+            st.caption("Requirements without design element: "
+                       + (", ".join(g.uncovered("requirement", "use_case", "class")) or "none"))
             st.caption("Requirements without tests: " + (", ".join(g.uncovered("requirement", "test")) or "none"))
         else:
             st.caption("Trace graph is empty. Start with P1.")

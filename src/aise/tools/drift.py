@@ -19,10 +19,10 @@ def classes_from_mermaid(text: str) -> dict[str, set[str]]:
         classes[name] = {m for line in body.splitlines() if (m := _method(line))}
     for name in CLASS_LINE.findall(text):
         classes.setdefault(name, set())
-    for name, member in MEMBER_LINE.findall(text):
-        if name in classes or "classDiagram" in text:
-            if m := _method(member):
-                classes.setdefault(name, set()).add(m)
+    # `Name : +method()` lines live outside class blocks; inside a block `x: int()` is an attribute.
+    for name, member in MEMBER_LINE.findall(CLASS_BLOCK.sub("", text)):
+        if m := _method(member):
+            classes.setdefault(name, set()).add(m)
     return classes
 
 

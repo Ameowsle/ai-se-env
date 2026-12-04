@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
 from .config import Settings, get_settings
+from .tools.design_check import check_design
 from .tools.drift import DriftReport, detect_drift
 from .tools.git import commit_as_agent
 from .tools.testing import TestReport, run_pytest
@@ -55,14 +56,33 @@ class State(BaseModel):
     phase: Phase = Phase.REQUIREMENTS
     approved: list[Phase] = Field(default_factory=list)
     chat: list[ChatMessage] = Field(default_factory=list)
+    design_problems: list[str] = Field(default_factory=list)   # left over after the automatic correction
+    review: list[dict] = Field(default_factory=list)            # open findings of the DesignReviewer
     test_report: TestReport | None = None
     pending_fix: list[dict] = Field(default_factory=list)
     pending_ticket: dict | None = None
     ticket_count: int = 0
 
 
+UNCHANGED = "_Design unchanged._"
+BUTTON = "Review decision"   # chat entries written by a button, not typed by the developer
+
+
 def _sec(title: str, body: str) -> str:
     return f"## {title}\n{body.strip() or '(none)'}\n\n"
+
+
+def _mentions(source: str, text: str) -> bool:
+    """True if `text` appears in `source` as a whole word: UC-1 is not part of UC-10, Item not of TodoItem."""
+    return bool(text) and re.search(rf"(?<!\w){re.escape(text)}(?!\w)", source) is not None
+
+
+def _check_summary(problems: list[str], corrected: bool) -> str:
+    tried = " after one automatic correction" if corrected else ""
+    if not problems:
+        return f"✅ Design check passed{tried}."
+    return (f"⚠️ Design check: {len(problems)} problem(s) remain{tried}. You can ask for a fix or approve anyway.\n"
+            + "\n".join(f"- {p}" for p in problems))
 
 
 def action(fn):
@@ -137,10 +157,44 @@ class Orchestrator:
     @action
     def review_design(self) -> str:
         r = self._run(reviewer.build_agent(), self._ctx(design=True))
-        lines = [f"- **{f.severity}** {f.element}: {f.problem} → {f.suggestion}" for f in r.findings]
+        self.state.review = [f.model_dump() for f in r.findings]
+        lines = [f"{i}. **{f.severity}** {f.element}: {f.problem} → {f.suggestion}"
+                 for i, f in enumerate(r.findings, 1)]
         if r.uncovered_requirements:
             lines.append(f"Uncovered requirements: {', '.join(r.uncovered_requirements)}")
-        return r.message + "\n\n" + "\n".join(lines)
+        hint = "\n\nAccept a finding to apply it to the design, or dismiss it." if r.findings else ""
+        return r.message + "\n\n" + "\n".join(lines) + hint
+
+    @action
+    def accept_finding(self, number: int) -> str:
+        """The developer accepts a review finding: the DesignAgent applies it to all affected diagrams."""
+        if not 1 <= number <= len(self.state.review):
+            return "No such review finding."
+        f = self.state.review[number - 1]
+        self._say("user", f"Accepted review finding {number}: {f['element']}: {f['suggestion']}", agent=BUTTON)
+        reply = self._design(f"Apply this review finding. {f['element']}: {f['problem']} "
+                             f"Suggested change: {f['suggestion']}")
+        if UNCHANGED not in reply:
+            self.state.review.pop(number - 1)
+        return reply
+
+    def dismiss_finding(self, number: int) -> None:
+        if 1 <= number <= len(self.state.review):
+            f = self.state.review.pop(number - 1)
+            self._say("user", f"Dismissed review finding: {f['element']}: {f['problem']}", agent=BUTTON)
+            self.save()
+
+    @action
+    def run_design_check(self) -> str:
+        """Re-run the deterministic design check without calling the LLM."""
+        self._last_agent = "DesignCheck"
+        self.state.design_problems = self._check_design()
+        return _check_summary(self.state.design_problems, corrected=False)
+
+    def current_design_problems(self) -> list[str]:
+        """The design check on the files as they are right now (no LLM). The UI shows this, so its
+        banner is also right after the requirements or a diagram were edited by hand."""
+        return self._check_design()
 
     @action
     def run_tests(self) -> str:
@@ -197,8 +251,13 @@ class Orchestrator:
         log = []
         for artefact in steps:
             if any(c["artefact"] == artefact for c in changes):
-                steps[artefact]()
+                reply = steps[artefact]()
+                if artefact == "design" and UNCHANGED in reply:      # the agent answered without changing anything
+                    log.append("⚠️ design NOT changed: the DesignAgent returned no change")
+                    continue
                 log.append(f"✔ {artefact} updated ({self._last_agent})")
+                if artefact == "design" and self.state.design_problems:
+                    log.append(f"⚠️ design check: {len(self.state.design_problems)} problem(s) remain")
         if self.ws.files("tests", "test_*.py"):
             log.append(self._run_tests())
         log.append(self._drift().summary())
@@ -225,28 +284,103 @@ class Orchestrator:
         return "\n\n".join(out)
 
     def _design(self, text: str) -> str:
-        r = self._run(design.build_agent(), self._ctx(design=True) + _sec("Developer", text))
-        if r.diagrams:
-            new = {f"design/{d.id}.mmd" for d in r.diagrams}
-            for old in set(self.ws.files("design", "*.mmd")) - new:
-                (self.ws.root / old).unlink()
-            for d in r.diagrams:
-                self.ws.write(f"design/{d.id}.mmd", d.mermaid)
-            self.ws.write("design/rationale.md", "# Design rationale\n\n" + r.rationale + "\n")
-            for kind in ("use_case", "class", "diagram"):
-                self.graph.remove_kind(kind)
-            for d in r.diagrams:
-                self.graph.add(f"DIAG-{d.id}", "diagram", d.title)
-            for e in r.elements:
-                self.graph.add(e.id, e.kind, e.name)
-                for req in e.realizes:
-                    if req in self.graph.nodes:
-                        self.graph.link(req, e.id, "realized_by")
-                for d in r.diagrams:
-                    if e.name in d.mermaid:
-                        self.graph.link(e.id, f"DIAG-{d.id}", "shown_in")
-            self._relink_code()
-        return f"{r.message}\n\n**Rationale:**\n{r.rationale}"
+        """P2/P3. A question changes nothing; a change is written, checked and corrected at most once."""
+        agent = design.build_agent()
+        before = self._design_files()
+        history = _sec("Recent conversation", self._history((Phase.DESIGN, Phase.REFINEMENT), agent.name, text))
+        r = self._run(agent, self._ctx(design=True) + history + _sec("Developer", text))
+        if r.action == "answer" or not (r.diagrams or r.removed):
+            return f"{r.message}\n\n{UNCHANGED}"
+
+        self._write_design(r)
+        problems, corrected, failed = self._check_design(), False, ""
+        self.state.design_problems = problems      # recorded now: the correction call below may fail
+        if problems:
+            fix = ("An automatic check found these problems in your design. Fix them and return the "
+                   "complete design (action update).\n" + "\n".join(f"- {p}" for p in problems))
+            try:
+                r2 = self._run(agent, self._ctx(design=True) + _sec("Developer", text) + _sec("Problems to fix", fix))
+            except Exception as e:                 # e.g. daily budget used up: keep the first design and its warnings
+                failed = f"The automatic correction could not run ({type(e).__name__}: {e})."
+            else:
+                corrected = True
+                if r2.action != "answer" and (r2.diagrams or r2.removed):
+                    r = r2
+                    self._write_design(r)
+                    problems = self.state.design_problems = self._check_design()
+
+        after = self._design_files()
+        changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+        out = [r.message, "**Changed diagrams:** " + (", ".join(changed) or "none")]
+        if r.changes:
+            out.append("**Changes:**\n" + "\n".join(f"- {c}" for c in r.changes))
+        out += [f"**Rationale:**\n{r.rationale}", _check_summary(problems, corrected)]
+        if failed:
+            out.append(failed)
+        return "\n\n".join(out)
+
+    def _write_design(self, r) -> None:
+        index = self._design_index()
+        old = {d["id"]: d for d in index["diagrams"]}
+        new = {d.id: {"id": d.id, "kind": d.kind, "title": d.title} for d in r.diagrams}
+        # An update may return only the diagrams it touched: keep the others instead of deleting them.
+        merged = {**old, **new} if r.action == "update" else new
+        # A dropped or renamed diagram goes only when the agent names it in `removed`.
+        for rid in (x.removeprefix("design/").removesuffix(".mmd") for x in r.removed):
+            if rid not in new:
+                merged.pop(rid, None)
+        for gone in old.keys() - merged.keys():
+            (self.ws.root / f"design/{gone}.mmd").unlink(missing_ok=True)
+        for d in r.diagrams:
+            self.ws.write(f"design/{d.id}.mmd", d.mermaid.strip() + "\n")
+        elements = [e.model_dump() for e in r.elements] or index["elements"]
+        self.ws.write("design/index.json",
+                      json.dumps({"diagrams": list(merged.values()), "elements": elements}, indent=2) + "\n")
+        if r.action == "update" and self.ws.read("design/rationale.md"):
+            self.ws.write("design/rationale.md", self.ws.read("design/rationale.md") + f"\n## Change\n{r.rationale}\n")
+        else:
+            self.ws.write("design/rationale.md", f"# Design rationale\n\n{r.rationale}\n")
+        self._relink_design()
+
+    def _design_index(self) -> dict:
+        """design/index.json: kind and title of every diagram, and the elements with their requirement links."""
+        return json.loads(self.ws.read("design/index.json") or '{"diagrams": [], "elements": []}')
+
+    def _design_files(self) -> dict[str, str]:
+        return {f: self.ws.read(f) for f in self.ws.files("design", "*.mmd")}
+
+    def _check_design(self) -> list[str]:
+        index = self._design_index()
+        diagrams = [(d["id"], d["kind"], self.ws.read(f"design/{d['id']}.mmd")) for d in index["diagrams"]]
+        req_ids = [r["id"] for r in parse_requirements(self.ws.read("requirements.md"))]
+        return check_design(diagrams, index["elements"], req_ids)
+
+    def _relink_design(self) -> None:
+        index = self._design_index()
+        for kind in ("use_case", "class", "diagram"):
+            self.graph.remove_kind(kind)
+        sources = {d["id"]: self.ws.read(f"design/{d['id']}.mmd") for d in index["diagrams"]}
+        for d in index["diagrams"]:
+            self.graph.add(f"DIAG-{d['id']}", "diagram", d["title"])
+        for e in index["elements"]:
+            self.graph.add(e["id"], e["kind"], e["name"])
+            for req in e["realizes"]:
+                if req in self.graph.nodes:
+                    self.graph.link(req, e["id"], "realized_by")
+            for did, source in sources.items():
+                if _mentions(source, e["name"]) or _mentions(source, e["id"]):
+                    self.graph.link(e["id"], f"DIAG-{did}", "shown_in")
+        self._relink_code()
+
+    def _history(self, phases: tuple[Phase, ...], agent: str, current: str, limit: int = 8) -> str:
+        """The last messages between the developer and this agent, so that 'yes, do that' has something to
+        refer to. Results of buttons (check, review, approve) are left out: they would change the prompt,
+        and with it the cache key that mock mode needs to replay a recorded run."""
+        msgs = [m for m in self.state.chat if m.phase in phases
+                and (m.agent == agent or (m.role == "user" and not m.agent))]
+        if msgs and msgs[-1].role == "user" and msgs[-1].content == current:
+            msgs = msgs[:-1]
+        return "\n".join(f"{m.agent or m.role}: {m.content[:1200]}" for m in msgs[-limit:])
 
     def _code(self, text: str) -> str:
         r = self._run(coder.build_agent(), self._ctx(design=True, code=True) + _sec("Developer", text))
@@ -275,7 +409,7 @@ class Orchestrator:
         self.state.ticket_count += 1
         tid = f"TICKET-{self.state.ticket_count}"
         self.graph.add(tid, "ticket", text[:60])
-        a = self._run(maintenance.build_agent(self.ws, self.graph.trace),
+        a = self._run(maintenance.build_agent(self.ws, self.graph.impact),
                       _sec("Ticket", text) + self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src"))))
         for c in a.changes:
             for i in c.ids:
@@ -292,6 +426,9 @@ class Orchestrator:
         out = _sec("Approved requirements", self.ws.read("requirements.md"))
         if design:
             out += _sec("Current design", self.ws.snapshot("design", "*.mmd"))
+            out += _sec("Current design elements", "\n".join(
+                f"- {e['id']} ({e['kind']}) {e['name']}: realizes {', '.join(e['realizes']) or 'nothing'}"
+                for e in self._design_index()["elements"]))
         if code:
             out += _sec("Current code", self.ws.snapshot("src", "*.py"))
         return out
