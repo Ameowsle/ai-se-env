@@ -1,5 +1,5 @@
 """Offline tests for the deterministic design check."""
-from aise.tools.design_check import check_design, check_sequence, lint_mermaid, parse_sequence
+from aise.tools.design_check import check_design, check_sequence, lint_mermaid, parse_sequence, shorten
 from aise.tools.drift import classes_from_mermaid
 
 USE_CASES = 'flowchart LR\n    U((Flatmate)) --> UC1(["UC-1: Assign chores"])\n'
@@ -107,7 +107,7 @@ def test_classes_and_elements_must_match():
 
 def test_attribute_inside_class_block_is_not_a_class():
     classes = classes_from_mermaid("classDiagram\n    class Task {\n        created: now()\n        +done()\n    }\n")
-    assert set(classes) == {"Task"}
+    assert classes == {"Task": {"done"}}                    # neither a class `created` nor a method `now`
 
 
 def test_inherited_methods_can_be_called():
@@ -122,3 +122,25 @@ def test_inherited_methods_can_be_called():
     assert check(seq) == []                                 # assign() comes from the parent ChoreRoulette
     assert check(seq.replace("assign(week)", "shuffle()")) == [
         "seq_assign: WeeklyRoulette.shuffle() is called but is not a method in the class diagram"]
+
+
+def test_class_body_on_one_line_does_not_swallow_the_next_class():
+    classes = classes_from_mermaid("classDiagram\n    class A { }\n    class B {\n        +run()\n    }\n")
+    assert classes == {"A": set(), "B": {"run"}}
+
+
+def test_brackets_in_notes_messages_and_comments_are_not_counted():
+    seq = ("sequenceDiagram\n    actor U\n    participant A\n    %% TODO (later\n    U->>A: run()\n"
+           "    Note over A: option 1) or 2)\n")
+    assert lint_mermaid("sequence", seq) == []
+    assert lint_mermaid("class", "classDiagram\n    %% open question (see D16\n    class A\n") == []
+    # the structure itself is still checked
+    assert "unbalanced ()" in lint_mermaid("sequence", "sequenceDiagram\n    rect rgb(0, 255, 0\n    A->>B: go()\n    end\n")
+
+
+def test_long_problem_lists_are_shortened_with_a_count():
+    problems = check_design([], [], [f"REQ-{n}" for n in range(1, 31)])
+    assert len(problems) == 34                              # 4 missing diagram kinds, 30 uncovered requirements
+    short = shorten(problems)
+    assert len(short) == 21 and short[-1] == "and 14 more (not listed)"
+    assert shorten(problems[:5]) == problems[:5]
