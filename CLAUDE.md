@@ -23,6 +23,8 @@ Prioritise by deadline and by evidence: a feature that cannot be shown in the de
 - **Diagrams are Mermaid** text in `showcases/<name>/design/*.mmd`.
 - **One LLM entry point:** `llm.get_model()`. Always run agents through `Orchestrator._run()` so caching and mock mode work.
 - **Drift detection is deterministic code**, not an LLM: `tools/drift.py` compares the class diagram with the Python AST.
+- **Design changes go through `Orchestrator._design()`.** A question (`action: answer`) writes nothing. A change is written, checked by `tools/design_check.py` (Mermaid structure, sequence calls vs. class diagram, requirement coverage) and sent back to the DesignAgent at most once; what remains is a warning for the developer, not a gate. `design/index.json` holds the kind of every diagram and the elements with their requirement links. An update keeps the diagrams it does not return; a diagram is deleted only when the agent names it in `removed`. The design prompt holds only what the developer typed and what the DesignAgent answered, never the output of buttons, so that mock mode can replay it.
+- **Trace queries follow link direction** (`downstream`, `upstream`). Never treat two requirements as related because they share a diagram or a file. For maintenance use `impact`: up to the requirements behind a node, then everything below them.
 
 ## Layout
 ```
@@ -30,7 +32,7 @@ src/aise/config.py         settings from .env
 src/aise/llm.py            OpenRouter / DeepSeek model for the Agents SDK
 src/aise/orchestrator.py   phase state machine, runs agents, writes artefacts
 src/aise/agents/           one module per agent, each exposes build_agent()
-src/aise/tools/            workspace (files), pytest runner, drift, git
+src/aise/tools/            workspace (files), pytest runner, design check, drift, git
 src/aise/trace/graph.py    traceability graph (trace.json per showcase)
 src/aise/ui/app.py         Streamlit UI: chat + artefact tabs
 showcases/<name>/          generated artefacts per showcase project
@@ -49,6 +51,9 @@ pytest                                   # environment tests, offline
 streamlit run src/aise/ui/app.py         # start the UI
 AISE_MOCK=1 streamlit run src/aise/ui/app.py   # replay cached LLM answers only
 ```
+
+`AISE_SHOWCASES_DIR=<folder>` points the environment at another projects folder (used by the UI tests and for demo copies).
+The LLM budget is $10 per day for the whole OpenRouter workspace and resets at 00:00 UTC; when it is used up every call fails with a 403. Develop against fake outputs (`tests/test_orchestrator.py`) and use the real model sparingly.
 
 macOS gotcha: in a folder synced by iCloud (e.g. Desktop), files inside `.venv` get the `hidden` flag and Python 3.13+ then ignores the `.pth` file of the editable install (`No module named 'aise'`). Do not rely on `pip install -e .` for imports: `app.py` adds `src/` to `sys.path` itself, pytest uses `pythonpath = src`, and one-off scripts need `PYTHONPATH=src`.
 

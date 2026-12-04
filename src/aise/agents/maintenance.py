@@ -42,7 +42,8 @@ def build_agent(ws: Workspace, trace_lookup) -> Agent:
 
     @function_tool
     def trace(id: str) -> str:
-        """List all artefacts linked to an ID (REQ-1, CLS-TodoList, src/app/x.py, test name)."""
+        """List all artefacts linked to an ID (REQ-1, CLS-TodoList, src/app/x.py, test name),
+        including the tests of the requirements it belongs to."""
         return ", ".join(sorted(trace_lookup(id))) or "(no links)"
 
     return Agent(name="MaintenanceAgent", instructions=INSTRUCTIONS, model=get_model(),

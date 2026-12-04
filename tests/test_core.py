@@ -19,18 +19,28 @@ CLASS_DIAGRAM = """classDiagram
 """
 
 
-def test_trace_is_bidirectional_and_transitive():
+def test_trace_follows_direction_and_ignores_siblings():
     g = TraceGraph()
-    for i, k in [("REQ-1", "requirement"), ("CLS-TodoList", "class"), ("src/app/todo.py", "file"),
+    for i, k in [("REQ-1", "requirement"), ("REQ-2", "requirement"), ("CLS-TodoList", "class"),
+                 ("CLS-Item", "class"), ("DIAG-classes", "diagram"), ("src/app/todo.py", "file"),
                  ("tests/t.py::test_req_1_add", "test")]:
         g.add(i, k)
     g.link("REQ-1", "CLS-TodoList", "realized_by")
+    g.link("REQ-2", "CLS-Item", "realized_by")
+    g.link("CLS-TodoList", "DIAG-classes", "shown_in")
+    g.link("CLS-Item", "DIAG-classes", "shown_in")
     g.link("CLS-TodoList", "src/app/todo.py", "implemented_in")
     g.link("REQ-1", "tests/t.py::test_req_1_add", "verified_by")
-    assert g.trace("src/app/todo.py") == {"REQ-1", "CLS-TodoList", "tests/t.py::test_req_1_add"}
-    assert g.uncovered("requirement", "test") == []
+
+    assert g.trace("REQ-1") == {"CLS-TodoList", "DIAG-classes", "src/app/todo.py", "tests/t.py::test_req_1_add"}
+    assert g.trace("src/app/todo.py") == {"CLS-TodoList", "REQ-1"}        # back from code to its requirement
+    # for maintenance: a file also leads to the tests of its requirement, but not to the other requirement
+    assert g.impact("src/app/todo.py") == {"REQ-1", "CLS-TodoList", "DIAG-classes", "tests/t.py::test_req_1_add"}
+    # REQ-2 shares a diagram with REQ-1, but that does not give it a test
+    assert g.uncovered("requirement", "test") == ["REQ-2"]
+    assert g.uncovered("requirement", "use_case", "class") == []
     g.remove_kind("test")
-    assert g.uncovered("requirement", "test") == ["REQ-1"]
+    assert g.uncovered("requirement", "test") == ["REQ-1", "REQ-2"]
 
 
 def test_trace_roundtrip(tmp_path):

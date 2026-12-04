@@ -79,3 +79,39 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: One GitHub issue per task with a criterion label, branch per issue, pull request, GitHub Actions runs the offline tests on every push.
 - Why: Two people work in parallel with AI assistants that change many files; issues split the work, CI catches breakage, the history shows who did what for the reports.
 - Consequences: Slight overhead; tiny fixes may go straight to `main`.
+
+**D16 Design check in plain code, one automatic correction, then a warning** · 2026-12-03 · accepted
+- Context: LLM-written Mermaid often fails to render or contradicts itself across diagrams (C7), and P3 demands that a change stays consistent across all diagrams.
+- Decision: After every design change `tools/design_check.py` checks Mermaid structure, that every sequence participant is an actor or a class, that every call in a sequence diagram is a method of the class diagram, and that every requirement is realized. Problems go back to the DesignAgent exactly once. What remains is shown to the developer, who may ask for a fix or approve anyway.
+- Why: Deterministic and explainable; one retry bounds cost and time; the developer, not the agent, decides what is good enough (D7).
+- Consequences: The Mermaid check is a set of rules, not a parser (validated against Mermaid 11.4.1 on 14 samples); other syntax errors only show in the browser. The strict participant rule may reject sensible diagrams with helper participants.
+
+**D17 A question never changes the design** · 2026-12-03 · accepted
+- Context: P2 requires that the developer can ask why or request an alternative. An LLM that returns the full design with every answer can change it by accident.
+- Decision: The DesignAgent labels its output `create`, `update` or `answer`. For `answer` the orchestrator writes nothing, whatever the agent returned. An alternative is described first and applied only after the developer confirms. Every reply lists the diagrams that changed.
+- Consequences: Relies on the agent classifying the request correctly; a wrong `answer` is harmless, a wrong `update` is visible in the list of changed diagrams.
+
+**D18 `design/index.json` next to the Mermaid files** · 2026-12-03 · accepted
+- Decision: The Mermaid files stay the design the developer reads and edits. `index.json` adds what Mermaid cannot hold: the kind of each diagram and the use cases and classes with the requirements they realize.
+- Why: The check and the trace graph need this information on disk, not only in the agent's last answer.
+
+**D19 Trace queries follow link direction** · 2026-12-03 · accepted, refines D5
+- Context: The first trace query walked links in both directions transitively. Two requirements shown in the same class diagram then counted as related, and a requirement without a test was reported as covered.
+- Decision: `downstream` (requirement to class to file, requirement to test) and `upstream` (file to class to requirement). Coverage uses downstream only.
+- Consequences: From a source file the Trace tab shows its classes and requirements, not sibling tests.
+
+**D20 A diagram is deleted only when the agent names it** · 2026-12-04 · accepted, refines D17
+- Context: An update may return only the diagrams it touched, so the orchestrator keeps the others (D17). A code review showed the downside: a dropped or renamed diagram stayed on disk and failed the design check forever.
+- Decision: `DesignResult.removed` lists the ids of diagrams to delete. Nothing else is deleted on an update.
+- Why: A diagram that is missing from a partial answer must not be read as "delete it".
+- Consequences: Relies on the agent filling `removed`; a forgotten id shows up as a stale diagram in the next check.
+
+**D21 The DesignAgent sees only its own conversation with the developer** · 2026-12-04 · accepted, refines D9 and D17
+- Context: The design prompt contains the recent chat so that "yes, do that" works. Results of buttons (check, review, approve, dismiss) were part of it, so one extra click changed the prompt, and mock mode (D9) found no cached answer.
+- Decision: The history holds only what the developer typed and what the DesignAgent answered.
+- Consequences: A typed "apply finding 2" has no context; review findings are accepted with their button. Replay still needs the same typed messages in the same order.
+
+**D22 A separate trace query for maintenance** · 2026-12-04 · accepted, refines D19
+- Context: With directional queries (D19) a source file no longer led to its tests, so the MaintenanceAgent could leave tests out of an impact analysis.
+- Decision: `impact(id)` goes up to the requirements behind a node and takes everything below them. The Trace tab and the coverage queries keep the strict `trace`.
+- Consequences: Two queries to explain instead of one. A class that realizes several requirements pulls in the tests of all of them, which is intended.

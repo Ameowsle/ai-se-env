@@ -29,6 +29,6 @@ def get_settings() -> Settings:
         model=os.getenv("LLM_MODEL", "deepseek/deepseek-v4.1-flash-1017"),
         mock=os.getenv("AISE_MOCK", "0") == "1",
         autocommit=os.getenv("AISE_AUTOCOMMIT", "0") == "1",
-        showcases_dir=ROOT / "showcases",
+        showcases_dir=Path(os.getenv("AISE_SHOWCASES_DIR") or ROOT / "showcases"),
         cache_dir=ROOT / ".cache" / "llm",
     )
