@@ -17,5 +17,11 @@ Rules:
 | C6 | End to end and scalability | Small, medium and larger side by side: requirements, classes, files, tests, LLM calls, manual interventions, what broke | `C6-scaling.md` | open |
 | C7 | Artefact quality | A bug injected by hand, the generated test that catches it, the analysis, the fix, the green re-run. Our own critique of sample requirements, diagrams and tests. | `C7-quality.md` | open |
 
+## How the evidence is produced
+`PYTHONPATH=src python -m aise.runner demo/<showcase>.txt --fresh` takes a showcase through P1 to P7 with the real
+model and writes `showcases/<showcase>/run-log.md`: every developer step, the agent's reply, the duration and the LLM
+calls. The evidence files quote and comment that log (C1, C2, C6), `tests/mutation-report.md` (C7) and
+`tickets/TICKET-n.diff` (C2). Screenshots of the UI go to `evidence/img/`.
+
 ## Already observed
 - 2026-12-03, P1: "I want a simple to-do app" led to 5 clarifying questions and no requirements; after the answers, 21 testable requirements. Details in [docs/report-notes.md](../docs/report-notes.md). Not yet a showcase run.

@@ -32,10 +32,13 @@ src/aise/config.py         settings from .env
 src/aise/llm.py            OpenRouter / DeepSeek model for the Agents SDK
 src/aise/orchestrator.py   phase state machine, runs agents, writes artefacts
 src/aise/agents/           one module per agent, each exposes build_agent()
-src/aise/tools/            workspace (files), pytest runner, design check, drift, git
+src/aise/tools/            workspace (files), pytest runner, design check, drift, git, deployment check,
+                           bug injection (mutation), code navigation
+src/aise/runner.py         demo runner: drives the orchestrator from demo/<showcase>.txt, writes run-log.md
 src/aise/trace/graph.py    traceability graph (trace.json per showcase)
 src/aise/ui/app.py         Streamlit UI: chat + artefact tabs
-showcases/<name>/          generated artefacts per showcase project
+showcases/<name>/          generated artefacts per showcase project (+ run-log.md, stats.json, llm_calls.jsonl)
+demo/                      one script of developer steps per showcase, for the demo runner
 tests/                     tests for the environment itself (no LLM calls)
 docs/                      decisions, report notes, AI log, architecture (see Documentation duty)
 docs/course/               assignment PDF and our summary (reference only)
@@ -50,6 +53,7 @@ source .venv/bin/activate
 pytest                                   # environment tests, offline
 streamlit run src/aise/ui/app.py         # start the UI
 AISE_MOCK=1 streamlit run src/aise/ui/app.py   # replay cached LLM answers only
+PYTHONPATH=src python -m aise.runner demo/1-putzplan.txt --fresh   # produce a showcase from its script
 ```
 
 `AISE_SHOWCASES_DIR=<folder>` points the environment at another projects folder (used by the UI tests and for demo copies).
@@ -93,7 +97,7 @@ Each showcase demonstrates a different kind of change, so that together they cov
 | Folder | Project | Maintenance change to demonstrate |
 |---|---|---|
 | `1-putzplan` (small, live demo) | *Putzplan-Roulette*: CLI that assigns flat-share chores fairly, with a hall of shame | Requirement change, propagated to design, code, tests, deployment |
-| `2-medium` | tbd (several components, database, web front end) | Design change, reflected in code and tests |
+| `2-wg-kasse` | *WG-Kasse*: shared expenses of a flat share, SQLite, JSON API, web front end (D31, proposed) | Design change, reflected in code and tests |
 | `3-bingo` (larger) | *Buzzword-Bingo Live*: real-time multiplayer bingo for lectures, several services | Hand edit of the code, detected as drift and repaired; plus a bug ticket |
 
 Every folder below `showcases/` appears in the UI.

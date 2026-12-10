@@ -65,7 +65,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 **D12 Streamlit UI** · 2026-12-03 · accepted
 - Why: Chat + artefact tabs in pure Python, fast to build; a polished UI is secondary per the requirements.
 
-**D13 Showcases chosen to cover one kind of change each** · 2026-12-03 · accepted (medium still open)
+**D13 Showcases chosen to cover one kind of change each** · 2026-12-03 · accepted (medium chosen in D31)
 - Context: C2 asks for one change of each kind (requirement, design, code). C6 asks for three projects of increasing size; the larger one should expose limits.
 - Decision: small = Putzplan-Roulette (CLI, requirement change, live demo); medium = tbd (design change); larger = Buzzword-Bingo Live (real time, several services; hand edit detected as drift, plus a bug ticket).
 - Why: Vague, everyday descriptions force the RequirementsAgent to ask questions; the three maintenance changes together cover C2 instead of repeating the same kind three times.
@@ -115,3 +115,50 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Context: With directional queries (D19) a source file no longer led to its tests, so the MaintenanceAgent could leave tests out of an impact analysis.
 - Decision: `impact(id)` goes up to the requirements behind a node and takes everything below them. The Trace tab and the coverage queries keep the strict `trace`.
 - Consequences: Two queries to explain instead of one. A class that realizes several requirements pulls in the tests of all of them, which is intended.
+
+**D23 Code and deployment get the same check-and-correct-once loop as the design** · 2026-12-10 · accepted, extends D16
+- Context: P4 to P6 had no check at all. Typical LLM mistakes (a file without `# Implements:`, a syntax error, a `COPY requirements.txt` of a file that does not exist) would only show up later, or in the demo.
+- Decision: After P4 a plain-code check runs: the code parses, every file has an `# Implements:` line, and the code matches the class diagram. After P6: every `COPY` source and compose path exists, `run.sh` parses (`bash -n`), the Dockerfile has a `CMD`. Problems go back to the agent once; the rest is a warning. "Start the app" runs `deploy/run.sh` (exit 0, or still running after 20 s for a server).
+- Why: Same pattern as D16, so one sentence explains all three phases. Running the app is the only real proof that a deployment "works" (P6).
+- Consequences: At most one extra LLM call per phase. Docker images are built only on request (`Build Docker image`), because Docker may not be installed.
+
+**D24 Drift follows the design in P4, but the developer picks the direction in P7** · 2026-12-10 · accepted, refines D6
+- Context: With D23 the code check would send drift back to the CoderAgent. In a ticket that changes only the code, that would undo the change instead of updating the diagram.
+- Decision: Drift is a code-check problem only when the code has to follow the design: in P4, after "Update code from design", and in a ticket that changed the design first. Otherwise drift is reported with the two repair buttons.
+- Consequences: A ticket whose impact analysis leaves out the design ends with visible drift, which is honest and shows where propagation stopped.
+
+**D25 Drift compares public names only** · 2026-12-10 · accepted, refines D6
+- Context: D6 says "classes and public methods", but the code also counted `_helper` methods, so any generated helper would show as drift. Exception classes are rarely in a class diagram.
+- Decision: Methods and classes whose name starts with `_`, and classes derived from `...Error`/`...Exception`, are ignored on both sides.
+- Consequences: A private method shown in the diagram (`-validate()`) is not checked.
+
+**D26 Injected bugs as a deterministic tool (C7)** · 2026-12-10 · accepted
+- Context: C7 asks for "a generated test failing on an injected bug and passing after the fix". Editing code by hand during the demo is slow and error prone.
+- Decision: `tools/mutation.py` flips one operator or constant in the code (`<` to `>=`, `True` to `False`, ...), in place, so comments stay. "Inject a bug" keeps the bug and runs the tests, so the TestAnalyst can explain it and propose a fix (P5 loop). "Try 10 bugs" runs the tests against 10 bugs spread over the code, one at a time, and writes `tests/mutation-report.md`: a quality number per showcase for C6/C7.
+- Why: Deterministic, explainable in two sentences, no LLM cost. A bug that no test catches is a concrete finding about test quality.
+- Consequences: Only operator-level bugs. Found on the way: Python trusts a cached `.pyc` while size and mtime (whole seconds) match, which a flipped `==`/`!=` has, so the old code was tested. `run_pytest` now deletes the project's bytecode before each run.
+
+**D27 A message to a pending ticket answers it** · 2026-12-10 · accepted, refines D11
+- Context: Every message in P7 opened a new ticket, so answering the MaintenanceAgent's questions created TICKET-2.
+- Decision: While a ticket is pending, a message is appended as `Developer: ...` and the same ticket is analysed again. A ticket can also be discarded. Applying a ticket stores `tickets/TICKET-n.diff` (all artefacts before and after) and runs the design check, so a new requirement that no design element realizes is reported.
+- Consequences: To open a second ticket, apply or discard the first.
+
+**D28 One-click actions and a demo runner with the same fixed texts** · 2026-12-10 · accepted, refines D9 and D21
+- Context: Mock replay (D9) needs the exact same prompts. Typed variants ("go", "generate code please") break it; three showcases by hand cost time we do not have.
+- Decision: The UI's main action per phase sends a fixed text (`QUICK` in `orchestrator.py`). `python -m aise.runner demo/<showcase>.txt` drives the orchestrator with one developer step per line (`say ...`, `approve`, `inject-bug`, ...), through the same methods as the UI. Every step, reply, duration and LLM call goes to `showcases/<name>/run-log.md`, a summary to `stats.json`; it stops at an error and resumes with `--from N`. `--fresh` moves the old folder to `.cache/old-showcases/`.
+- Why: Reproducible showcases, a recorded cache for the mock-mode fallback, and raw evidence for C1, C2, C6, C7.
+- Consequences: Scripted answers are written before the questions are known; when the agent asks something else, the answer may not fit. That is visible in the log and part of the evaluation.
+
+**D29 Log every LLM call; retry once on an unparsable answer** · 2026-12-10 · accepted
+- Decision: `_run` appends agent, phase, seconds and tokens to `showcases/<name>/llm_calls.jsonl`. When the answer does not fit the output model (`ModelBehaviorError`) it asks once more. Error messages say what to do (budget used up, key missing, step not recorded).
+- Why: C6 asks how the environment behaves as projects grow; calls, time and tokens per showcase answer that with numbers.
+
+**D30 UI built around the current phase** · 2026-12-10 · accepted, refines D12
+- Context: Trying the UI ourselves (C3): actions sat in the sidebar, the artefact for the current phase had to be searched, code and diagrams could not be edited in the UI, and the chat of all phases mixed together.
+- Decision: A phase stepper and a header with the agent in charge and one sentence on what to do; the actions of the phase above the chat (drift repair in a "Drift" popover); the matching artefact tab opens by itself; the chat shows the current phase (toggle for all). Code and Mermaid can be edited in place (logged as "Hand edit"). Trace tab: a traceability matrix, a graph of the selected node, and the code of its classes and tests. Tickets show their diff; the Tests tab shows per-test results with their requirement and the bug tools. A browser check found three problems the offline UI tests could not see: a chat input pinned to the bottom kept the page scrolled down and hid the header; `class` is a keyword in Mermaid flowcharts, so the trace graph did not render; Mermaid drew broken diagrams in hidden tabs. All three fixed.
+- Consequences: `.streamlit/config.toml` sets the theme. Mermaid still comes from a CDN, so diagrams need network.
+
+**D31 Medium showcase: WG-Kasse** · 2026-12-10 · proposed, to be confirmed by both of us
+- Context: D13 left the medium showcase open; the assignment suggests "an expense tracker with a database and a web front end".
+- Decision: WG-Kasse, shared expenses of a flat share: web front end, JSON API with `http.server`, SQLite, settle-up with the fewest transfers. Its maintenance change is a design change (extract a `SettlementCalculator`).
+- Why: Fits the flat-share theme of the small showcase, has several components and persistent data, and a design change that has to reach code and tests (C2).
