@@ -35,7 +35,14 @@ def _method(line: str) -> str | None:
     return m[1] if m else None
 
 
+def _is_exception(node: ast.ClassDef) -> bool:
+    """Exception classes are error handling, not part of the class diagram."""
+    names = [b.id if isinstance(b, ast.Name) else b.attr if isinstance(b, ast.Attribute) else "" for b in node.bases]
+    return any(n.endswith(("Error", "Exception")) for n in names)
+
+
 def classes_from_python(src_dir: Path) -> dict[str, set[str]]:
+    """Public classes and their public methods. `_helpers` and `__dunders__` are implementation details (D6)."""
     classes: dict[str, set[str]] = {}
     for file in src_dir.rglob("*.py"):
         try:
@@ -43,10 +50,10 @@ def classes_from_python(src_dir: Path) -> dict[str, set[str]]:
         except SyntaxError:
             continue
         for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
+            if isinstance(node, ast.ClassDef) and not node.name.startswith("_") and not _is_exception(node):
                 classes[node.name] = {
                     f.name for f in node.body
-                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and not f.name.startswith("__")
+                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and not f.name.startswith("_")
                 }
     return classes
 
@@ -78,7 +85,7 @@ class DriftReport(BaseModel):
 
 
 def detect_drift(class_diagram: str, src_dir: Path) -> DriftReport:
-    design = classes_from_mermaid(class_diagram)
+    design = {c: {m for m in ms if not m.startswith("_")} for c, ms in classes_from_mermaid(class_diagram).items()}
     code = classes_from_python(src_dir)
     shared = design.keys() & code.keys()
     return DriftReport(

@@ -5,6 +5,7 @@ REQ-n, UC-n, CLS-Name, file paths like src/todo.py, test names like test_req_1_a
 """
 from __future__ import annotations
 
+import re
 from collections import deque
 from pathlib import Path
 from typing import Literal
@@ -12,6 +13,14 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 NodeKind = Literal["requirement", "use_case", "class", "diagram", "file", "test", "ticket"]
+KINDS = ["ticket", "requirement", "use_case", "class", "diagram", "file", "test"]     # left to right in a trace
+COLORS = {"ticket": "#f6d6d6", "requirement": "#fff2b3", "use_case": "#d9f2d9", "class": "#d6e6fa",
+          "diagram": "#eeeeee", "file": "#e8dcf5", "test": "#d4f0ee"}
+
+
+def _natural(node_id: str) -> tuple:
+    """REQ-2 before REQ-10."""
+    return tuple(int(p) if p.isdigit() else p for p in re.split(r"(\d+)", node_id))
 
 
 class Node(BaseModel):
@@ -100,6 +109,32 @@ class TraceGraph(BaseModel):
             n.id for n in self.of_kind(kind)
             if not any(t in self.nodes and self.nodes[t].kind in target_kinds for t in self.downstream(n.id))
         ]
+
+    def matrix(self) -> list[dict]:
+        """Traceability matrix: one row per requirement with the design elements, files and tests below it."""
+        rows = []
+        for req in self.of_kind("requirement"):
+            down = self.downstream(req.id)
+
+            def of(*kinds: str) -> list[str]:
+                return sorted(i for i in down if i in self.nodes and self.nodes[i].kind in kinds)
+            rows.append({"id": req.id, "text": req.label, "design": of("use_case", "class"),
+                         "files": of("file"), "tests": of("test")})
+        return sorted(rows, key=lambda r: _natural(r["id"]))
+
+    def to_mermaid(self, center: str, ids: set[str]) -> str:
+        """Mermaid flowchart of a node and the nodes linked to it, coloured by kind (for the Trace view)."""
+        keep = sorted((ids | {center}) & self.nodes.keys(), key=lambda i: (KINDS.index(self.nodes[i].kind), _natural(i)))
+        names = {i: f"n{k}" for k, i in enumerate(keep)}
+        lines = ["flowchart LR"]
+        for i in keep:
+            label = i.split("::")[-1].replace('"', "#quot;")
+            lines.append(f'    {names[i]}["{label}"]:::k_{self.nodes[i].kind}')    # `class` is a Mermaid keyword
+        lines += [f"    {names[l.source]} -->|{l.relation}| {names[l.target]}"
+                  for l in self.links if l.source in names and l.target in names]
+        lines += [f"    classDef k_{kind} fill:{color},stroke:#555" for kind, color in COLORS.items()]
+        lines.append(f"    style {names[center]} stroke:#d00,stroke-width:3px")
+        return "\n".join(lines)
 
     # persistence ------------------------------------------------------------
     def save(self, path: Path) -> None:
