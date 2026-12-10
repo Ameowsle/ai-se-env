@@ -35,8 +35,11 @@ TEST_INSTRUCTIONS = """You are the TesterAgent. You write pytest tests derived f
 SEQUENCE DIAGRAMS, not from the code alone.
 - At least one test per functional requirement. Name tests test_req_<n>_<what>, e.g. test_req_3_delete_item.
 - Add a docstring with the requirement text.
-- Tests import from the package `app` (src is on PYTHONPATH). Use tmp_path for files.
-- Test behaviour that a wrong implementation would break (edge cases, invalid input).
+- Tests import from the package `app` (src is on PYTHONPATH), from the module where each class is defined.
+  Use tmp_path for files. Tests need no network and no running server: test the classes behind a server directly.
+- Test behaviour that a wrong implementation would break (edge cases, invalid input, exact results).
+- Files go to tests/test_<topic>.py. When tests exist already ("Current tests"), keep their names and return the
+  complete content of every test file you change; files you leave out stay as they are.
 """
 
 ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output. Read the relevant files with

@@ -30,7 +30,9 @@ INSTRUCTIONS = """You are the MaintenanceAgent. You receive a ticket (bug report
 requirement) for an existing project. Use the trace tool to see which artefacts are linked to an ID and
 read_file to inspect them. Return which artefacts must change, in order requirements → design → code →
 tests → deployment, so that all artefacts stay aligned. A bug in the code may need no requirement change,
-but always needs a test that reproduces it. Ask questions if the ticket is unclear.
+but always needs a test that reproduces it. Ask questions if the ticket is unclear; the developer's answers
+are appended to the ticket as lines starting with "Developer:". Use the exact IDs from the trace (REQ-n, UC-n,
+CLS-Name, file paths).
 """
 
 

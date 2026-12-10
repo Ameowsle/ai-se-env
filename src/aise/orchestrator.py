@@ -6,21 +6,24 @@ phase advances: only on Orchestrator.approve(), i.e. when the developer says so.
 from __future__ import annotations
 
 import asyncio
+import difflib
 import functools
 import hashlib
 import json
 import re
+import time
 from enum import StrEnum
 
-from agents import Agent, Runner
+from agents import Agent, ModelBehaviorError, Runner
 from pydantic import BaseModel, Field
 
 from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
 from .config import Settings, get_settings
+from .tools import deploy_check, mutation
 from .tools.design_check import check_design, shorten
 from .tools.drift import DriftReport, detect_drift
 from .tools.git import commit_as_agent
-from .tools.testing import TestReport, run_pytest
+from .tools.testing import TestReport, run_pytest, syntax_errors
 from .tools.workspace import Workspace, parse_requirements, render_requirements
 from .trace.graph import TraceGraph
 
@@ -43,6 +46,15 @@ PHASE_AGENT = {
 }
 IMPLEMENTS = re.compile(r"#\s*Implements:\s*(.+)")
 TEST_FN = re.compile(r"^\s*def (test_req_(\d+)_\w*)", re.M)
+# The one-click actions of the UI send these fixed texts. The demo runner sends the same ones, so a recorded run
+# replays in mock mode whether it was clicked or scripted.
+QUICK = {
+    Phase.DESIGN: ("Create the design", "Create the design from the approved requirements."),
+    Phase.CODE: ("Generate code", "Generate the code from the approved design."),
+    Phase.TEST: ("Generate tests", "Generate tests for every functional requirement and the main sequence diagrams."),
+    Phase.DEPLOY: ("Generate deployment", "Generate the deployment artefacts: a Dockerfile, a docker-compose "
+                                          "file if there is more than one component, and a run script."),
+}
 
 
 class ChatMessage(BaseModel):
@@ -62,10 +74,15 @@ class State(BaseModel):
     pending_fix: list[dict] = Field(default_factory=list)
     pending_ticket: dict | None = None
     ticket_count: int = 0
+    run_command: str = ""                                       # how the CoderAgent says the app starts
+    injected_bug: dict | None = None                            # a bug the developer injected on purpose (C7)
+    smoke: dict | None = None                                   # last start of the app with deploy/run.sh
 
 
 UNCHANGED = "_Design unchanged._"
 BUTTON = "Review decision"   # chat entries written by a button, not typed by the developer
+HAND_EDIT = "Hand edit"      # chat entries that record a file the developer changed in the UI
+ARTEFACT_DIRS = ("design", "src", "tests", "deploy")
 
 
 def _sec(title: str, body: str) -> str:
@@ -77,12 +94,43 @@ def _mentions(source: str, text: str) -> bool:
     return bool(text) and re.search(rf"(?<!\w){re.escape(text)}(?!\w)", source) is not None
 
 
+def _place(path: str, folder: str) -> str:
+    """Where a generated file goes: agents sometimes leave out the folder (`app/main.py`, `Dockerfile`)."""
+    p = path.strip().replace("\\", "/").removeprefix("./")
+    return p if p.startswith(folder + "/") else f"{folder}/{p}"
+
+
 def _check_summary(problems: list[str], corrected: bool) -> str:
     tried = " after one automatic correction" if corrected else ""
     if not problems:
         return f"✅ Design check passed{tried}."
     return (f"⚠️ Design check: {len(problems)} problem(s) remain{tried}. You can ask for a fix or approve anyway.\n"
             + "\n".join(f"- {p}" for p in shorten(problems)))
+
+
+def explain_error(e: Exception) -> str:
+    """An error as the developer sees it: what happened, and what they can do about it."""
+    name, text = type(e).__name__, str(e)
+    low = text.lower()
+    if "budget" in low or "403" in text:
+        hint = ("The OpenRouter daily budget of the course is used up; it resets at 00:00 UTC (01:00 in St. Gallen). "
+                "Steps that were recorded before still work in mock mode (`AISE_MOCK=1`).")
+    elif "OPENROUTER_API_KEY" in text:
+        hint = "Add the OpenRouter key to `.env` (see `.env.example`), or start in mock mode (`AISE_MOCK=1`)."
+    elif text.startswith("Mock mode"):
+        hint = ("Mock mode replays only recorded steps: use the same messages and buttons, in the same order, as "
+                "in the recorded run, or run this step once with the real model.")
+    elif name == "ModelBehaviorError":
+        hint = "The model's answer did not fit the expected structure, twice. Try again, or say it differently."
+    elif name == "MaxTurnsExceeded":
+        hint = "The agent needed too many tool calls and was stopped. Try a smaller request."
+    elif "429" in text or name == "RateLimitError":
+        hint = "OpenRouter rate limit: wait a minute and try again."
+    elif name in ("APIConnectionError", "APITimeoutError", "ModelTimeoutError", "ConnectError", "TimeoutError"):
+        hint = "The model could not be reached. Check the network and try again."
+    else:
+        hint = ""
+    return f"⚠️ {name}: {text[:600]}" + (f"\n\n{hint}" if hint else "")
 
 
 def action(fn):
@@ -92,7 +140,7 @@ def action(fn):
         try:
             reply = fn(self, *args, **kwargs)
         except Exception as e:  # shown to the developer instead of crashing the UI
-            reply = f"⚠️ {type(e).__name__}: {e}"
+            reply = explain_error(e)
         self._say("assistant", reply, agent=self._last_agent)
         self.save()
         return reply
@@ -191,6 +239,13 @@ class Orchestrator:
         self.state.design_problems = self._check_design()
         return _check_summary(self.state.design_problems, corrected=False)
 
+    def design_index(self) -> dict:
+        return self._design_index()
+
+    def drift_report(self) -> DriftReport:
+        """Class diagram against the code, for the UI (no LLM, nothing logged)."""
+        return self._drift()
+
     def current_design_problems(self) -> list[str]:
         """The design check on the files as they are right now (no LLM). The UI shows this, so its
         banner is also right after the requirements or a diagram were edited by hand."""
@@ -218,7 +273,11 @@ class Orchestrator:
             self.ws.write(f["path"], f["content"])
         self.state.pending_fix = []
         self._relink_code()
-        return "Fix applied. " + self._run_tests()
+        self._relink_tests()
+        reply = "Fix applied. " + self._run_tests()
+        if self.state.injected_bug and self.state.test_report.ok:
+            self.state.injected_bug = None                   # the fix repaired the injected bug
+        return reply
 
     @action
     def check_drift(self) -> str:
@@ -228,14 +287,32 @@ class Orchestrator:
     @action
     def sync_design_from_code(self) -> str:
         report = self._drift()
-        return self._design(f"The code was edited by hand. Update the design so it matches the code.\n"
-                            f"Drift:\n{report.summary()}\n\n" + _sec("Code", self.ws.snapshot("src", "*.py")))
+        reply = self._design(f"The code was edited by hand. Update the design so it matches the code.\n"
+                             f"Drift:\n{report.summary()}\n\n" + _sec("Code", self.ws.snapshot("src", "*.py")))
+        return f"{reply}\n\n**Drift check afterwards:** {self._drift().summary()}"
 
     @action
     def sync_code_from_design(self) -> str:
         report = self._drift()
-        return self._code(f"The code diverged from the approved design. Change the code to match the design.\n"
-                          f"Drift:\n{report.summary()}")
+        reply = self._code(f"The code diverged from the approved design. Change the code to match the design.\n"
+                           f"Drift:\n{report.summary()}")
+        if self.ws.files("tests", "test_*.py"):
+            reply += "\n\n" + self._run_tests()
+        return reply
+
+    def edit_file(self, path: str, content: str) -> None:
+        """The developer edited an artefact by hand in the UI. The trace graph follows the annotations, so the
+        edit is picked up like generated code; drift and the design check show what no longer matches."""
+        self.ws.write(path, content)
+        if path.startswith("design/"):
+            self._relink_design()
+        elif path.startswith("src/"):
+            self._relink_code()
+        elif path.startswith("tests/"):
+            self._relink_tests()
+        if self.state.phase != Phase.REQUIREMENTS:    # the P1 prompt contains its whole chat (mock replay)
+            self._say("user", f"✏️ Edited `{path}` by hand.", agent=HAND_EDIT)
+        self.save()
 
     @action
     def apply_ticket(self) -> str:
@@ -245,9 +322,12 @@ class Orchestrator:
         changes = t["analysis"]["changes"]
         instruction = (f"Apply ticket {t['id']}: {t['text']}\n\nImpact analysis:\n"
                        + "\n".join(f"- {c['artefact']} {c['ids']}: {c['description']}" for c in changes))
+        design_changed = False      # the code has to follow the design only if this ticket changed the design
         steps = {"requirements": lambda: self._requirements(instruction, history=False),
-                 "design": lambda: self._design(instruction), "code": lambda: self._code(instruction),
+                 "design": lambda: self._design(instruction),
+                 "code": lambda: self._code(instruction, follow_design=design_changed),
                  "tests": lambda: self._tests(instruction), "deployment": lambda: self._deploy(instruction)}
+        before = self._artefacts()
         log = []
         for artefact in steps:
             if any(c["artefact"] == artefact for c in changes):
@@ -255,16 +335,140 @@ class Orchestrator:
                 if artefact == "design" and UNCHANGED in reply:      # the agent answered without changing anything
                     log.append("⚠️ design NOT changed: the DesignAgent returned no change")
                     continue
+                design_changed |= artefact == "design"
                 log.append(f"✔ {artefact} updated ({self._last_agent})")
                 if artefact == "design" and self.state.design_problems:
                     log.append(f"⚠️ design check: {len(self.state.design_problems)} problem(s) remain")
+        if self.ws.files("design", "*.mmd") and (problems := self._check_design()):
+            # e.g. a new requirement that no design element realizes: the propagation stopped somewhere
+            log.append(f"⚠️ design check after the ticket: {len(problems)} problem(s): " + "; ".join(shorten(problems, 5)))
         if self.ws.files("tests", "test_*.py"):
             log.append(self._run_tests())
         log.append(self._drift().summary())
-        self.ws.write(f"tickets/{t['id']}.md", self.ws.read(f"tickets/{t['id']}.md") + "\n## Resolution\n" + "\n".join(log) + "\n")
+        after = self._artefacts()
+        changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+        log.append("**Files changed:** " + (", ".join(changed) or "none"))
+        diff = "".join("".join(difflib.unified_diff(before.get(f, "").splitlines(keepends=True),
+                                                    after.get(f, "").splitlines(keepends=True), f"a/{f}", f"b/{f}"))
+                       for f in changed)
+        self.ws.write(f"tickets/{t['id']}.diff", diff)
+        self.ws.write(f"tickets/{t['id']}.md", self.ws.read(f"tickets/{t['id']}.md") + "\n## Resolution\n" + "\n\n".join(log) + "\n")
         self.state.pending_ticket = None
         self._last_agent = "Orchestrator"
-        return f"{t['id']} propagated:\n" + "\n".join(log)
+        return f"{t['id']} propagated:\n\n" + "\n\n".join(log)
+
+    def discard_ticket(self) -> None:
+        if t := self.state.pending_ticket:
+            self.ws.write(f"tickets/{t['id']}.md", self.ws.read(f"tickets/{t['id']}.md") + "\n## Discarded by the developer\n")
+            self.state.pending_ticket = None
+            self._say("user", f"Discarded {t['id']}.", agent=BUTTON)
+            self.save()
+
+    # ------------------------------------------------------------------ C7: injected bugs
+    def bug_candidates(self) -> list[mutation.Mutant]:
+        """Places where one flipped operator makes a plausible bug in the generated code (no LLM)."""
+        return mutation.find_mutants(self.ws.root, self.ws.files("src", "*.py"))
+
+    @action
+    def inject_bug(self, index: int) -> str:
+        """Put one deterministic bug into the code and run the tests. The bug stays, so that the developer can
+        ask the TestAnalyst for the cause and a fix, or undo it."""
+        self._last_agent = "BugInjector"
+        if self.state.injected_bug:
+            return "A bug is already injected. Fix it or undo it first."
+        candidates = self.bug_candidates()
+        if not 0 <= index < len(candidates):
+            return "No such place for a bug."
+        m = candidates[index]
+        self.ws.write(m.path, m.apply(self.ws.read(m.path)))
+        self.state.injected_bug = m.model_dump()
+        report = self._run_tests()
+        verdict = (f"The tests catch it: {', '.join(self.state.test_report.failing()[:5]) or 'errors'} fail. "
+                   "Analyse the failures to let the TestAnalyst find the cause, or undo the bug."
+                   if not self.state.test_report.ok else
+                   "⚠️ No test catches this bug: the tests miss this behaviour.")
+        self._last_agent = "BugInjector"
+        return f"🐞 Injected a bug in `{m.path}` line {m.line}:\n`{m.before.strip()}` → `{m.after.strip()}`\n\n{report}\n\n{verdict}"
+
+    @action
+    def undo_bug(self) -> str:
+        self._last_agent = "BugInjector"
+        if not (b := self.state.injected_bug):
+            return "No injected bug to undo."
+        m = mutation.Mutant(**b)
+        lines = self.ws.read(m.path).splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if line.rstrip("\r\n") == m.after:
+                lines[i] = line.replace(m.after, m.before, 1)
+                break
+        else:
+            self.state.injected_bug = None
+            return "The injected line is no longer in the code; it was already fixed."
+        self.ws.write(m.path, "".join(lines))
+        self.state.injected_bug = None
+        reply = f"Bug removed from `{m.path}` line {m.line}. " + self._run_tests()
+        self._last_agent = "BugInjector"
+        return reply
+
+    @action
+    def mutation_check(self, limit: int = 10) -> str:
+        """Inject up to `limit` bugs one at a time (each is undone at once) and count how many the tests catch."""
+        self._last_agent = "BugInjector"
+        if self.state.injected_bug:
+            return "Undo the injected bug first."
+        mutants = mutation.spread(self.bug_candidates(), limit)
+        if not mutants or not self.ws.files("tests", "test_*.py"):
+            return "Needs code and tests first."
+        results = [(m, mutation.run_with_mutant(self.ws.root, m, lambda: run_pytest(self.ws.root))) for m in mutants]
+        text = mutation.report_markdown(results)
+        self.ws.write("tests/mutation-report.md", text)
+        self._run_tests()                                       # the report shown in the UI is the clean code again
+        self._last_agent = "BugInjector"
+        missed = [m for m, r in results if r.ok]
+        summary = text.splitlines()[0]
+        if missed:
+            summary += "\n\nNot caught:\n" + "\n".join(f"- `{m.label}`" for m in missed)
+        return summary + "\n\nThe whole report is in the Tests tab (tests/mutation-report.md)."
+
+    # ------------------------------------------------------------------ P6: does the deployment work?
+    def deployment_problems(self) -> list[str]:
+        """Static check of deploy/ (no LLM, nothing is started). The UI shows it on every render."""
+        return deploy_check.check_deployment(self.ws.root)
+
+    @action
+    def smoke_test(self) -> str:
+        """Start the app with the generated deploy/run.sh, as a user would."""
+        self._last_agent = "DeployCheck"
+        r = deploy_check.smoke_run(self.ws.root)
+        self.state.smoke = r.model_dump()
+        icon = "✅" if r.ok else "❌"
+        return f"{icon} `deploy/run.sh` {r.summary}.\n\n```\n{r.output[-1500:].strip() or '(no output)'}\n```"
+
+    @action
+    def build_image(self) -> str:
+        self._last_agent = "DeployCheck"
+        r = deploy_check.docker_build(self.ws.root, f"aise-{self.showcase.lower()}")
+        return f"{'✅' if r.ok else '❌'} {r.summary}." + (f"\n\n```\n{r.output[-1500:].strip()}\n```" if r.output else "")
+
+    def stats(self) -> dict[str, int]:
+        """Size of the showcase and the LLM work it took, for the comparison of the showcases (C6)."""
+        calls = [json.loads(line) for line in self.ws.read("llm_calls.jsonl").splitlines() if line.strip()]
+        src = self.ws.files("src", "*.py")
+        report = self.state.test_report
+        return {
+            "requirements": len(self.graph.of_kind("requirement")),
+            "use cases": len(self.graph.of_kind("use_case")),
+            "classes": len(self.graph.of_kind("class")),
+            "diagrams": len(self.ws.files("design", "*.mmd")),
+            "source files": len(src),
+            "lines of code": sum(len(self.ws.read(f).splitlines()) for f in src),
+            "tests": len(self.graph.of_kind("test")),
+            "tests passing": report.passed if report else 0,
+            "tickets": self.state.ticket_count,
+            "LLM calls": len(calls),
+            "LLM seconds": round(sum(c.get("seconds", 0) for c in calls)),
+            "tokens": sum(c.get("input_tokens", 0) + c.get("output_tokens", 0) for c in calls),
+        }
 
     # ------------------------------------------------------------------ phase handlers
     def _requirements(self, text: str, history: bool = True) -> str:
@@ -396,44 +600,123 @@ class Orchestrator:
             msgs = msgs[:-1]
         return "\n".join(f"{m.agent or m.role}: {m.content[:1200]}" for m in msgs[-limit:])
 
-    def _code(self, text: str) -> str:
-        r = self._run(coder.build_agent(), self._ctx(design=True, code=True) + _sec("Developer", text))
+    def _code(self, text: str, follow_design: bool = True) -> str:
+        """P4, also for tickets and drift repair. The deterministic code check (syntax, `# Implements:` lines,
+        drift against the class diagram) runs afterwards; problems go back to the CoderAgent once (as in D16).
+        Drift counts as a problem only when the code has to follow the design; otherwise the developer chooses
+        the direction of the repair (D6)."""
+        agent = coder.build_agent()
+        r = self._run(agent, self._ctx(design=True, code=True) + _sec("Developer", text))
+        written = self._write_code(r)
+        problems, corrected = self._code_problems(written, follow_design), False
+        if problems:
+            fix = ("An automatic check found these problems in your code. Fix them and return every file you "
+                   "change.\n" + "\n".join(f"- {p}" for p in shorten(problems)))
+            try:
+                r2 = self._run(agent, self._ctx(design=True, code=True) + _sec("Developer", text)
+                               + _sec("Problems to fix", fix))
+            except Exception as e:                 # keep the first code and show its problems
+                problems.append(f"the automatic correction could not run ({type(e).__name__})")
+            else:
+                corrected, r = True, r2
+                written = sorted(set(written) | set(self._write_code(r2)))
+                problems = self._code_problems(written, follow_design)
+        tried = " after one automatic correction" if corrected else ""
+        check = (f"✅ Code check passed{tried}: the code parses and every file is linked"
+                 + (" and follows the class diagram." if follow_design else ".")
+                 if not problems else f"⚠️ Code check: {len(problems)} problem(s) remain{tried}.\n"
+                 + "\n".join(f"- {p}" for p in shorten(problems)))
+        if not follow_design and not (drift := self._drift()).in_sync:
+            check += ("\n\n⚠️ Code and class diagram differ; update the design from the code, or the code from "
+                      "the design:\n" + drift.summary())
+        return f"{r.message}\n\n**Files:** {', '.join(written) or 'none'}\n\n{check}\n\nRun: `{self.state.run_command}`"
+
+    def _write_code(self, r) -> list[str]:
+        written = []
         for f in r.files:
-            self.ws.write(f.path, f.content)
+            path = _place(f.path, "src")
+            self.ws.write(path, f.content)
+            written.append(path)
         if not self.ws.read("src/app/__init__.py") and (self.ws.root / "src/app").exists():
             self.ws.write("src/app/__init__.py", "")
+        if r.run_command:
+            self.state.run_command = r.run_command
         self._relink_code()
-        return f"{r.message}\n\nFiles: {', '.join(f.path for f in r.files)}\nRun: `{r.run_command}`"
+        return written
+
+    def _code_problems(self, written: list[str], follow_design: bool) -> list[str]:
+        """Plain code, no LLM: does the code parse, is every file linked to the trace, does it match the design?"""
+        problems = syntax_errors(self.ws.root, self.ws.files("src", "*.py"))
+        problems += [f"{f} has no `# Implements:` comment, so it is not linked to a requirement or class"
+                     for f in written if f.endswith(".py") and not f.endswith("__init__.py")
+                     and not IMPLEMENTS.search(self.ws.read(f))]
+        drift = self._drift()
+        if follow_design and not drift.in_sync and self.ws.files("design", "*.mmd"):
+            problems += [f"code differs from the class diagram: {line}" for line in drift.summary().splitlines()]
+        return problems
 
     def _tests(self, text: str) -> str:
-        r = self._run(tester.build_agent(), self._ctx(design=True, code=True) + _sec("Developer", text))
+        current = self.ws.snapshot("tests", "test_*.py") if self.ws.files("tests", "test_*.py") else ""
+        r = self._run(tester.build_agent(), self._ctx(design=True, code=True)
+                      + (_sec("Current tests", current) if current else "") + _sec("Developer", text))
         for f in r.files:
-            self.ws.write(f.path, f.content)
+            self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
         return f"{r.message}\n\n" + self._run_tests()
 
     def _deploy(self, text: str) -> str:
-        r = self._run(deployer.build_agent(), self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src")))
-                      + _sec("Developer", text))
+        """P6. The static deployment check runs afterwards; problems go back to the DeployerAgent once."""
+        agent = deployer.build_agent()
+        ctx = (self._ctx(design=True, code=True) + _sec("Run command from the CoderAgent", self.state.run_command)
+               + _sec("Current deployment", self.ws.snapshot("deploy")))
+        r = self._run(agent, ctx + _sec("Developer", text))
+        self._write_deploy(r)
+        problems, corrected = self.deployment_problems(), False
+        if problems:
+            fix = "An automatic check found these problems. Fix them and return all files.\n" + "\n".join(
+                f"- {p}" for p in problems)
+            try:
+                r2 = self._run(agent, ctx + _sec("Developer", text) + _sec("Problems to fix", fix))
+            except Exception as e:
+                problems.append(f"the automatic correction could not run ({type(e).__name__})")
+            else:
+                corrected, r = True, r2
+                self._write_deploy(r2)
+                problems = self.deployment_problems()
+        tried = " after one automatic correction" if corrected else ""
+        check = (f"✅ Deployment check passed{tried}. Start the app to see it run." if not problems else
+                 f"⚠️ Deployment check: {len(problems)} problem(s) remain{tried}.\n" + "\n".join(f"- {p}" for p in problems))
+        return f"{r.message}\n\n**How to run:**\n{r.how_to_run}\n\n{check}"
+
+    def _write_deploy(self, r) -> None:
         for f in r.files:
-            self.ws.write(f.path, f.content)
-        return f"{r.message}\n\n**How to run:**\n{r.how_to_run}"
+            path = _place(f.path, "deploy")
+            self.ws.write(path, f.content)
+            if path.endswith(".sh"):
+                (self.ws.root / path).chmod(0o755)
 
     def _ticket(self, text: str) -> str:
-        self.state.ticket_count += 1
-        tid = f"TICKET-{self.state.ticket_count}"
-        self.graph.add(tid, "ticket", text[:60])
+        """P7. A new ticket gets an impact analysis. While a ticket is pending, a message answers its questions:
+        the same ticket is analysed again with the answer, instead of opening a second ticket."""
+        if pending := self.state.pending_ticket:
+            tid, full = pending["id"], f"{pending['text']}\n\nDeveloper: {text}"
+            self.graph.remove(tid)                             # its old impact links
+        else:
+            self.state.ticket_count += 1
+            tid, full = f"TICKET-{self.state.ticket_count}", text
+        self.graph.add(tid, "ticket", full[:60])
         a = self._run(maintenance.build_agent(self.ws, self.graph.impact),
-                      _sec("Ticket", text) + self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src"))))
+                      _sec("Ticket", full) + self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src"))))
         for c in a.changes:
             for i in c.ids:
                 if i in self.graph.nodes:
                     self.graph.link(tid, i, "changes")
         plan = "\n".join(f"- **{c.artefact}** {', '.join(c.ids)}: {c.description}" for c in a.changes)
-        self.ws.write(f"tickets/{tid}.md", f"# {tid} ({a.kind})\n\n{text}\n\n## Impact analysis\n{a.summary}\n\n{plan}\n")
-        self.state.pending_ticket = {"id": tid, "text": text, "analysis": a.model_dump()}
+        self.ws.write(f"tickets/{tid}.md", f"# {tid} ({a.kind})\n\n{full}\n\n## Impact analysis\n{a.summary}\n\n{plan}\n")
+        self.state.pending_ticket = {"id": tid, "text": full, "analysis": a.model_dump()}
         q = ("\n\n**Questions:**\n" + "\n".join(f"- {x}" for x in a.questions)) if a.questions else ""
-        return f"{tid}: {a.summary}\n\n{plan}{q}\n\n{a.message}\n\nApply the ticket to propagate the changes."
+        nxt = "Answer the questions here, or apply the ticket" if a.questions else "Apply the ticket"
+        return f"{tid}: {a.summary}\n\n{plan}{q}\n\n{a.message}\n\n{nxt} to propagate the changes."
 
     # ------------------------------------------------------------------ helpers
     def _ctx(self, design: bool = False, code: bool = False) -> str:
@@ -453,15 +736,27 @@ class Orchestrator:
         self.state.test_report = report
         icon = "✅" if report.ok else "❌"
         msg = f"{icon} Tests: {report.passed} passed, {report.failed} failed, {report.errors} errors."
+        if failing := report.failing():
+            msg += "\n\nFailing: " + ", ".join(failing[:6]) + (f" and {len(failing) - 6} more" if len(failing) > 6 else "")
         uncovered = self.graph.uncovered("requirement", "test")
         if uncovered:
-            msg += f"\nRequirements without tests: {', '.join(uncovered)}"
+            msg += f"\n\nRequirements without tests: {', '.join(uncovered)}"
         return msg
 
     def _drift(self) -> DriftReport:
-        diagram = next((self.ws.read(f) for f in self.ws.files("design", "*.mmd")
-                        if "classDiagram" in self.ws.read(f)), "")
-        return detect_drift(diagram, self.ws.root / "src")
+        diagrams = "\n".join(text for f in self.ws.files("design", "*.mmd") if "classDiagram" in (text := self.ws.read(f)))
+        return detect_drift(diagrams, self.ws.root / "src")
+
+    def _artefacts(self) -> dict[str, str]:
+        """Every text artefact of the project, to show what a ticket changed."""
+        out = {"requirements.md": self.ws.read("requirements.md")}
+        for sub in ARTEFACT_DIRS:
+            for f in self.ws.files(sub):
+                try:
+                    out[f] = self.ws.read(f)
+                except UnicodeDecodeError:              # e.g. a database file the app created
+                    pass
+        return out
 
     def _sync_requirements(self, reqs: list[dict]) -> None:
         ids = {r["id"] for r in reqs}
@@ -506,8 +801,18 @@ class Orchestrator:
             if not path.exists():
                 raise RuntimeError(f"Mock mode: no cached answer for {agent.name}. Run once without AISE_MOCK.")
             return agent.output_type.model_validate(json.loads(path.read_text())["output"])
-        result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
+        start = time.monotonic()
+        try:
+            result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
+        except ModelBehaviorError:                    # an answer that does not parse: ask once more
+            result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
         output = result.final_output
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"agent": agent.name, "prompt": prompt, "output": output.model_dump()}, indent=2))
+        usage = result.context_wrapper.usage
+        call = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "agent": agent.name, "phase": str(self.state.phase),
+                "seconds": round(time.monotonic() - start, 1), "requests": usage.requests,
+                "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}
+        with (self.ws.root / "llm_calls.jsonl").open("a", encoding="utf-8") as log:   # for the comparison (C6)
+            log.write(json.dumps(call) + "\n")
         return output

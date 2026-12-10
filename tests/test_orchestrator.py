@@ -1,16 +1,23 @@
 """Flows of the orchestrator with scripted agent outputs (no LLM calls)."""
+import dataclasses
+import json
+import os
 from collections import defaultdict
+from types import SimpleNamespace
 
 import pytest
+from agents import ModelBehaviorError
+from agents.usage import Usage
 
 from aise.agents.coder import CodeResult, SourceFile
+from aise.agents.deployer import DeployFile, DeployResult
 from aise.agents.design import DesignElement, DesignResult, Diagram
 from aise.agents.maintenance import ArtefactChange, ImpactAnalysis
 from aise.agents.requirements import RequirementItem, RequirementsResult
 from aise.agents.reviewer import DesignReview, Finding
-from aise.agents.tester import TestFile, TestSuite
+from aise.agents.tester import FailureAnalysis, TestFile, TestSuite
 from aise.config import Settings
-from aise.orchestrator import Orchestrator, Phase, _check_summary
+from aise.orchestrator import HAND_EDIT, QUICK, Orchestrator, Phase, _check_summary
 
 USE_CASES = 'flowchart LR\n    U((User)) --> UC1(["UC-1: Add item"])\n'
 CLASSES = "classDiagram\n    class TodoList {\n        +add(title)\n        +count()\n    }\n"
@@ -318,3 +325,199 @@ def test_check_summary_states_the_real_number_of_problems():
     text = _check_summary([f"problem {n}" for n in range(27)], corrected=False)
     assert "27 problem(s) remain" in text
     assert "and 7 more (not listed)" in text and "problem 20" not in text
+
+
+# ---------------------------------------------------------------- P4 to P7, added 2026-12-10
+@pytest.fixture
+def tested(designed, script):
+    """P5 with code and green tests, both generated with the one-click texts of the UI."""
+    script.add("CoderAgent", CODE_RESULT)
+    script.add("TesterAgent", TEST_RESULT)
+    designed.goto(Phase.CODE)
+    designed.send(QUICK[Phase.CODE][1])
+    designed.goto(Phase.TEST)
+    designed.send(QUICK[Phase.TEST][1])
+    assert designed.state.test_report.ok
+    return designed
+
+
+BUGGY = CODE.replace("return len(self.items)", "return len(self.items) if self.items != [] else 0")
+
+
+def test_generated_files_land_in_their_folder(designed, script):
+    script.add("CoderAgent", CodeResult(files=[SourceFile(path="app/todo.py", content=CODE, implements=["REQ-1"])],
+                                        run_command="python -m app.main", message="ok"))
+    designed.goto(Phase.CODE)
+    reply = designed.send("generate")
+    assert designed.ws.files("src", "*.py") == ["src/app/__init__.py", "src/app/todo.py"]
+    assert "Code check passed" in reply and "follows the class diagram" in reply
+    script.add("TesterAgent", TestSuite(files=[TestFile(path="test_todo.py", content=TEST, verifies=["REQ-1"])],
+                                        message="ok"))
+    designed.goto(Phase.TEST)
+    assert "1 passed" in designed.send("generate")
+    assert designed.ws.files("tests", "*.py") == ["tests/test_todo.py"]
+
+
+def test_code_check_sends_problems_back_once(designed, script):
+    broken = CodeResult(files=[SourceFile(path="src/app/todo.py", content="class TodoList(:\n", implements=[])],
+                        run_command="x", message="first")
+    unlinked = CodeResult(files=[SourceFile(path="src/app/todo.py", implements=[],
+                                            content=CODE.replace("# Implements: REQ-1, CLS-TodoList\n", ""))],
+                          run_command="x", message="second")
+    script.add("CoderAgent", broken, unlinked)
+    designed.goto(Phase.CODE)
+    reply = designed.send("generate")
+    assert "src/app/todo.py, line 1" in script.calls("CoderAgent")[-1]        # the syntax error went back
+    assert "1 problem(s) remain after one automatic correction" in reply
+    assert "has no `# Implements:` comment" in reply
+
+
+def test_code_follows_the_design_in_p4_but_drift_in_a_ticket_is_the_developers_choice(designed, script):
+    extra = CodeResult(files=[SourceFile(path="src/app/todo.py", implements=[],
+                                         content=CODE + "    def clear(self):\n        self.items = []\n")],
+                       run_command="x", message="m")
+    script.add("CoderAgent", extra, CODE_RESULT)
+    designed.goto(Phase.CODE)
+    reply = designed.send("generate")
+    assert "TodoList: methods only in code: clear" in script.calls("CoderAgent")[-1]
+    assert "Code check passed after one automatic correction" in reply
+
+    designed.goto(Phase.MAINTENANCE)
+    script.add("MaintenanceAgent", ImpactAnalysis(
+        kind="change_request", summary="Add clear.", questions=[], message="ok",
+        changes=[ArtefactChange(artefact="code", ids=["src/app/todo.py"], description="add clear()")]))
+    designed.send("Add a clear command")
+    script.add("CoderAgent", extra)
+    reply = designed.apply_ticket()
+    assert len(script.calls("CoderAgent")) == 3                               # no correction towards the design
+    assert "TodoList: methods only in code: clear" in reply
+
+
+def test_tester_sees_the_existing_tests(tested, script):
+    script.add("TesterAgent", TEST_RESULT)
+    tested.send("Add a test for an empty title")
+    prompt = script.calls("TesterAgent")[-1]
+    assert "## Current tests" in prompt and "def test_req_1_add_item" in prompt
+
+
+def test_deployment_check_sends_problems_back_once_and_the_app_starts(tested, script):
+    run_sh = DeployFile(path="deploy/run.sh", content="#!/bin/bash\ncd \"$(dirname \"$0\")/..\"\necho started\n")
+    bad = DeployResult(files=[DeployFile(path="Dockerfile", content="FROM python:3.12\nCOPY requirements.txt .\n"
+                                                                    "CMD python -m app.main\n"), run_sh],
+                       how_to_run="docker", message="first")
+    good = DeployResult(files=[DeployFile(path="deploy/Dockerfile", content="FROM python:3.12\nCOPY src/ /app/src/\n"
+                                                                            "CMD python -m app.main\n"), run_sh],
+                        how_to_run="docker", message="second")
+    script.add("DeployerAgent", bad, good)
+    tested.goto(Phase.DEPLOY)
+    reply = tested.send(QUICK[Phase.DEPLOY][1])
+    assert "COPY source 'requirements.txt' does not exist" in script.calls("DeployerAgent")[-1]
+    assert "Deployment check passed after one automatic correction" in reply
+    assert os.access(tested.ws.root / "deploy/run.sh", os.X_OK)
+    assert "ran and exited with code 0" in tested.smoke_test() and tested.state.smoke["ok"]
+
+
+def test_injected_bug_is_caught_explained_and_fixed(tested, script):
+    tested.edit_file("src/app/todo.py", BUGGY)
+    assert tested.run_tests().startswith("✅")
+    [bug] = tested.bug_candidates()
+    reply = tested.inject_bug(0)
+    assert "!=" in bug.before and "The tests catch it: test_req_1_add_item fail" in reply
+    assert tested.inject_bug(0) == "A bug is already injected. Fix it or undo it first."
+
+    script.add("TestAnalyst", FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.",
+                                              fix=[SourceFile(path="src/app/todo.py", content=BUGGY, implements=[])]))
+    assert "Inverted comparison." in tested.analyse_failures()
+    assert " in 0." not in script.calls("TestAnalyst")[-1]                   # stable prompt for mock replay
+    assert "1 passed" in tested.apply_fix()
+    assert tested.state.injected_bug is None
+
+
+def test_undo_bug_and_mutation_report(tested):
+    tested.edit_file("src/app/todo.py", BUGGY)
+    tested.inject_bug(0)
+    assert "1 passed" in tested.undo_bug()
+    assert tested.ws.read("src/app/todo.py") == BUGGY and tested.state.injected_bug is None
+    summary = tested.mutation_check()
+    assert "1 of 1 caught" in summary and "Not caught" not in summary
+    assert "| yes | test_req_1_add_item |" in tested.ws.read("tests/mutation-report.md")
+    assert tested.state.test_report.ok and tested.ws.read("src/app/todo.py") == BUGGY
+
+
+def test_answers_to_ticket_questions_stay_in_the_same_ticket(designed, script):
+    designed.goto(Phase.MAINTENANCE)
+    ask = ImpactAnalysis(kind="change_request", summary="Unclear.", questions=["Per list or global?"], message="?",
+                         changes=[])
+    plan = ImpactAnalysis(kind="change_request", summary="Global limit.", questions=[], message="ok",
+                          changes=[ArtefactChange(artefact="requirements", ids=["REQ-1"], description="limit")])
+    script.add("MaintenanceAgent", ask, plan)
+    assert "Answer the questions here" in designed.send("Limit the number of items")
+    assert designed.send("Global, 100 items").startswith("TICKET-1: Global limit.")
+    assert designed.state.ticket_count == 1
+    assert "Limit the number of items\n\nDeveloper: Global, 100 items" in script.calls("MaintenanceAgent")[-1]
+    assert "REQ-1" in designed.graph.downstream("TICKET-1")
+    designed.discard_ticket()
+    assert designed.state.pending_ticket is None and "Discarded" in designed.ws.read("tickets/TICKET-1.md")
+
+
+def test_ticket_keeps_a_diff_and_shows_where_the_propagation_stopped(designed, script):
+    designed.goto(Phase.MAINTENANCE)
+    script.add("MaintenanceAgent", ImpactAnalysis(
+        kind="new_requirement", summary="Remove items.", questions=[], message="ok",
+        changes=[ArtefactChange(artefact="requirements", ids=["REQ-1"], description="add REQ-2")]))
+    designed.send("New requirement: remove items")
+    script.add("RequirementsAgent", RequirementsResult(questions=[], assumptions=[], message="Added.", requirements=[
+        REQUIREMENTS.requirements[0],
+        RequirementItem(id="REQ-2", text="The system shall remove items.", kind="functional", priority="must")]))
+    reply = designed.apply_ticket()
+    assert "REQ-2 is not realized by any design element" in reply           # the plan left out the design
+    assert "**Files changed:** requirements.md" in reply
+    assert "+- **REQ-2** (functional, must): The system shall remove items." in designed.ws.read("tickets/TICKET-1.diff")
+
+
+def test_hand_edits_are_linked_and_logged(tested):
+    tested.edit_file("src/app/extra.py", "# Implements: REQ-1\nclass Helper:\n    def run(self):\n        pass\n")
+    assert "src/app/extra.py" in tested.graph.trace("REQ-1")
+    assert tested.state.chat[-1].agent == HAND_EDIT and "src/app/extra.py" in tested.state.chat[-1].content
+    assert tested.drift_report().only_in_code == ["Helper"]
+
+
+def test_budget_error_tells_the_developer_what_to_do(orch, monkeypatch):
+    def boom(self, agent, prompt):
+        raise RuntimeError("Error code: 403 - Workspace daily budget of $10.00 exceeded")
+    monkeypatch.setattr(Orchestrator, "_run", boom)
+    reply = orch.send("hello")
+    assert "daily budget" in reply and "AISE_MOCK=1" in reply
+
+
+def test_stats_count_artefacts_and_llm_calls(tested):
+    tested.ws.write("llm_calls.jsonl", '{"seconds": 2.4, "input_tokens": 100, "output_tokens": 20}\n'
+                                       '{"seconds": 1.2, "input_tokens": 50, "output_tokens": 5}\n')
+    s = tested.stats()
+    assert (s["requirements"], s["classes"], s["tests"], s["tests passing"]) == (1, 1, 1, 1)
+    assert (s["LLM calls"], s["LLM seconds"], s["tokens"]) == (2, 4, 175)
+
+
+def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    calls = []
+
+    async def fake_runner(agent, prompt, max_turns):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise ModelBehaviorError("Invalid JSON")
+        return SimpleNamespace(final_output=QUESTION,
+                               context_wrapper=SimpleNamespace(usage=Usage(requests=1, input_tokens=50, output_tokens=7)))
+
+    monkeypatch.setattr("aise.orchestrator.Runner.run", fake_runner)
+    settings = Settings(api_key="test-key", base_url="http://localhost", model="m", mock=False, autocommit=False,
+                        showcases_dir=tmp_path, cache_dir=tmp_path / ".cache")
+    live = Orchestrator("todo", settings)
+    assert "CLI or web?" in live.send("I want a to-do app")
+    assert len(calls) == 2
+    [call] = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
+    assert (call["agent"], call["input_tokens"], call["output_tokens"]) == ("RequirementsAgent", 50, 7)
+
+    replay = Orchestrator("again", dataclasses.replace(settings, mock=True))
+    assert "CLI or web?" in replay.send("I want a to-do app") and len(calls) == 2
+    assert "replays only recorded steps" in replay.send("something that was never recorded")
