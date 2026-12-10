@@ -1,0 +1,46 @@
+# Putzplan-Roulette (small, live demo): a command-line tool that assigns flat-share chores fairly.
+# Maintenance change (C2): a new requirement, propagated to design, code, tests and deployment.
+# Run:  PYTHONPATH=src python -m aise.runner demo/1-putzplan.txt --fresh
+# One step per line: `say <text>` types a message, every other line presses a button (see src/aise/runner.py).
+
+# P1 Requirements: start vague, so that the RequirementsAgent asks before it guesses
+say I want a small command-line tool for our flat share that assigns cleaning chores fairly every week, with a hall of shame for people who skip their tasks.
+say 1. Housemates and chores are added and removed with CLI commands. 2. Rotate so that everyone does each chore equally often over time. 3. Skipping is reported manually with a command. 4. A local JSON file that keeps the full history. 5. ISO weeks starting on Monday, plain text table output.
+say Change one assumption: removed housemates keep their history and their hall-of-shame record, but are excluded from future fairness balancing.
+approve
+
+# P2 Design: create it, ask why, let the reviewer look at it
+go
+say Why did you choose these classes? Is there a simpler alternative?
+review
+accept 1
+approve
+
+# P3 Refinement: a comment on the design
+say Keep reading and writing the JSON file in a class of its own, so that the rotation can be tested without files.
+approve
+
+# P4 Code
+go
+approve
+
+# P5 Testing: generate and run; repair first failures; then inject a bug and let the TestAnalyst find it
+go
+analyse
+fix
+inject-bug
+analyse
+fix
+undo-bug
+mutation 10
+approve
+
+# P6 Deployment: generate, then start the app with the generated run script
+go
+smoke
+approve
+
+# P7 Maintenance: a new requirement as a ticket
+say New requirement: a flatmate can swap their chore with another flatmate once per week; both flatmates are named in the command, and the swap is shown in the weekly table.
+apply
+drift

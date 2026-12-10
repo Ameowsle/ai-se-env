@@ -1,0 +1,44 @@
+# Buzzword-Bingo Live (larger): real-time multiplayer bingo for lectures, several services.
+# Chosen to expose the limits of the environment. Maintenance changes (C2): a hand edit of the code,
+# detected as drift and repaired in the design, and a bug report as a ticket.
+# Run:  PYTHONPATH=src python -m aise.runner demo/3-bingo.txt --fresh
+
+# P1 Requirements
+say We want Buzzword-Bingo Live: students play bingo with buzzwords during a lecture, in real time, on their phones.
+say 1. A host opens a game for a lecture and gets a join code; players join with the code and a nickname, no accounts. 2. Each player gets a random 5x5 card from a fixed word list per topic, so no API key is needed; the centre is a free field. 3. Players mark the words they hear; a full row, column or diagonal is a bingo, which the server checks, and every player sees the winner within two seconds. 4. Several services: a game service (HTTP JSON API, Python standard library only, state in memory), a word-list service that serves the word lists per topic from JSON files, and a web front end (HTML and JavaScript) that polls the game service once per second. 5. Up to 200 players per game and several games at once; a leaderboard of bingos per game. LLM-generated cards are out of scope.
+approve
+
+# P2 Design
+go
+review
+accept 1
+approve
+
+# P3 Refinement
+approve
+
+# P4 Code
+go
+approve
+
+# P5 Testing
+go
+analyse
+fix
+mutation 10
+approve
+
+# P6 Deployment
+go
+smoke
+approve
+
+# P7 Maintenance (1): the developer edits the code by hand; drift is detected and the design follows the code
+hand-edit reset_marks
+drift
+sync-design
+drift
+
+# P7 Maintenance (2): a bug report as a ticket
+say Bug: a player who marks the same word twice gets the field unmarked again, so a bingo can be lost that way. Marking a word must be idempotent.
+apply
