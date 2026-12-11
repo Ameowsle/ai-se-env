@@ -1,0 +1,744 @@
+--- a/deploy/Dockerfile
++++ b/deploy/Dockerfile
+@@ -1,5 +1,6 @@
+ FROM python:3.12-slim
+ 
++# The app uses the Python standard library only: no requirements.txt, no pip install.
+ ENV PYTHONUNBUFFERED=1 \
+     PYTHONDONTWRITEBYTECODE=1 \
+     PYTHONPATH=/app/src \
+@@ -9,6 +10,7 @@
+ 
+ WORKDIR /app
+ 
++# Build context is the project root (deploy/../), so src/ lives next to deploy/.
+ COPY src/ ./src/
+ 
+ RUN mkdir -p /data
+--- a/deploy/docker-compose.yml
++++ b/deploy/docker-compose.yml
+@@ -0,0 +1,20 @@
++# One deployable component: a single Python 3 process serving API + static front end.
++services:
++  flatshare:
++    build:
++      context: ..
++      dockerfile: deploy/Dockerfile
++    image: flatshare:latest
++    container_name: flatshare
++    ports:
++      - "8000:8000"
++    environment:
++      FLATSHARE_HOST: "0.0.0.0"
++      FLATSHARE_PORT: "8000"
++      FLATSHARE_DB: "/data/data.db"
++    volumes:
++      - flatshare-data:/data
++    restart: unless-stopped
++
++volumes:
++  flatshare-data:
+--- a/deploy/run.sh
++++ b/deploy/run.sh
+@@ -1,4 +1,5 @@
+ #!/usr/bin/env bash
++# Non-Docker alternative: starts the flat-share server from the project root.
+ set -euo pipefail
+ 
+ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+@@ -6,4 +7,11 @@
+ 
+ export PYTHONPATH="src"
+ 
++# App configuration comes from environment variables (overridable by CLI flags):
++#   FLATSHARE_HOST (default 127.0.0.1), FLATSHARE_PORT (default 8000),
++#   FLATSHARE_DB   (default src/app/data.db)
++export FLATSHARE_HOST="${FLATSHARE_HOST:-127.0.0.1}"
++export FLATSHARE_PORT="${FLATSHARE_PORT:-8000}"
++
++# Extra arguments (e.g. --port 8080, --db /tmp/data.db) are passed straight through.
+ exec python3 src/app/main.py "$@"
+--- a/design/classes.mmd
++++ b/design/classes.mmd
+@@ -50,12 +50,13 @@
+         +MemberRepository members
+         +ExpenseRepository expenses
+         +SettlementRepository settlements
++        +SettlementCalculator calculator
+         +balances() list
++        +suggest_transfers() list
+     }
+ 
+-    class SettleUpService {
+-        +BalanceService balance_service
+-        +suggest() list
++    class SettlementCalculator {
++        +suggest_transfers(balances) list
+     }
+ 
+     class ExpenseService {
+@@ -82,7 +83,6 @@
+         +ExpenseService expense_service
+         +SettlementService settlement_service
+         +BalanceService balance_service
+-        +SettleUpService settle_up_service
+         +dispatch(method, path, body) tuple
+         +route_get(path) tuple
+         +route_post(path, body) tuple
+@@ -122,6 +122,7 @@
+ 
+     note for RequestHandler "Subclass of http.server.BaseHTTPRequestHandler"
+     note for ApiError "Raised by services and rendered as JSON error by RequestHandler"
++    note for SettlementCalculator "Greedy matching of largest debtor with largest creditor, ties broken alphabetically; at most n-1 transfers"
+ 
+     AppServer *-- Config
+     AppServer *-- Database
+@@ -132,7 +133,6 @@
+     ApiRouter --> ExpenseService
+     ApiRouter --> SettlementService
+     ApiRouter --> BalanceService
+-    ApiRouter --> SettleUpService
+     ApiRouter --> MemberRepository
+     ExpenseService --> ExpenseRepository
+     ExpenseService --> MemberRepository
+@@ -145,7 +145,8 @@
+     BalanceService --> ExpenseRepository
+     BalanceService --> SettlementRepository
+     BalanceService --> MemberRepository
+-    SettleUpService --> BalanceService
++    BalanceService --> SettlementCalculator
++    SettlementCalculator --> ApiError
+     MemberRepository --> Database
+     ExpenseRepository --> Database
+     SettlementRepository --> Database
+--- a/design/components.mmd
++++ b/design/components.mmd
+@@ -5,7 +5,7 @@
+         HTTP["RequestHandler on http.server HTTPServer"]
+         Static["StaticFiles"]
+         Router["ApiRouter"]
+-        Services["ExpenseService, SettlementService, BalanceService, SettleUpService"]
++        Services["ExpenseService, SettlementService, BalanceService, SettlementCalculator"]
+         Repos["MemberRepository, ExpenseRepository, SettlementRepository"]
+         Data["Database with guarded sqlite3 connection"]
+     end
+--- a/design/index.json
++++ b/design/index.json
+@@ -18,7 +18,7 @@
+     {
+       "id": "seq_view_dashboard",
+       "kind": "sequence",
+-      "title": "Open web app and view dashboard"
++      "title": "View dashboard: expenses, balances and settle-up"
+     },
+     {
+       "id": "seq_add_expense",
+@@ -199,18 +199,19 @@
+       ]
+     },
+     {
++      "id": "CLS-SettlementCalculator",
++      "kind": "class",
++      "name": "SettlementCalculator",
++      "realizes": [
++        "REQ-18"
++      ]
++    },
++    {
+       "id": "CLS-BalanceService",
+       "kind": "class",
+       "name": "BalanceService",
+       "realizes": [
+-        "REQ-17"
+-      ]
+-    },
+-    {
+-      "id": "CLS-SettleUpService",
+-      "kind": "class",
+-      "name": "SettleUpService",
+-      "realizes": [
++        "REQ-17",
+         "REQ-18"
+       ]
+     },
+@@ -239,7 +240,8 @@
+       "realizes": [
+         "REQ-11",
+         "REQ-12",
+-        "REQ-16"
++        "REQ-16",
++        "REQ-18"
+       ]
+     },
+     {
+--- a/design/rationale.md
++++ b/design/rationale.md
+@@ -9,3 +9,10 @@
+ - The amount check runs before any database access, so an invalid amount fails fast with 400 and never touches the repositories.
+ - The date default is expressed as a note: it is a local decision inside create_settlement(payload) and not a call to another class, so no phantom method is introduced.
+ - The class diagram stays the single source of truth: every solid message in seq_record_settlement (create_settlement, valid_amount, to_rappen, get_member, insert_settlement) exists as a declared method.
++
++## Change
++- TICKET-2 moves the greedy settle-up computation out of the service facade into a pure class SettlementCalculator, so the algorithm is testable on a plain balances list without repositories or database.
++- BalanceService owns the balances, so it is the natural owner of the delegation point: suggest_transfers() takes no arguments, derives balances() and passes them to the calculator.
++- SettleUpService is removed instead of kept as a second facade: it would only forward to BalanceService.suggest_transfers(), and the requirements are equally served with one class less. ApiRouter talks to BalanceService directly and GET /api/settle-up keeps its response shape.
++- 'Fewest transfers' is interpreted as the existing REQ-18 greedy result (at most n-1 transfers, all balances zero), so no requirement text changes and the algorithm stays deterministic.
++- No new module dependency, no schema change and no port/command change, so the component and start-up diagrams stay as they are.
+--- a/design/seq_view_dashboard.mmd
++++ b/design/seq_view_dashboard.mmd
+@@ -9,7 +9,7 @@
+     participant ExpenseRepository
+     participant BalanceService
+     participant SettlementRepository
+-    participant SettleUpService
++    participant SettlementCalculator
+ 
+     Flatmate->>BrowserSPA: open http://localhost:8000/
+     BrowserSPA->>RequestHandler: do_GET()
+@@ -42,10 +42,11 @@
+     RequestHandler-->>BrowserSPA: 200 JSON
+     BrowserSPA->>RequestHandler: do_GET()
+     RequestHandler->>ApiRouter: dispatch("GET", "/api/settle-up", None)
+-    ApiRouter->>SettleUpService: suggest()
+-    SettleUpService->>BalanceService: balances()
+-    BalanceService-->>SettleUpService: balances in Rappen
+-    SettleUpService-->>ApiRouter: suggested transfers
++    ApiRouter->>BalanceService: suggest_transfers()
++    BalanceService->>BalanceService: balances()
++    BalanceService->>SettlementCalculator: suggest_transfers(balances)
++    SettlementCalculator-->>BalanceService: suggested transfers
++    BalanceService-->>ApiRouter: suggested transfers
+     ApiRouter-->>RequestHandler: (200, transfers)
+     RequestHandler-->>BrowserSPA: 200 JSON
+     BrowserSPA-->>Flatmate: render expenses, balances and settle-up
+--- a/src/app/api_router.py
++++ b/src/app/api_router.py
+@@ -1,4 +1,4 @@
+-# Implements: REQ-11, REQ-12, REQ-16, CLS-ApiRouter
++# Implements: REQ-11, REQ-12, REQ-16, REQ-18, CLS-ApiRouter
+ """Maps HTTP method plus path to a JSON response tuple."""
+ 
+ import re
+@@ -10,12 +10,11 @@
+ 
+ 
+ class ApiRouter:
+-    def __init__(self, members, expense_service, settlement_service, balance_service, settle_up_service):
++    def __init__(self, members, expense_service, settlement_service, balance_service):
+         self.members = members
+         self.expense_service = expense_service
+         self.settlement_service = settlement_service
+         self.balance_service = balance_service
+-        self.settle_up_service = settle_up_service
+ 
+     def dispatch(self, method, path, body=None):
+         normalised = self._normalise(path)
+@@ -38,7 +37,7 @@
+         if path == "/api/balances":
+             return (200, self.balance_service.balances())
+         if path == "/api/settle-up":
+-            return (200, self.settle_up_service.suggest())
++            return (200, self.balance_service.suggest_transfers())
+         if path == "/api/settlements":
+             return (200, self.settlement_service.list_settlements())
+         raise ApiError(404, f"unknown route: {path}")
+--- a/src/app/app_server.py
++++ b/src/app/app_server.py
+@@ -10,12 +10,8 @@
+ from app.member_repository import MemberRepository
+ from app.money import Money
+ from app.request_handler import RequestHandler
+-from app.services import (
+-    BalanceService,
+-    ExpenseService,
+-    SettlementService,
+-    SettleUpService,
+-)
++from app.services import BalanceService, ExpenseService, SettlementService
++from app.settlement_calculator import SettlementCalculator
+ from app.settlement_repository import SettlementRepository
+ from app.static_files import StaticFiles
+ 
+@@ -29,9 +25,9 @@
+         expenses = ExpenseRepository(self.db)
+         settlements = SettlementRepository(self.db)
+         money = Money()
++        calculator = SettlementCalculator()
+ 
+-        balance_service = BalanceService(members, expenses, settlements)
+-        settle_up_service = SettleUpService(balance_service)
++        balance_service = BalanceService(members, expenses, settlements, calculator)
+         expense_service = ExpenseService(expenses, members, money)
+         settlement_service = SettlementService(settlements, members, money)
+ 
+@@ -40,7 +36,6 @@
+             expense_service,
+             settlement_service,
+             balance_service,
+-            settle_up_service,
+         )
+         self.static_files = StaticFiles()
+         self._members = members
+--- a/src/app/services.py
++++ b/src/app/services.py
+@@ -1,5 +1,5 @@
+-# Implements: REQ-8, REQ-9, REQ-10, REQ-13, REQ-17, REQ-18, REQ-19, CLS-BalanceService, CLS-SettleUpService, CLS-ExpenseService, CLS-SettlementService
+-"""Application services: balances, settle-up suggestions, expenses and settlements."""
++# Implements: REQ-8, REQ-9, REQ-10, REQ-13, REQ-17, REQ-18, REQ-19, CLS-BalanceService, CLS-ExpenseService, CLS-SettlementService
++"""Application services: balances, expenses and settlements."""
+ 
+ import re
+ from datetime import date
+@@ -52,10 +52,11 @@
+ 
+ 
+ class BalanceService:
+-    def __init__(self, members, expenses, settlements):
++    def __init__(self, members, expenses, settlements, calculator):
+         self.members = members
+         self.expenses = expenses
+         self.settlements = settlements
++        self.calculator = calculator
+ 
+     def balances(self):
+         members = self.members.list_members()
+@@ -84,50 +85,8 @@
+             for member in members
+         ]
+ 
+-
+-class SettleUpService:
+-    def __init__(self, balance_service):
+-        self.balance_service = balance_service
+-
+-    def suggest(self):
+-        balances = self.balance_service.balances()
+-        debtors = [
+-            [-entry["balance_rappen"], entry["name"], entry["id"]]
+-            for entry in balances
+-            if entry["balance_rappen"] < 0
+-        ]
+-        creditors = [
+-            [entry["balance_rappen"], entry["name"], entry["id"]]
+-            for entry in balances
+-            if entry["balance_rappen"] > 0
+-        ]
+-        debtors.sort(key=lambda item: (-item[0], item[1], item[2]))
+-        creditors.sort(key=lambda item: (-item[0], item[1], item[2]))
+-
+-        transfers = []
+-        debtor_index = 0
+-        creditor_index = 0
+-        while debtor_index < len(debtors) and creditor_index < len(creditors):
+-            debtor = debtors[debtor_index]
+-            creditor = creditors[creditor_index]
+-            amount = min(debtor[0], creditor[0])
+-            if amount > 0:
+-                transfers.append(
+-                    {
+-                        "from": debtor[2],
+-                        "from_name": debtor[1],
+-                        "to": creditor[2],
+-                        "to_name": creditor[1],
+-                        "amount": amount,
+-                    }
+-                )
+-                debtor[0] -= amount
+-                creditor[0] -= amount
+-            if debtor[0] == 0:
+-                debtor_index += 1
+-            if creditor[0] == 0:
+-                creditor_index += 1
+-        return transfers
++    def suggest_transfers(self):
++        return self.calculator.suggest_transfers(self.balances())
+ 
+ 
+ class ExpenseService:
+--- a/src/app/settlement_calculator.py
++++ b/src/app/settlement_calculator.py
+@@ -0,0 +1,51 @@
++# Implements: REQ-18, CLS-SettlementCalculator
++"""Deterministic greedy settle-up suggestions (at most n-1 transfers)."""
++
++
++class SettlementCalculator:
++    """Matches the largest debtor with the largest creditor until all balances are zero.
++
++    Ties are broken alphabetically by member name, then by member id, so the
++    result is deterministic. For n members with a non-zero balance the result
++    contains at most n-1 transfers and leaves every member at zero.
++    """
++
++    def suggest_transfers(self, balances):
++        debtors = []
++        creditors = []
++        for entry in balances or []:
++            balance = int(entry.get("balance_rappen") or 0)
++            name = str(entry.get("name") or "")
++            member_id = entry.get("id")
++            if balance < 0:
++                debtors.append([-balance, name, member_id])
++            elif balance > 0:
++                creditors.append([balance, name, member_id])
++
++        debtors.sort(key=lambda item: (-item[0], item[1], item[2]))
++        creditors.sort(key=lambda item: (-item[0], item[1], item[2]))
++
++        transfers = []
++        debtor_index = 0
++        creditor_index = 0
++        while debtor_index < len(debtors) and creditor_index < len(creditors):
++            debtor = debtors[debtor_index]
++            creditor = creditors[creditor_index]
++            amount = min(debtor[0], creditor[0])
++            if amount > 0:
++                transfers.append(
++                    {
++                        "from": debtor[2],
++                        "from_name": debtor[1],
++                        "to": creditor[2],
++                        "to_name": creditor[1],
++                        "amount": amount,
++                    }
++                )
++                debtor[0] -= amount
++                creditor[0] -= amount
++            if debtor[0] == 0:
++                debtor_index += 1
++            if creditor[0] == 0:
++                creditor_index += 1
++        return transfers
+--- a/tests/test_api_and_frontend.py
++++ b/tests/test_api_and_frontend.py
+@@ -1,4 +1,4 @@
+-# Tests for REQ-6, REQ-7, REQ-11, REQ-12, REQ-21, REQ-22, REQ-23, REQ-24, REQ-25
++# Tests for REQ-6, REQ-7, REQ-11, REQ-12, REQ-18, REQ-21, REQ-22, REQ-23, REQ-24, REQ-25
+ import io
+ import json
+ from pathlib import Path
+@@ -12,7 +12,8 @@
+ from app.member_repository import MemberRepository
+ from app.money import Money
+ from app.request_handler import RequestHandler
+-from app.services import BalanceService, ExpenseService, SettlementService, SettleUpService
++from app.services import BalanceService, ExpenseService, SettlementService
++from app.settlement_calculator import SettlementCalculator
+ from app.settlement_repository import SettlementRepository
+ from app.static_files import StaticFiles
+ 
+@@ -27,18 +28,18 @@
+     expenses = ExpenseRepository(db)
+     settlements = SettlementRepository(db)
+     money = Money()
+-    balance_service = BalanceService(members, expenses, settlements)
+-    settle_up_service = SettleUpService(balance_service)
++    calculator = SettlementCalculator()
++    balance_service = BalanceService(members, expenses, settlements, calculator)
+     expense_service = ExpenseService(expenses, members, money)
+     settlement_service = SettlementService(settlements, members, money)
+-    router = ApiRouter(members, expense_service, settlement_service, balance_service, settle_up_service)
++    router = ApiRouter(members, expense_service, settlement_service, balance_service)
+     yield {
+         'db': db,
+         'members': members,
+         'expenses': expenses,
+         'settlements': settlements,
++        'calculator': calculator,
+         'balance_service': balance_service,
+-        'settle_up_service': settle_up_service,
+         'expense_service': expense_service,
+         'settlement_service': settlement_service,
+         'router': router,
+@@ -100,6 +101,20 @@
+     assert any(s['id'] == settlement['id'] for s in listed)
+     status, payload = router.dispatch('DELETE', f"/api/settlements/{settlement['id']}")
+     assert status == 204 and payload is None
++
++
++def test_req_18_settle_up_endpoint_uses_calculator_transfer_shape(env):
++    '''REQ-18: GET /api/settle-up returns {from, to, amount} objects from the calculator.'''
++    ids = _ids(env)
++    env['expense_service'].create_expense(_expense_payload(env))
++    status, transfers = env['router'].dispatch('GET', '/api/settle-up')
++    assert status == 200
++    assert transfers
++    for transfer in transfers:
++        assert {'from', 'to', 'amount'} <= set(transfer)
++        assert isinstance(transfer['amount'], int) and transfer['amount'] > 0
++    assert all(t['from'] != t['to'] for t in transfers)
++    assert sum(t['amount'] for t in transfers if t['to'] == ids['Anna']) == 667
+ 
+ 
+ @pytest.mark.parametrize(
+--- a/tests/test_data_and_money.py
++++ b/tests/test_data_and_money.py
+@@ -1,4 +1,4 @@
+-# Tests for REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-10, REQ-19, REQ-27
++# Tests for REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-10, REQ-18, REQ-19, REQ-27
+ import ast
+ import sqlite3
+ import sys
+@@ -16,6 +16,7 @@
+ from app.member_repository import MemberRepository
+ from app.money import Money
+ from app.services import BalanceService, ExpenseService
++from app.settlement_calculator import SettlementCalculator
+ from app.settlement_repository import SettlementRepository
+ 
+ 
+@@ -230,6 +231,13 @@
+     assert Money().split(100, []) == {}
+ 
+ 
++def test_req_18_app_server_wires_a_settlement_calculator(tmp_path):
++    '''REQ-18: the server wires its own SettlementCalculator into the balance service.'''
++    server = AppServer(Config(host='127.0.0.1', port=8000, db_path=tmp_path / 'wiring.db'))
++    calculator = server.router.balance_service.calculator
++    assert isinstance(calculator, SettlementCalculator)
++
++
+ def test_req_27_guarded_connection_handles_concurrent_writes(tmp_path):
+     '''REQ-27: concurrent requests do not corrupt data or produce inconsistent balances.'''
+     db = Database(tmp_path / 'concurrent.db')
+@@ -258,7 +266,9 @@
+         listed = expenses.list_expenses()
+         assert len(listed) == 40
+         assert len({expense['id'] for expense in listed}) == 40
+-        balances = BalanceService(members, expenses, SettlementRepository(db)).balances()
++        balances = BalanceService(
++            members, expenses, SettlementRepository(db), SettlementCalculator()
++        ).balances()
+         assert sum(balance['balance_rappen'] for balance in balances) == 0
+     finally:
+         db.close()
+--- a/tests/test_expenses_and_settlements.py
++++ b/tests/test_expenses_and_settlements.py
+@@ -9,12 +9,8 @@
+ from app.expense_repository import ExpenseRepository
+ from app.member_repository import MemberRepository
+ from app.money import Money
+-from app.services import (
+-    BalanceService,
+-    ExpenseService,
+-    SettlementService,
+-    SettleUpService,
+-)
++from app.services import BalanceService, ExpenseService, SettlementService
++from app.settlement_calculator import SettlementCalculator
+ from app.settlement_repository import SettlementRepository
+ 
+ 
+@@ -28,8 +24,8 @@
+     expenses = ExpenseRepository(db)
+     settlements = SettlementRepository(db)
+     money = Money()
+-    balance_service = BalanceService(members, expenses, settlements)
+-    settle_up_service = SettleUpService(balance_service)
++    calculator = SettlementCalculator()
++    balance_service = BalanceService(members, expenses, settlements, calculator)
+     expense_service = ExpenseService(expenses, members, money)
+     settlement_service = SettlementService(settlements, members, money)
+     router = ApiRouter(
+@@ -37,7 +33,6 @@
+         expense_service,
+         settlement_service,
+         balance_service,
+-        settle_up_service,
+     )
+     yield {
+         'db': db,
+@@ -45,8 +40,8 @@
+         'expenses': expenses,
+         'settlements': settlements,
+         'money': money,
++        'calculator': calculator,
+         'balance_service': balance_service,
+-        'settle_up_service': settle_up_service,
+         'expense_service': expense_service,
+         'settlement_service': settlement_service,
+         'router': router,
+@@ -95,12 +90,47 @@
+     }
+ 
+ 
+-class _FakeBalanceService:
+-    def __init__(self, balances):
+-        self._balances = balances
+-
+-    def balances(self):
+-        return self._balances
++def _apply(transfers, balances):
++    net = {entry['id']: entry['balance_rappen'] for entry in balances}
++    for transfer in transfers:
++        net[transfer['from']] += transfer['amount']
++        net[transfer['to']] -= transfer['amount']
++    return net
++
++
++class _RecordingCalculator:
++    def __init__(self, transfers):
++        self.transfers = transfers
++        self.calls = []
++
++    def suggest_transfers(self, balances):
++        self.calls.append(balances)
++        return self.transfers
++
++
++class _StubMembers:
++    def list_members(self):
++        return [{'id': 1, 'name': 'Anna'}, {'id': 2, 'name': 'Ben'}]
++
++
++class _StubExpenses:
++    def list_expenses(self):
++        return [
++            {
++                'id': 1,
++                'payer_id': 1,
++                'amount_rappen': 1000,
++                'participants': [
++                    {'id': 1, 'name': 'Anna', 'share_rappen': 500},
++                    {'id': 2, 'name': 'Ben', 'share_rappen': 500},
++                ],
++            }
++        ]
++
++
++class _StubSettlements:
++    def list_settlements(self):
++        return []
+ 
+ 
+ def test_req_13_create_expense_returns_201_payload_via_router(env):
+@@ -279,29 +309,27 @@
+         _balance(3, 'Chiara', -600),
+         _balance(4, 'David', -300),
+     ]
+-    transfers = SettleUpService(_FakeBalanceService(balances)).suggest()
++    transfers = SettlementCalculator().suggest_transfers(balances)
+     assert [(t['from'], t['to'], t['amount']) for t in transfers] == [
+         (3, 1, 500),
+         (3, 2, 100),
+         (4, 2, 300),
+     ]
+-    net = {b['id']: b['balance_rappen'] for b in balances}
+     for transfer in transfers:
+-        net[transfer['from']] += transfer['amount']
+-        net[transfer['to']] -= transfer['amount']
+-    assert all(value == 0 for value in net.values())
+-    assert len(transfers) <= len([b for b in balances if b['balance_rappen'] != 0]) - 1
++        assert {'from', 'to', 'amount'} <= set(transfer)
++        assert transfer['amount'] > 0
++    assert all(value == 0 for value in _apply(transfers, balances).values())
+ 
+ 
+ def test_req_18_ties_are_broken_alphabetically():
+     '''REQ-18: equal-sized debts and credits are matched alphabetically.'''
+     balances = [
+-        _balance(1, 'Anna', 100),
++        _balance(4, 'David', -100),
+         _balance(2, 'Ben', 100),
+         _balance(3, 'Chiara', -100),
+-        _balance(4, 'David', -100),
+-    ]
+-    transfers = SettleUpService(_FakeBalanceService(balances)).suggest()
++        _balance(1, 'Anna', 100),
++    ]
++    transfers = SettlementCalculator().suggest_transfers(balances)
+     assert [(t['from'], t['to'], t['amount']) for t in transfers] == [
+         (3, 1, 100),
+         (4, 2, 100),
+@@ -311,7 +339,81 @@
+ def test_req_18_no_transfers_when_balances_are_zero():
+     '''REQ-18: no transfers are suggested when everyone is settled up.'''
+     balances = [_balance(1, 'Anna', 0), _balance(2, 'Ben', 0)]
+-    assert SettleUpService(_FakeBalanceService(balances)).suggest() == []
++    assert SettlementCalculator().suggest_transfers(balances) == []
++
++
++def test_req_18_settlement_calculator_returns_at_most_n_minus_one_transfers():
++    '''REQ-18: at most n-1 transfers are suggested for n members with a non-zero balance.'''
++    calculator = SettlementCalculator()
++    cases = [
++        [_balance(1, 'Anna', 1000), _balance(2, 'Ben', -1000)],
++        [_balance(1, 'Anna', 700), _balance(2, 'Ben', 300), _balance(3, 'Chiara', -1000)],
++        [
++            _balance(1, 'Anna', 333),
++            _balance(2, 'Ben', 333),
++            _balance(3, 'Chiara', 334),
++            _balance(4, 'David', -1000),
++        ],
++        [
++            _balance(1, 'Anna', 700),
++            _balance(2, 'Ben', 500),
++            _balance(3, 'Chiara', -400),
++            _balance(4, 'David', -500),
++            _balance(5, 'Elena', -300),
++            _balance(6, 'Fabian', 0),
++        ],
++    ]
++    for balances in cases:
++        transfers = calculator.suggest_transfers(balances)
++        non_zero = [b for b in balances if b['balance_rappen'] != 0]
++        assert len(transfers) <= len(non_zero) - 1
++        assert all(transfer['amount'] > 0 for transfer in transfers)
++
++
++def test_req_18_settlement_calculator_leaves_all_balances_zero():
++    '''REQ-18: applying the suggested transfers leaves every member at zero.'''
++    balances = [
++        _balance(1, 'Anna', 700),
++        _balance(2, 'Ben', 500),
++        _balance(3, 'Chiara', -400),
++        _balance(4, 'David', -500),
++        _balance(5, 'Elena', -300),
++    ]
++    transfers = SettlementCalculator().suggest_transfers(balances)
++    assert transfers, 'non-zero balances must produce transfer suggestions'
++    net = _apply(transfers, balances)
++    assert net == {member['id']: 0 for member in balances}
++
++
++def test_req_18_balance_service_delegates_to_settlement_calculator():
++    '''REQ-18: the balance service delegates settle-up computation to SettlementCalculator.'''
++    expected = [{'from': 2, 'to': 1, 'amount': 500}]
++    calculator = _RecordingCalculator(expected)
++    service = BalanceService(
++        _StubMembers(), _StubExpenses(), _StubSettlements(), calculator
++    )
++    assert service.suggest_transfers() == expected
++    assert len(calculator.calls) == 1
++    passed = {entry['name']: entry['balance_rappen'] for entry in calculator.calls[0]}
++    assert passed == {'Anna': 500, 'Ben': -500}
++
++
++def test_req_18_settle_up_endpoint_reflects_stored_balances(env):
++    '''REQ-18: GET /api/settle-up returns transfers derived from the stored balances.'''
++    ids = _ids(env)
++    env['expense_service'].create_expense({
++        'payer': ids['Anna'],
++        'amount': '10.00',
++        'description': 'Pizza',
++        'date': '2024-05-01',
++        'participants': [ids['Anna'], ids['Ben']],
++    })
++    status, transfers = env['router'].dispatch('GET', '/api/settle-up')
++    assert status == 200
++    assert [(t['from'], t['to'], t['amount']) for t in transfers] == [
++        (ids['Ben'], ids['Anna'], 500)
++    ]
++    assert sum(b['balance_rappen'] for b in env['balance_service'].balances()) == 0
+ 
+ 
+ def test_req_19_record_settlement_and_reflect_in_balances(env):
+@@ -439,7 +541,7 @@
+     balances = env['balance_service'].balances()
+     assert len(balances) == 10
+     assert sum(balance['balance_rappen'] for balance in balances) == 0
+-    transfers = env['settle_up_service'].suggest()
++    transfers = env['balance_service'].suggest_transfers()
+     assert len(transfers) <= 9
+     net = {balance['id']: balance['balance_rappen'] for balance in balances}
+     for transfer in transfers:

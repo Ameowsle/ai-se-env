@@ -1,0 +1,1736 @@
+--- a/deploy/Dockerfile
++++ b/deploy/Dockerfile
+@@ -1,6 +1,8 @@
+ # Build context is the project root: docker build -f deploy/Dockerfile .
+-# The application is a single CLI component written with the Python standard
+-# library only, so no third-party requirements file is needed.
++#
++# The application is a single deployable component (the ChoreCli command line
++# program) implemented with the Python standard library only, so there is no
++# deploy/requirements.txt and nothing to pip install.
+ FROM python:3.12-slim
+ 
+ ENV PYTHONUNBUFFERED=1 \
+@@ -15,9 +17,12 @@
+ 
+ RUN chmod +x /app/deploy/run.sh
+ 
+-# The JSON data file defaults to chores.json in the working directory (/app).
+-# Mount a host directory over /app to keep the history between container runs.
+-VOLUME ["/app"]
++# The JSON state file defaults to chores.json in the working directory (/app),
++# which is ephemeral inside the container.  Mount a host directory and pass
++# --file to keep the history between container runs, e.g.
++#   docker run --rm -v "$PWD/data:/data" chores --file /data/chores.json assignments
++VOLUME ["/data"]
+ 
+-# run.sh without arguments prints the usage help and exits 0.
++# run.sh without arguments prints the usage help and exits 0; every argument is
++# forwarded to the CLI, e.g. `docker run --rm chores housemate add Alice`.
+ ENTRYPOINT ["/app/deploy/run.sh"]
+--- a/deploy/run.sh
++++ b/deploy/run.sh
+@@ -5,6 +5,7 @@
+ #
+ #   ./deploy/run.sh housemate add Alice
+ #   ./deploy/run.sh assign --file data/my.json
++#   ./deploy/run.sh swap Alice Bob
+ #   ./deploy/run.sh            # prints this help and exits 0
+ 
+ set -euo pipefail
+@@ -30,6 +31,8 @@
+ Rotation:
+   assign [--reassign]           assign every chore for the current ISO week
+   assignments                   show the current ISO week assignments
++  swap HOUSEMATE_A HOUSEMATE_B  exchange two housemates' current-week chores
++                                (at most one swap per housemate per ISO week)
+   done HOUSEMATE CHORE ISO_WEEK mark an assignment as done
+   skip HOUSEMATE CHORE ISO_WEEK report that a chore was skipped
+ 
+@@ -47,6 +50,7 @@
+   deploy/run.sh housemate add Alice
+   deploy/run.sh chore add Kitchen
+   deploy/run.sh assign
++  deploy/run.sh swap Alice Bob
+   deploy/run.sh done Alice Kitchen 2025-W01 --file data/my.json
+ EOF
+ }
+--- a/design/classes.mmd
++++ b/design/classes.mmd
+@@ -14,6 +14,7 @@
+         +remove_chore(name)
+         +assign_current_week(reassign)
+         +get_current_assignments()
++        +swap_chores(housemate_a, housemate_b)
+         +mark_done(housemate_name, chore_name, iso_week)
+         +report_skip(housemate_name, chore_name, iso_week)
+         +get_hall_of_shame()
+@@ -47,6 +48,7 @@
+         +from_dict(data)
+     }
+     class Assignment {
++        +set_housemate(housemate)
+         +to_dict()
+         +from_dict(data)
+     }
+@@ -57,13 +59,16 @@
+         +current_week_assignments(iso_week)
+         +assignment_count(housemate_name, chore_name)
+         +last_assignment_time(housemate_name, chore_name)
++        +swapped_this_week(housemate_name, iso_week)
++        +record_swap(housemate_name, iso_week)
++        +swap_current_week_assignments(housemate_a, housemate_b, iso_week)
+         +to_dict()
+         +from_dict(data)
+     }
+     ChoreCli --> ChoreService : set_data_path(path) then command methods
+     ChoreService --> AssignmentPlanner : plan_week(state)
+     ChoreService --> StateStore : set_path(path), ensure_initialized(), load(), save(state)
+-    ChoreService --> ChoreState : find_housemate(name), current_week_assignments(iso_week)
++    ChoreService --> ChoreState : find_housemate(name), current_week_assignments(iso_week), record_swap(housemate_name, iso_week)
+     AssignmentPlanner --> ChoreState : reads assignment counts and last assignment times
+     StateStore <|-- JsonStateStore
+     ChoreState "1" o-- "*" Housemate
+--- a/design/index.json
++++ b/design/index.json
+@@ -73,7 +73,12 @@
+     {
+       "id": "seq_configure_path",
+       "kind": "sequence",
+-      "title": "Resolve data file path"
++      "title": "Resolve the data file path"
++    },
++    {
++      "id": "seq_swap_chores",
++      "kind": "sequence",
++      "title": "Swap two housemates' chores for current week"
+     }
+   ],
+   "elements": [
+@@ -175,12 +180,23 @@
+       ]
+     },
+     {
++      "id": "UC-12",
++      "kind": "use_case",
++      "name": "Swap two housemates' chores for current week",
++      "realizes": [
++        "REQ-5",
++        "REQ-7",
++        "REQ-27"
++      ]
++    },
++    {
+       "id": "CLS-ChoreCli",
+       "kind": "class",
+       "name": "ChoreCli",
+       "realizes": [
+         "REQ-13",
+-        "REQ-20"
++        "REQ-20",
++        "REQ-27"
+       ]
+     },
+     {
+@@ -202,7 +218,8 @@
+         "REQ-20",
+         "REQ-24",
+         "REQ-25",
+-        "REQ-26"
++        "REQ-26",
++        "REQ-27"
+       ]
+     },
+     {
+@@ -214,7 +231,8 @@
+         "REQ-6",
+         "REQ-14",
+         "REQ-16",
+-        "REQ-18"
++        "REQ-18",
++        "REQ-28"
+       ]
+     },
+     {
+@@ -268,10 +286,12 @@
+       "name": "Assignment",
+       "realizes": [
+         "REQ-5",
++        "REQ-7",
+         "REQ-8",
+         "REQ-9",
+         "REQ-11",
+-        "REQ-17"
++        "REQ-17",
++        "REQ-27"
+       ]
+     },
+     {
+@@ -280,7 +300,9 @@
+       "name": "ChoreState",
+       "realizes": [
+         "REQ-11",
+-        "REQ-21"
++        "REQ-21",
++        "REQ-27",
++        "REQ-28"
+       ]
+     }
+   ]
+--- a/design/rationale.md
++++ b/design/rationale.md
+@@ -15,3 +15,10 @@
+ 
+ ## Change
+ JSON reading and writing stays in one class, now behind a small StateStore port, so ChoreService and AssignmentPlanner can be tested against an in-memory state while JsonStateStore remains the single owner of file I/O, initialization and atomic rename.
++
++## Change
++- The swap is a pure edit of the stored current-week assignments: AssignmentPlanner is untouched, so the fairness rule (fewest counts, oldest last assignment, then name) stays exactly as approved (REQ-6/REQ-16/REQ-28).
++- The once-per-week limit is bookkeeping, not domain data of a single assignment, so it lives in ChoreState keyed by housemate + ISO week and is serialized inside the JSON state; ensure_initialized/from_dict tolerate files without it, so old chores.json files keep working.
++- All swap rejections (unknown/removed housemate, same name twice, no current-week assignment, already swapped) happen before any save, so the atomic StateStore.save is called only on success and the JSON file stays byte-identical on error (REQ-20).
++- Because the swap rewrites the housemate on the assignments, the weekly table, the fairness counts and the skip counts automatically attribute that week to the post-swap holders; no extra query code is needed.
++- ChoreService keeps orchestration and error messages, ChoreCli stays a thin parser/printer, and the new command needs no new component.
+--- a/design/seq_assign_chores.mmd
++++ b/design/seq_assign_chores.mmd
+@@ -29,7 +29,7 @@
+         ChoreCli->>ChoreCli: print_error(no active housemate)
+         ChoreCli-->>User: stderr message and non-zero exit
+     else week already assigned and not reassigning
+-        Note over ChoreService: reuse stored assignments for the current ISO week
++        Note over ChoreService: reuse the stored assignments of the current ISO week, including any swapped pairing
+         ChoreService-->>ChoreCli: existing rows
+         ChoreCli->>ChoreCli: print_table(rows)
+         ChoreCli-->>User: existing assignments unchanged
+--- a/design/seq_show_assignments.mmd
++++ b/design/seq_show_assignments.mmd
+@@ -23,6 +23,7 @@
+     Note over JsonStateStore: create the empty JSON structure when the file is missing
+     JsonStateStore-->>ChoreService: state
+     deactivate JsonStateStore
++    Note over ChoreService: read the stored current-week assignments, so an assignment changed by a swap is shown with its post-swap housemate
+     ChoreService-->>ChoreCli: rows
+     deactivate ChoreService
+     ChoreCli->>ChoreCli: print_table(rows)
+--- a/design/seq_show_fairness.mmd
++++ b/design/seq_show_fairness.mmd
+@@ -23,6 +23,7 @@
+     Note over JsonStateStore: create the empty JSON structure when the file is missing
+     JsonStateStore-->>ChoreService: state
+     deactivate JsonStateStore
++    Note over ChoreService: count each stored assignment for the housemate who holds it, i.e. after any swap
+     ChoreService-->>ChoreCli: rows
+     deactivate ChoreService
+     ChoreCli->>ChoreCli: print_table(rows)
+--- a/design/seq_swap_chores.mmd
++++ b/design/seq_swap_chores.mmd
+@@ -0,0 +1,68 @@
++sequenceDiagram
++    actor User
++    participant ChoreCli
++    participant ChoreService
++    participant ChoreState
++    participant JsonStateStore
++
++    User->>ChoreCli: run(swap Alice Bob --file data/my.json)
++    activate ChoreCli
++    ChoreCli->>ChoreCli: resolve_data_path(argv)
++    Note over ChoreCli: validate the command line; --file or the default chores.json
++    ChoreCli->>ChoreService: set_data_path(data/my.json)
++    activate ChoreService
++    ChoreService->>JsonStateStore: set_path(data/my.json)
++    activate JsonStateStore
++    JsonStateStore-->>ChoreService: path configured
++    deactivate JsonStateStore
++    deactivate ChoreService
++    ChoreCli->>ChoreService: swap_chores(Alice, Bob)
++    activate ChoreService
++    ChoreService->>JsonStateStore: load()
++    activate JsonStateStore
++    JsonStateStore->>JsonStateStore: ensure_initialized()
++    Note over JsonStateStore: tolerate a file without swap markers, treating the week as unswapped
++    JsonStateStore-->>ChoreService: state
++    deactivate JsonStateStore
++    ChoreService->>ChoreState: find_housemate(Alice)
++    activate ChoreState
++    ChoreState-->>ChoreService: housemate record
++    deactivate ChoreState
++    Note over ChoreService: validate both names exist, are active and differ, both hold a current-week assignment, and derive the current ISO week
++    ChoreService->>ChoreState: swapped_this_week(Alice, 2025-W01)
++    activate ChoreState
++    ChoreState-->>ChoreService: false
++    deactivate ChoreState
++    ChoreService->>ChoreState: swapped_this_week(Bob, 2025-W01)
++    activate ChoreState
++    ChoreState-->>ChoreService: false
++    deactivate ChoreState
++    alt a validation check fails
++        Note over ChoreService: unknown or removed housemate, same name twice, no current-week assignment, or already swapped this ISO week
++        ChoreService-->>ChoreCli: error: swap rejected
++        ChoreCli->>ChoreCli: print_error(swap rejected)
++        ChoreCli-->>User: stderr message and non-zero exit, JSON file unchanged
++    else both eligible
++        ChoreService->>ChoreState: swap_current_week_assignments(Alice, Bob, 2025-W01)
++        activate ChoreState
++        Note over ChoreState: exchange the housemate of both stored current-week assignments, no re-planning
++        ChoreState-->>ChoreService: assignments exchanged
++        deactivate ChoreState
++        ChoreService->>ChoreState: record_swap(Alice, 2025-W01)
++        activate ChoreState
++        ChoreState-->>ChoreService: marker stored
++        deactivate ChoreState
++        ChoreService->>ChoreState: record_swap(Bob, 2025-W01)
++        activate ChoreState
++        ChoreState-->>ChoreService: marker stored
++        deactivate ChoreState
++        ChoreService->>JsonStateStore: save(state)
++        activate JsonStateStore
++        JsonStateStore-->>ChoreService: saved
++        deactivate JsonStateStore
++        ChoreService-->>ChoreCli: rows
++        ChoreCli->>ChoreCli: print_table(rows)
++        ChoreCli-->>User: weekly table with the new pairing
++    end
++    deactivate ChoreService
++    deactivate ChoreCli
+--- a/design/use_cases.mmd
++++ b/design/use_cases.mmd
+@@ -11,6 +11,7 @@
+     UC9(["UC-9: Show hall of shame"])
+     UC10(["UC-10: Show full history"])
+     UC11(["UC-11: Show fairness counts"])
++    UC12(["UC-12: Swap two housemates' chores for current week"])
+     User --> UC1
+     User --> UC2
+     User --> UC3
+@@ -22,3 +23,4 @@
+     User --> UC9
+     User --> UC10
+     User --> UC11
++    User --> UC12
+--- a/requirements.md
++++ b/requirements.md
+@@ -4,25 +4,27 @@
+ - **REQ-2** (functional, must): The system shall provide a CLI command to remove a housemate by name as a soft delete: the housemate is marked as removed (with the removal timestamp) in the JSON file, and their name, their full assignment history (assignments, completions, skips) and their hall-of-shame record are retained; the command shall print a confirmation and shall print an error without modifying the JSON file if the housemate is unknown or already removed.
+ - **REQ-3** (functional, must): The system shall provide a CLI command to add a chore with a name, and shall reject duplicate chore names case-insensitively.
+ - **REQ-4** (functional, must): The system shall provide a CLI command to remove a chore by name, and shall refuse the removal if the chore appears in the assignment history, printing an error that states the reason.
+-- **REQ-5** (functional, must): The system shall provide a CLI command that assigns every chore to exactly one active housemate for the current ISO week (Monday to Sunday), creating a new assignment only once per ISO week.
++- **REQ-5** (functional, must): The system shall provide a CLI command that assigns every chore to exactly one active housemate for the current ISO week (Monday to Sunday), creating a new assignment only once per ISO week; these stored current-week assignments are the only thing the swap command (REQ-27) modifies, i.e. a swap edits the existing assignments instead of re-planning them.
+ - **REQ-6** (functional, must): The system shall assign each chore to the active housemate who has been assigned that chore the fewest times in the stored history, breaking ties by longest time since last assignment and then by name, so that every housemate does each chore equally often over time; removed housemates and their historical assignment counts shall be excluded from this selection, so a removed housemate is never assigned a chore again.
+-- **REQ-7** (functional, must): The system shall print the current week's assignments as a plain text table with one row per chore showing the ISO week, chore name and assigned housemate.
++- **REQ-7** (functional, must): The system shall print the current week's assignments as a plain text table with one row per chore showing the ISO week, chore name and assigned housemate, and the table shall show the new pairing for any current-week assignment that was changed by a swap.
+ - **REQ-8** (functional, must): The system shall provide a CLI command to mark an assignment as done for a given housemate, chore and ISO week, and shall record the completion timestamp in the history.
+ - **REQ-9** (functional, must): The system shall provide a CLI command to manually report that a housemate skipped a given chore in a given ISO week, and shall record the skip in the history.
+ - **REQ-10** (functional, must): The system shall provide a CLI command that prints the hall of shame as a plain text table listing each housemate with at least one recorded skip — including removed housemates, whose rows are marked as removed — together with their total number of skips, ordered by skip count descending and then by name.
+-- **REQ-11** (functional, must): The system shall persist housemates (with their active/removed status), chores and the full history of assignments, completions and skips in a local JSON file that is loaded at startup and written after every state-changing command.
++- **REQ-11** (functional, must): The system shall persist housemates (with their active/removed status), chores and the full history of assignments, completions and skips in a local JSON file that is loaded at startup and written after every state-changing command; the file shall also persist the swap bookkeeping used to enforce the once-per-week limit, i.e. a swap marker (such as a swapped flag or timestamp) per housemate per ISO week.
+ - **REQ-12** (functional, must): The system shall create the JSON file with an empty initial structure if it does not exist when a command is run.
+ - **REQ-13** (functional, should): The system shall accept a CLI flag to use a JSON file path other than the default `chores.json` in the working directory.
+-- **REQ-14** (functional, should): The system shall, when the assignment command is run again in an ISO week that already has assignments, print the existing assignments unchanged instead of creating new ones.
++- **REQ-14** (functional, should): The system shall, when the assignment command is run again in an ISO week that already has assignments, print the existing assignments unchanged instead of creating new ones, where an already swapped current-week assignment is printed with its post-swap housemate because the swap edits the stored assignments rather than re-planning them.
+ - **REQ-15** (functional, should): The system shall accept an explicit re-assign flag on the assignment command that discards the current week's assignments and creates new ones, selecting only active housemates.
+ - **REQ-16** (functional, should): The system shall count a skipped chore toward the housemate's assignment count for that chore, so that a skip does not change the long-term fairness of the rotation.
+ - **REQ-17** (functional, should): The system shall provide a CLI command that prints the full history as a plain text table with one row per assignment showing ISO week, chore, housemate (marked as removed where applicable) and status (assigned, done or skipped).
+ - **REQ-18** (functional, should): The system shall interpret ISO weeks as Monday-to-Sunday and derive the ISO week number and ISO year (including the year-boundary weeks 52/53 and week 1) from the system date.
+ - **REQ-19** (functional, could): The system shall provide a CLI command that prints the per-chore assignment counts per active housemate as a plain text table, so the fairness of the rotation can be verified.
+-- **REQ-20** (non_functional, must): The system shall exit with a non-zero exit code and print an error message to stderr for every invalid command, unknown housemate, unknown chore, malformed input, or command that requires an active housemate but is given a removed one (e.g. removing an already-removed housemate), without modifying the JSON file.
++- **REQ-20** (non_functional, must): The system shall exit with a non-zero exit code and print an error message to stderr for every invalid command, unknown housemate, unknown chore, malformed input, or command that requires an active housemate but is given a removed one (e.g. removing an already-removed housemate), without modifying the JSON file; the same applies to the swap command when a named housemate is unknown or removed, when the two names refer to the same housemate, when the current week has no assignments at all, when either named housemate has no current-week assignment, or when either named housemate already took part in a swap in the current ISO week.
+ - **REQ-21** (non_functional, should): The system shall keep CLI commands usable without arguments being remembered between runs, i.e. all state lives in the JSON file and never in process memory alone.
+ - **REQ-22** (non_functional, should): The system shall write the JSON file atomically (write to a temporary file, then rename) so that an interrupted command does not corrupt the history.
+ - **REQ-23** (non_functional, could): The system shall complete any single command within 1 second for histories of up to 10,000 assignment entries.
+ - **REQ-24** (functional, should): The system shall, when a name matching a previously removed housemate is added again (case-insensitively), reactivate that existing record instead of creating a second one, so its history and skip count stay attached to that name.
+ - **REQ-25** (functional, must): The system shall refuse to run the assignment command and print an error with a non-zero exit code, without modifying the JSON file, when no active housemate exists.
+ - **REQ-26** (functional, should): The system shall accept the done and skip commands for a removed housemate, so that completions and skips for already recorded assignments can still be reported and counted in the hall of shame.
++- **REQ-27** (functional, must): The system shall provide a CLI command `swap <housemate_a> <housemate_b>` that exchanges the two named housemates' current-week chore assignments, shall allow at most one swap per housemate per ISO week, shall exit with a non-zero code and print an error to stderr while leaving the JSON file unchanged for unknown or removed housemates, housemates without a current-week assignment, the same housemate named twice, or when either named housemate has already swapped in the current ISO week, and shall persist the exchange so that the weekly table (REQ-7) shows the new pairing.
++- **REQ-28** (functional, should): The system shall treat the swap as an explicit, user-initiated exception to the fairness rotation: the selection rule of REQ-6 and the skip-counting rule of REQ-16 stay unchanged, and because the swap rewrites the housemate of the stored current-week assignments, later fairness counts and skip counts attribute that week's chores to the housemates who hold them after the swap.
+--- a/src/app/assignment.py
++++ b/src/app/assignment.py
+@@ -1,9 +1,9 @@
+-# Implements: REQ-5, REQ-8, REQ-9, REQ-11, REQ-17, CLS-Assignment
+-"""One recorded assignment of a chore to a housemate in an ISO week."""
++# Implements: REQ-5, REQ-8, REQ-9, REQ-11, REQ-17, REQ-27, CLS-Assignment
++'''One recorded assignment of a chore to a housemate in an ISO week.'''
+ 
+-STATUS_ASSIGNED = "assigned"
+-STATUS_DONE = "done"
+-STATUS_SKIPPED = "skipped"
++STATUS_ASSIGNED = 'assigned'
++STATUS_DONE = 'done'
++STATUS_SKIPPED = 'skipped'
+ 
+ 
+ class Assignment:
+@@ -25,26 +25,31 @@
+         self.completed_at = completed_at
+         self.skipped_at = skipped_at
+ 
++    def set_housemate(self, housemate):
++        name = getattr(housemate, 'name', housemate)
++        self.housemate_name = str(name)
++        return self.housemate_name
++
+     def to_dict(self):
+         return {
+-            "iso_week": self.iso_week,
+-            "chore": self.chore_name,
+-            "housemate": self.housemate_name,
+-            "status": self.status,
+-            "assigned_at": self.assigned_at,
+-            "completed_at": self.completed_at,
+-            "skipped_at": self.skipped_at,
++            'iso_week': self.iso_week,
++            'chore': self.chore_name,
++            'housemate': self.housemate_name,
++            'status': self.status,
++            'assigned_at': self.assigned_at,
++            'completed_at': self.completed_at,
++            'skipped_at': self.skipped_at,
+         }
+ 
+     @classmethod
+     def from_dict(cls, data):
+         payload = data if isinstance(data, dict) else {}
+         return cls(
+-            iso_week=str(payload.get("iso_week", "")),
+-            chore_name=str(payload.get("chore", "")),
+-            housemate_name=str(payload.get("housemate", "")),
+-            status=str(payload.get("status", STATUS_ASSIGNED)),
+-            assigned_at=payload.get("assigned_at"),
+-            completed_at=payload.get("completed_at"),
+-            skipped_at=payload.get("skipped_at"),
++            iso_week=str(payload.get('iso_week', '')),
++            chore_name=str(payload.get('chore', '')),
++            housemate_name=str(payload.get('housemate', '')),
++            status=str(payload.get('status', STATUS_ASSIGNED)),
++            assigned_at=payload.get('assigned_at'),
++            completed_at=payload.get('completed_at'),
++            skipped_at=payload.get('skipped_at'),
+         )
+--- a/src/app/chore_cli.py
++++ b/src/app/chore_cli.py
+@@ -1,5 +1,5 @@
+-# Implements: REQ-13, REQ-20, REQ-21, CLS-ChoreCli
+-"""Command line parsing, dispatch and plain text table rendering."""
++# Implements: REQ-5, REQ-13, REQ-20, REQ-21, REQ-27, CLS-ChoreCli
++'''Command line parsing, dispatch and plain text table rendering.'''
+ 
+ import sys
+ 
+@@ -12,7 +12,7 @@
+         self._service = service if service is not None else ChoreService()
+         self._stdout = stdout if stdout is not None else sys.stdout
+         self._stderr = stderr if stderr is not None else sys.stderr
+-        self._default_path = "chores.json"
++        self._default_path = 'chores.json'
+ 
+     def run(self, argv):
+         arguments = list(argv) if argv is not None else []
+@@ -24,8 +24,6 @@
+             self.print_error(str(error))
+             return 1
+ 
+-        # Only override the service's configured store when the user asked for
+-        # a specific file; an injected service may already point at a test file.
+         if path_was_given:
+             self._service.set_data_path(data_path)
+         try:
+@@ -40,115 +38,121 @@
+     @staticmethod
+     def _has_file_argument(argv):
+         for argument in argv:
+-            if argument == "--file":
++            if argument == '--file':
+                 return True
+-            if isinstance(argument, str) and argument.startswith("--file="):
++            if isinstance(argument, str) and argument.startswith('--file='):
+                 return True
+         return False
+ 
+     def resolve_data_path(self, argv):
+-        """Consume ``--file PATH`` / ``--file=PATH`` from ``argv`` and return the path."""
++        '''Consume --file PATH / --file=PATH from argv and return the path.'''
+         path = self._default_path
+         index = 0
+         while index < len(argv):
+             argument = argv[index]
+-            if argument == "--file":
++            if argument == '--file':
+                 if index + 1 >= len(argv):
+-                    raise ChoreError("--file requires a path")
++                    raise ChoreError('--file requires a path')
+                 path = argv[index + 1]
+                 del argv[index:index + 2]
+                 continue
+-            if isinstance(argument, str) and argument.startswith("--file="):
+-                path = argument[len("--file="):]
++            if isinstance(argument, str) and argument.startswith('--file='):
++                path = argument[len('--file='):]
+                 del argv[index]
+                 continue
+             index += 1
+         if not str(path).strip():
+-            raise ChoreError("--file requires a path")
++            raise ChoreError('--file requires a path')
+         return path
+ 
+     def print_table(self, rows):
+-        table = [["" if cell is None else str(cell) for cell in row] for row in rows or []]
++        table = [['' if cell is None else str(cell) for cell in row] for row in rows or []]
+         if not table:
+             return
+         width = max(len(row) for row in table)
+-        table = [row + [""] * (width - len(row)) for row in table]
++        table = [row + [''] * (width - len(row)) for row in table]
+         widths = [max(len(row[index]) for row in table) for index in range(width)]
+ 
+         lines = []
+         for position, row in enumerate(table):
+-            line = " | ".join(cell.ljust(widths[index]) for index, cell in enumerate(row))
++            line = ' | '.join(cell.ljust(widths[index]) for index, cell in enumerate(row))
+             lines.append(line.rstrip())
+             if position == 0:
+-                lines.append("-+-".join("-" * size for size in widths))
+-        print("\n".join(lines), file=self._stdout)
++                lines.append('-+-'.join('-' * size for size in widths))
++        print(chr(10).join(lines), file=self._stdout)
+ 
+     def print_error(self, message):
+-        print("error: %s" % (message,), file=self._stderr)
++        print('error: %s' % (message,), file=self._stderr)
+ 
+-    # ---------------------------------------------------------------- helpers
+     def _parse(self, arguments):
+         if not arguments:
+             raise ChoreError(
+-                "no command given (try: housemate add NAME, chore add NAME, assign, assignments)"
++                'no command given (try: housemate add NAME, chore add NAME, assign, assignments, swap A B)'
+             )
+         head = arguments[0].lower()
+         tail = arguments[1:]
+ 
+-        if head in ("housemate", "chore"):
+-            if len(tail) != 2 or tail[0].lower() not in ("add", "remove"):
+-                raise ChoreError("usage: %s add|remove NAME" % (head,))
+-            return "%s-%s" % (head, tail[0].lower()), {"name": tail[1]}
++        if head in ('housemate', 'chore'):
++            if len(tail) != 2 or tail[0].lower() not in ('add', 'remove'):
++                raise ChoreError('usage: %s add|remove NAME' % (head,))
++            return '%s-%s' % (head, tail[0].lower()), {'name': tail[1]}
+ 
+-        if head == "assign":
++        if head == 'assign':
+             reassign = False
+             rest = []
+             for item in tail:
+-                if item == "--reassign":
++                if item == '--reassign':
+                     reassign = True
+                 else:
+                     rest.append(item)
+             if rest:
+-                raise ChoreError("usage: assign [--reassign]")
+-            return "assign", {"reassign": reassign}
++                raise ChoreError('usage: assign [--reassign]')
++            return 'assign', {'reassign': reassign}
+ 
+-        if head in ("assignments", "hall-of-shame", "history", "fairness"):
++        if head == 'swap':
++            if len(tail) != 2:
++                raise ChoreError('usage: swap HOUSEMATE_A HOUSEMATE_B')
++            return 'swap', {'housemate_a': tail[0], 'housemate_b': tail[1]}
++
++        if head in ('assignments', 'hall-of-shame', 'history', 'fairness'):
+             if tail:
+-                raise ChoreError("%s takes no arguments" % (head,))
++                raise ChoreError('%s takes no arguments' % (head,))
+             return head, {}
+ 
+-        if head in ("done", "skip"):
++        if head in ('done', 'skip'):
+             if len(tail) != 3:
+-                raise ChoreError("usage: %s HOUSEMATE CHORE ISO_WEEK" % (head,))
+-            return head, {"housemate": tail[0], "chore": tail[1], "iso_week": tail[2]}
++                raise ChoreError('usage: %s HOUSEMATE CHORE ISO_WEEK' % (head,))
++            return head, {'housemate': tail[0], 'chore': tail[1], 'iso_week': tail[2]}
+ 
+-        raise ChoreError("unknown command '%s'" % (arguments[0],))
++        raise ChoreError('unknown command %r' % (arguments[0],))
+ 
+     def _execute(self, command, params):
+-        if command == "housemate-add":
+-            return self._service.add_housemate(params["name"])
+-        if command == "housemate-remove":
+-            return self._service.remove_housemate(params["name"])
+-        if command == "chore-add":
+-            return self._service.add_chore(params["name"])
+-        if command == "chore-remove":
+-            return self._service.remove_chore(params["name"])
+-        if command == "assign":
+-            return self._service.assign_current_week(params["reassign"])
+-        if command == "assignments":
++        if command == 'housemate-add':
++            return self._service.add_housemate(params['name'])
++        if command == 'housemate-remove':
++            return self._service.remove_housemate(params['name'])
++        if command == 'chore-add':
++            return self._service.add_chore(params['name'])
++        if command == 'chore-remove':
++            return self._service.remove_chore(params['name'])
++        if command == 'assign':
++            return self._service.assign_current_week(params['reassign'])
++        if command == 'assignments':
+             return self._service.get_current_assignments()
+-        if command == "done":
++        if command == 'swap':
++            return self._service.swap_chores(params['housemate_a'], params['housemate_b'])
++        if command == 'done':
+             return self._service.mark_done(
+-                params["housemate"], params["chore"], params["iso_week"]
++                params['housemate'], params['chore'], params['iso_week']
+             )
+-        if command == "skip":
++        if command == 'skip':
+             return self._service.report_skip(
+-                params["housemate"], params["chore"], params["iso_week"]
++                params['housemate'], params['chore'], params['iso_week']
+             )
+-        if command == "hall-of-shame":
++        if command == 'hall-of-shame':
+             return self._service.get_hall_of_shame()
+-        if command == "history":
++        if command == 'history':
+             return self._service.get_history()
+-        if command == "fairness":
++        if command == 'fairness':
+             return self._service.get_fairness_counts()
+-        raise ChoreError("unknown command '%s'" % (command,))
++        raise ChoreError('unknown command %r' % (command,))
+--- a/src/app/chore_service.py
++++ b/src/app/chore_service.py
+@@ -1,5 +1,5 @@
+-# Implements: REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-7, REQ-8, REQ-9, REQ-10, REQ-13, REQ-14, REQ-15, REQ-16, REQ-17, REQ-19, REQ-24, REQ-25, REQ-26, CLS-ChoreService
+-"""Use cases: validation, persistence orchestration and plain-text table rows."""
++# Implements: REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-7, REQ-8, REQ-9, REQ-10, REQ-13, REQ-14, REQ-15, REQ-16, REQ-17, REQ-19, REQ-24, REQ-25, REQ-26, REQ-27, REQ-28, CLS-ChoreService
++'''Use cases: validation, persistence orchestration and plain-text table rows.'''
+ 
+ from .assignment import STATUS_DONE, STATUS_SKIPPED
+ from .assignment_planner import AssignmentPlanner
+@@ -11,10 +11,14 @@
+ 
+ 
+ def _clean_name(value, kind):
+-    name = str(value).strip() if value is not None else ""
++    name = str(value).strip() if value is not None else ''
+     if not name:
+-        raise ChoreError("%s name must not be empty" % (kind,))
++        raise ChoreError('%s name must not be empty' % (kind,))
+     return name
++
++
++def _normalize_key(value):
++    return str(value).strip().lower() if value is not None else ''
+ 
+ 
+ class ChoreService:
+@@ -22,71 +26,66 @@
+         self._store = store if store is not None else JsonStateStore()
+         self._planner = AssignmentPlanner()
+ 
+-    # ------------------------------------------------------------------ wiring
+     def set_store(self, store):
+         self._store = store
+ 
+     def set_data_path(self, path):
+         self._store.set_path(path)
+ 
+-    # -------------------------------------------------------------- housemates
+     def add_housemate(self, name):
+-        name = _clean_name(name, "housemate")
++        name = _clean_name(name, 'housemate')
+         state = self._load()
+         existing = state.find_housemate(name)
+         if existing is not None:
+             if existing.is_active():
+-                raise ChoreError("housemate '%s' already exists" % (existing.name,))
+-            # REQ-24: reactivate the removed record so its history stays attached.
++                raise ChoreError('housemate %r already exists' % (existing.name,))
+             existing.removed_at = None
+             self._save(state)
+-            return [["housemate", "status"], [existing.name, "reactivated"]]
++            return [['housemate', 'status'], [existing.name, 'reactivated']]
+         state.housemates.append(Housemate(name))
+         self._save(state)
+-        return [["housemate", "status"], [name, "added"]]
++        return [['housemate', 'status'], [name, 'added']]
+ 
+     def remove_housemate(self, name):
+-        name = _clean_name(name, "housemate")
++        name = _clean_name(name, 'housemate')
+         state = self._load()
+         housemate = state.find_housemate(name)
+         if housemate is None:
+-            raise ChoreError("unknown housemate '%s'" % (name,))
++            raise ChoreError('unknown housemate %r' % (name,))
+         if not housemate.is_active():
+-            raise ChoreError("housemate '%s' is already removed" % (housemate.name,))
++            raise ChoreError('housemate %r is already removed' % (housemate.name,))
+         housemate.mark_removed(now_timestamp())
+         self._save(state)
+-        return [["housemate", "status"], [housemate.name, "removed"]]
+-
+-    # ------------------------------------------------------------------ chores
++        return [['housemate', 'status'], [housemate.name, 'removed']]
++
+     def add_chore(self, name):
+-        name = _clean_name(name, "chore")
++        name = _clean_name(name, 'chore')
+         state = self._load()
+         if state.find_chore(name) is not None:
+-            raise ChoreError("chore '%s' already exists" % (name,))
++            raise ChoreError('chore %r already exists' % (name,))
+         state.chores.append(Chore(name))
+         self._save(state)
+-        return [["chore", "status"], [name, "added"]]
++        return [['chore', 'status'], [name, 'added']]
+ 
+     def remove_chore(self, name):
+-        name = _clean_name(name, "chore")
++        name = _clean_name(name, 'chore')
+         state = self._load()
+         chore = state.find_chore(name)
+         if chore is None:
+-            raise ChoreError("unknown chore '%s'" % (name,))
++            raise ChoreError('unknown chore %r' % (name,))
+         key = chore.name.strip().lower()
+         if any(assignment.chore_name.strip().lower() == key for assignment in state.assignments):
+             raise ChoreError(
+-                "chore '%s' cannot be removed: it appears in the assignment history" % (chore.name,)
++                'chore %r cannot be removed: it appears in the assignment history' % (chore.name,)
+             )
+         state.chores = [item for item in state.chores if item is not chore]
+         self._save(state)
+-        return [["chore", "status"], [chore.name, "removed"]]
+-
+-    # ------------------------------------------------------------- assignments
++        return [['chore', 'status'], [chore.name, 'removed']]
++
+     def assign_current_week(self, reassign):
+         state = self._load()
+         if not state.active_housemates():
+-            raise ChoreError("cannot assign chores: there is no active housemate")
++            raise ChoreError('cannot assign chores: there is no active housemate')
+         iso_week = current_iso_week()
+         existing = state.current_week_assignments(iso_week)
+         if existing and not reassign:
+@@ -104,6 +103,46 @@
+         state = self._load()
+         return self._assignment_rows(state.current_week_assignments(current_iso_week()))
+ 
++    def swap_chores(self, housemate_a, housemate_b):
++        name_a = _clean_name(housemate_a, 'housemate')
++        name_b = _clean_name(housemate_b, 'housemate')
++        state = self._load()
++
++        first = state.find_housemate(name_a)
++        if first is None:
++            raise ChoreError('unknown housemate %r' % (name_a,))
++        second = state.find_housemate(name_b)
++        if second is None:
++            raise ChoreError('unknown housemate %r' % (name_b,))
++        if not first.is_active():
++            raise ChoreError('housemate %r is removed and cannot swap' % (first.name,))
++        if not second.is_active():
++            raise ChoreError('housemate %r is removed and cannot swap' % (second.name,))
++        if _normalize_key(first.name) == _normalize_key(second.name):
++            raise ChoreError('cannot swap a housemate with themselves')
++
++        iso_week = current_iso_week()
++        week_assignments = state.current_week_assignments(iso_week)
++        if not week_assignments:
++            raise ChoreError('cannot swap: there are no assignments for %s' % (iso_week,))
++
++        first_key = _normalize_key(first.name)
++        second_key = _normalize_key(second.name)
++        if not any(_normalize_key(item.housemate_name) == first_key for item in week_assignments):
++            raise ChoreError('housemate %r has no assignment in %s' % (first.name, iso_week))
++        if not any(_normalize_key(item.housemate_name) == second_key for item in week_assignments):
++            raise ChoreError('housemate %r has no assignment in %s' % (second.name, iso_week))
++        if state.swapped_this_week(first.name, iso_week):
++            raise ChoreError('housemate %r has already swapped in %s' % (first.name, iso_week))
++        if state.swapped_this_week(second.name, iso_week):
++            raise ChoreError('housemate %r has already swapped in %s' % (second.name, iso_week))
++
++        state.swap_current_week_assignments(first.name, second.name, iso_week)
++        state.record_swap(first.name, iso_week)
++        state.record_swap(second.name, iso_week)
++        self._save(state)
++        return self._assignment_rows(state.current_week_assignments(iso_week))
++
+     def mark_done(self, housemate_name, chore_name, iso_week):
+         week = normalize_iso_week(iso_week)
+         state = self._load()
+@@ -124,7 +163,6 @@
+         self._save(state)
+         return self._status_rows(state, assignment)
+ 
+-    # ----------------------------------------------------------------- reports
+     def get_hall_of_shame(self):
+         state = self._load()
+         counts = {}
+@@ -141,21 +179,21 @@
+             housemate = state.find_housemate(key)
+             if housemate is not None:
+                 name = housemate.name
+-                status = "" if housemate.is_active() else "removed"
++                status = '' if housemate.is_active() else 'removed'
+             else:
+                 name = fallback_names.get(key, key)
+-                status = ""
++                status = ''
+             entries.append((name, count, status))
+         entries.sort(key=lambda entry: (-entry[1], entry[0].lower()))
+ 
+-        rows = [["housemate", "skips", "status"]]
++        rows = [['housemate', 'skips', 'status']]
+         for name, count, status in entries:
+             rows.append([name, count, status])
+         return rows
+ 
+     def get_history(self):
+         state = self._load()
+-        rows = [["iso_week", "chore", "housemate", "status"]]
++        rows = [['iso_week', 'chore', 'housemate', 'status']]
+         ordered = sorted(
+             state.assignments,
+             key=lambda item: (item.iso_week, item.chore_name.lower(), item.housemate_name.lower()),
+@@ -174,7 +212,7 @@
+     def get_fairness_counts(self):
+         state = self._load()
+         active = sorted(state.active_housemates(), key=lambda item: item.name.lower())
+-        rows = [["chore", "housemate", "assignments"]]
++        rows = [['chore', 'housemate', 'assignments']]
+         for chore in state.chores:
+             for housemate in active:
+                 rows.append(
+@@ -182,7 +220,6 @@
+                 )
+         return rows
+ 
+-    # ---------------------------------------------------------------- helpers
+     def _load(self):
+         return self._store.load()
+ 
+@@ -192,10 +229,10 @@
+     def _require_assignment(self, state, housemate_name, chore_name, iso_week):
+         housemate = state.find_housemate(housemate_name)
+         if housemate is None:
+-            raise ChoreError("unknown housemate '%s'" % (housemate_name,))
++            raise ChoreError('unknown housemate %r' % (housemate_name,))
+         chore = state.find_chore(chore_name)
+         if chore is None:
+-            raise ChoreError("unknown chore '%s'" % (chore_name,))
++            raise ChoreError('unknown chore %r' % (chore_name,))
+         for assignment in state.assignments:
+             if (
+                 assignment.iso_week == iso_week
+@@ -204,7 +241,7 @@
+             ):
+                 return assignment
+         raise ChoreError(
+-            "no assignment of '%s' to '%s' in %s" % (chore.name, housemate.name, iso_week)
++            'no assignment of %r to %r in %s' % (chore.name, housemate.name, iso_week)
+         )
+ 
+     def _display_name(self, state, housemate_name):
+@@ -213,16 +250,16 @@
+             return housemate_name
+         if housemate.is_active():
+             return housemate.name
+-        return "%s (removed)" % (housemate.name,)
++        return '%s (removed)' % (housemate.name,)
+ 
+     def _assignment_rows(self, assignments):
+-        rows = [["iso_week", "chore", "housemate"]]
++        rows = [['iso_week', 'chore', 'housemate']]
+         for assignment in sorted(assignments, key=lambda item: item.chore_name.lower()):
+             rows.append([assignment.iso_week, assignment.chore_name, assignment.housemate_name])
+         return rows
+ 
+     def _status_rows(self, state, assignment):
+-        rows = [["iso_week", "chore", "housemate", "status"]]
++        rows = [['iso_week', 'chore', 'housemate', 'status']]
+         rows.append(
+             [
+                 assignment.iso_week,
+--- a/src/app/chore_state.py
++++ b/src/app/chore_state.py
+@@ -1,20 +1,28 @@
+-# Implements: REQ-6, REQ-11, REQ-16, REQ-21, CLS-ChoreState
+-"""The complete persisted application state plus read-only query helpers."""
++# Implements: REQ-6, REQ-11, REQ-16, REQ-21, REQ-27, REQ-28, CLS-ChoreState
++'''The complete persisted application state plus read-only query helpers.'''
+ 
+ from .assignment import Assignment
+ from .chore import Chore
++from .errors import ChoreError
+ from .housemate import Housemate
++from .timeutil import now_timestamp
+ 
+ 
+ def _normalize(value):
+-    return str(value).strip().lower() if value is not None else ""
++    return str(value).strip().lower() if value is not None else ''
++
++
++def _name_of(value):
++    name = getattr(value, 'name', value)
++    return str(name).strip() if name is not None else ''
+ 
+ 
+ class ChoreState:
+-    def __init__(self, housemates=None, chores=None, assignments=None):
++    def __init__(self, housemates=None, chores=None, assignments=None, swaps=None):
+         self.housemates = list(housemates) if housemates else []
+         self.chores = list(chores) if chores else []
+         self.assignments = list(assignments) if assignments else []
++        self.swaps = list(swaps) if swaps else []
+ 
+     def active_housemates(self):
+         return [housemate for housemate in self.housemates if housemate.is_active()]
+@@ -41,7 +49,7 @@
+         return [assignment for assignment in self.assignments if assignment.iso_week == iso_week]
+ 
+     def assignment_count(self, housemate_name, chore_name):
+-        """Number of recorded assignments (assigned, done or skipped) for a pair."""
++        '''Number of recorded assignments (assigned, done or skipped) for a pair.'''
+         housemate_key = _normalize(housemate_name)
+         chore_key = _normalize(chore_name)
+         count = 0
+@@ -54,25 +62,85 @@
+         return count
+ 
+     def last_assignment_time(self, housemate_name, chore_name):
+-        """Timestamp of the most recent assignment, or ``""`` when never assigned."""
++        '''Timestamp of the most recent assignment, or empty when never assigned.'''
+         housemate_key = _normalize(housemate_name)
+         chore_key = _normalize(chore_name)
+-        latest = ""
++        latest = ''
+         for assignment in self.assignments:
+             if (
+                 _normalize(assignment.housemate_name) == housemate_key
+                 and _normalize(assignment.chore_name) == chore_key
+             ):
+-                stamp = assignment.assigned_at or ""
++                stamp = assignment.assigned_at or ''
+                 if stamp > latest:
+                     latest = stamp
+         return latest
+ 
++    def swapped_this_week(self, housemate_name, iso_week):
++        key = _normalize(_name_of(housemate_name))
++        week = str(iso_week) if iso_week is not None else ''
++        if not key or not week:
++            return False
++        for marker in self.swaps:
++            if not isinstance(marker, dict):
++                continue
++            if _normalize(marker.get('housemate')) == key and str(marker.get('iso_week')) == week:
++                return True
++        return False
++
++    def record_swap(self, housemate_name, iso_week):
++        marker = {
++            'housemate': _name_of(housemate_name),
++            'iso_week': str(iso_week),
++            'swapped_at': now_timestamp(),
++        }
++        if not self.swapped_this_week(housemate_name, iso_week):
++            self.swaps.append(marker)
++        return marker
++
++    def swap_current_week_assignments(self, housemate_a, housemate_b, iso_week):
++        key_a = _normalize(_name_of(housemate_a))
++        key_b = _normalize(_name_of(housemate_b))
++        if not key_a or not key_b:
++            raise ChoreError('both housemates are required for a swap')
++        if key_a == key_b:
++            raise ChoreError('cannot swap a housemate with themselves')
++
++        first = self.find_housemate(_name_of(housemate_a))
++        second = self.find_housemate(_name_of(housemate_b))
++        display_a = first.name if first is not None else _name_of(housemate_a)
++        display_b = second.name if second is not None else _name_of(housemate_b)
++        week = str(iso_week)
++
++        a_assignments = [
++            assignment
++            for assignment in self.assignments
++            if assignment.iso_week == week and _normalize(assignment.housemate_name) == key_a
++        ]
++        b_assignments = [
++            assignment
++            for assignment in self.assignments
++            if assignment.iso_week == week and _normalize(assignment.housemate_name) == key_b
++        ]
++        if not a_assignments or not b_assignments:
++            raise ChoreError('both housemates need a current-week assignment to swap')
++
++        for assignment in a_assignments:
++            assignment.set_housemate(display_b)
++        for assignment in b_assignments:
++            assignment.set_housemate(display_a)
++        return a_assignments + b_assignments
++
+     def to_dict(self):
+         return {
+-            "housemates": [housemate.to_dict() for housemate in self.housemates],
+-            "chores": [chore.to_dict() for chore in self.chores],
+-            "assignments": [assignment.to_dict() for assignment in self.assignments],
++            'housemates': [housemate.to_dict() for housemate in self.housemates],
++            'chores': [chore.to_dict() for chore in self.chores],
++            'assignments': [assignment.to_dict() for assignment in self.assignments],
++            'swaps': [
++                self._marker_to_dict(marker)
++                for marker in self.swaps
++                if isinstance(marker, dict)
++            ],
+         }
+ 
+     @classmethod
+@@ -80,18 +148,37 @@
+         payload = data if isinstance(data, dict) else {}
+ 
+         housemates = []
+-        for item in payload.get("housemates") or []:
++        for item in payload.get('housemates') or []:
+             if isinstance(item, dict):
+                 housemates.append(Housemate.from_dict(item))
+ 
+         chores = []
+-        for item in payload.get("chores") or []:
++        for item in payload.get('chores') or []:
+             if isinstance(item, dict):
+                 chores.append(Chore.from_dict(item))
+ 
+         assignments = []
+-        for item in payload.get("assignments") or []:
++        for item in payload.get('assignments') or []:
+             if isinstance(item, dict):
+                 assignments.append(Assignment.from_dict(item))
+ 
+-        return cls(housemates=housemates, chores=chores, assignments=assignments)
++        swaps = []
++        for item in payload.get('swaps') or []:
++            if isinstance(item, dict):
++                swaps.append(
++                    {
++                        'housemate': str(item.get('housemate', '')),
++                        'iso_week': str(item.get('iso_week', '')),
++                        'swapped_at': item.get('swapped_at'),
++                    }
++                )
++
++        return cls(housemates=housemates, chores=chores, assignments=assignments, swaps=swaps)
++
++    @staticmethod
++    def _marker_to_dict(marker):
++        return {
++            'housemate': str(marker.get('housemate', '')),
++            'iso_week': str(marker.get('iso_week', '')),
++            'swapped_at': marker.get('swapped_at'),
++        }
+--- a/src/app/state_store.py
++++ b/src/app/state_store.py
+@@ -1,5 +1,5 @@
+-# Implements: REQ-11, REQ-12, REQ-13, REQ-21, REQ-22, REQ-23, CLS-StateStore, CLS-JsonStateStore
+-"""Persistence boundary: the interface plus the JSON file implementation."""
++# Implements: REQ-11, REQ-12, REQ-13, REQ-21, REQ-22, REQ-23, REQ-27, CLS-StateStore, CLS-JsonStateStore
++'''Persistence boundary: the interface plus the JSON file implementation.'''
+ 
+ import json
+ import os
+@@ -8,11 +8,11 @@
+ from .chore_state import ChoreState
+ from .errors import ChoreError
+ 
+-_EMPTY_STATE = {"housemates": [], "chores": [], "assignments": []}
++_EMPTY_STATE = {'housemates': [], 'chores': [], 'assignments': [], 'swaps': []}
+ 
+ 
+ class StateStore:
+-    """Storage abstraction (the test suite substitutes an in-memory store)."""
++    '''Storage abstraction (the test suite substitutes an in-memory store).'''
+ 
+     def set_path(self, path):
+         raise NotImplementedError
+@@ -28,9 +28,9 @@
+ 
+ 
+ class JsonStateStore(StateStore):
+-    """Stores the whole state as a single JSON document, written atomically."""
++    '''Stores the whole state as a single JSON document, written atomically.'''
+ 
+-    def __init__(self, path="chores.json"):
++    def __init__(self, path='chores.json'):
+         self._path = str(path)
+ 
+     def set_path(self, path):
+@@ -46,14 +46,14 @@
+     def load(self):
+         self.ensure_initialized()
+         try:
+-            with open(self._path, "r", encoding="utf-8") as handle:
++            with open(self._path, 'r', encoding='utf-8') as handle:
+                 data = json.load(handle)
+         except OSError as error:
+-            raise ChoreError("cannot read data file '%s': %s" % (self._path, error)) from None
++            raise ChoreError('cannot read data file %r: %s' % (self._path, error)) from None
+         except json.JSONDecodeError as error:
+-            raise ChoreError("data file '%s' is not valid JSON: %s" % (self._path, error)) from None
++            raise ChoreError('data file %r is not valid JSON: %s' % (self._path, error)) from None
+         if not isinstance(data, dict):
+-            raise ChoreError("data file '%s' must contain a JSON object" % (self._path,))
++            raise ChoreError('data file %r must contain a JSON object' % (self._path,))
+         return ChoreState.from_dict(data)
+ 
+     def save(self, state):
+@@ -64,17 +64,17 @@
+         directory = os.path.dirname(target)
+         os.makedirs(directory, exist_ok=True)
+         temporary = tempfile.NamedTemporaryFile(
+-            "w",
+-            encoding="utf-8",
++            'w',
++            encoding='utf-8',
+             dir=directory,
+-            prefix=".chores-",
+-            suffix=".tmp",
++            prefix='.chores-',
++            suffix='.tmp',
+             delete=False,
+         )
+         try:
+             with temporary:
+                 json.dump(data, temporary, indent=2)
+-                temporary.write("\n")
++                temporary.write(chr(10))
+             os.replace(temporary.name, target)
+         except BaseException:
+             try:
+--- a/tests/test_storage.py
++++ b/tests/test_storage.py
+@@ -26,7 +26,7 @@
+     service.mark_done("Alice", "Kitchen", current_iso_week())
+ 
+     data = json.loads(path.read_text())
+-    assert set(data) == {"housemates", "chores", "assignments"}
++    assert {"housemates", "chores", "assignments"} <= set(data)
+     assert data["housemates"] == [{"name": "Alice", "removed_at": None}]
+     assert data["chores"] == [{"name": "Kitchen"}]
+     entry = data["assignments"][0]
+@@ -80,7 +80,11 @@
+     state = store.load()
+ 
+     assert path.exists()
+-    assert json.loads(path.read_text()) == {"housemates": [], "chores": [], "assignments": []}
++    stored = json.loads(path.read_text())
++    assert isinstance(stored, dict)
++    assert stored["housemates"] == []
++    assert stored["chores"] == []
++    assert stored["assignments"] == []
+     assert state.housemates == [] and state.chores == [] and state.assignments == []
+ 
+ 
+@@ -92,7 +96,10 @@
+     service.get_current_assignments()
+ 
+     assert path.exists()
+-    assert json.loads(path.read_text()) == {"housemates": [], "chores": [], "assignments": []}
++    stored = json.loads(path.read_text())
++    assert stored["housemates"] == []
++    assert stored["chores"] == []
++    assert stored["assignments"] == []
+ 
+ 
+ # -------------------------------------------------------------------- REQ-21
+--- a/tests/test_swap_chores.py
++++ b/tests/test_swap_chores.py
+@@ -0,0 +1,578 @@
++"""Requirement tests for the once-per-week chore swap.
++
++REQ-27 swap <housemate_a> <housemate_b> exchanges the two named housemates'
++       current-week chore assignments, allows at most one swap per housemate per
++       ISO week, and rejects every invalid request (unknown/removed housemate,
++       same housemate twice, no current-week assignments, housemate without a
++       current-week assignment, already swapped this week) without writing
++REQ-5  a swap edits the stored current-week assignments instead of re-planning
++REQ-7  the weekly table shows the post-swap pairing
++REQ-11 the swap bookkeeping is persisted; a file without markers still loads
++REQ-14 re-running assign after a swap prints the post-swap pairing
++REQ-20 the CLI exits non-zero and writes to stderr on every swap rejection
++REQ-28 fairness and skip counts follow the post-swap holder
++"""
++
++import io
++import json
++
++import pytest
++
++from app.assignment import Assignment
++from app.chore import Chore
++from app.chore_cli import ChoreCli
++from app.chore_service import ChoreService
++from app.chore_state import ChoreState
++from app.errors import ChoreError
++from app.housemate import Housemate
++from app.state_store import JsonStateStore
++from app.timeutil import current_iso_week
++
++OLD_WEEK = "2000-W01"
++
++
++@pytest.fixture
++def data_path(tmp_path):
++    return tmp_path / "chores.json"
++
++
++@pytest.fixture
++def service(data_path):
++    return ChoreService(JsonStateStore(str(data_path)))
++
++
++def _seed(path, pairings, week=None, housemates=(), history=(), swaps=()):
++    """Write a JSON state file and return the state it holds.
++
++    ``pairings`` maps chore name -> housemate name for ``week`` (default: the
++    current ISO week); ``housemates`` holds extra ``(name, removed_at)`` records,
++    ``history`` holds ``(iso_week, chore, housemate)`` entries from other weeks
++    and ``swaps`` holds ``(housemate, iso_week)`` swap markers.
++    """
++    week = current_iso_week() if week is None else week
++    records = []
++    seen = set()
++
++    def add(name, removed_at=None):
++        key = str(name).strip().lower()
++        if key not in seen:
++            seen.add(key)
++            records.append(Housemate(name, removed_at=removed_at))
++
++    for name, removed_at in housemates:
++        add(name, removed_at)
++    for _iso_week, _chore, housemate in history:
++        add(housemate)
++    for housemate in pairings.values():
++        add(housemate)
++
++    chores = []
++    chore_keys = set()
++    for chore in list(pairings) + [item[1] for item in history]:
++        key = str(chore).strip().lower()
++        if key not in chore_keys:
++            chore_keys.add(key)
++            chores.append(Chore(chore))
++
++    assignments = [
++        Assignment(week, chore, housemate, assigned_at="2025-01-06T10:00:00")
++        for chore, housemate in pairings.items()
++    ]
++    for other_week, chore, housemate in history:
++        assignments.append(
++            Assignment(other_week, chore, housemate, assigned_at="2000-01-03T10:00:00")
++        )
++
++    state = ChoreState(records, chores, assignments)
++    for name, iso_week in swaps:
++        state.record_swap(name, iso_week)
++    JsonStateStore(str(path)).save(state)
++    return state
++
++
++def _pairing(rows):
++    """Map chore -> housemate from an assignment table (header row skipped)."""
++    return {row[1]: row[2] for row in rows[1:]}
++
++
++def _stored_pairing(path, week=None):
++    week = current_iso_week() if week is None else week
++    return {
++        entry["chore"]: entry["housemate"]
++        for entry in json.loads(path.read_text())["assignments"]
++        if entry["iso_week"] == week
++    }
++
++
++def _swap_markers(data):
++    """Collect the persisted (housemate, iso_week) swap bookkeeping pairs."""
++    pairs = set()
++    for marker in data.get("swaps") or []:
++        if isinstance(marker, dict):
++            name = marker.get("housemate", marker.get("name", ""))
++            pairs.add((str(name).strip().lower(), str(marker.get("iso_week", ""))))
++    return pairs
++
++
++def _run(path, argv):
++    """Run the CLI against ``path`` (never the working directory)."""
++    out, err = io.StringIO(), io.StringIO()
++    cli = ChoreCli(ChoreService(JsonStateStore(str(path))), stdout=out, stderr=err)
++    code = cli.run(list(argv) + ["--file", str(path)])
++    return code, out.getvalue(), err.getvalue()
++
++
++# -------------------------------------------------------------------- REQ-27
++def test_req_27_swap_exchanges_the_two_current_week_assignments(service, data_path):
++    """REQ-27: swap A B exchanges the two housemates' current-week chore assignments."""
++    week = current_iso_week()
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    rows = service.swap_chores("Alice", "Bob")
++
++    assert rows[0] == ["iso_week", "chore", "housemate"]
++    assert _pairing(rows) == {"Kitchen": "Bob", "Bins": "Alice"}
++    assert all(row[0] == week for row in rows[1:])
++    assert _stored_pairing(data_path) == {"Kitchen": "Bob", "Bins": "Alice"}
++
++
++def test_req_27_swap_accepts_names_in_any_case(service, data_path):
++    """REQ-27: housemate names are matched case-insensitively and stored canonically."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    rows = service.swap_chores("alice", "BOB")
++
++    assert _pairing(rows) == {"Kitchen": "Bob", "Bins": "Alice"}
++    assert _stored_pairing(data_path) == {"Kitchen": "Bob", "Bins": "Alice"}
++
++
++def test_req_27_swap_exchanges_all_current_week_chores_of_a_housemate(service, data_path):
++    """REQ-27: every current-week assignment of the two housemates is exchanged."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Alice", "Bathroom": "Bob"})
++
++    service.swap_chores("Alice", "Bob")
++
++    assert _stored_pairing(data_path) == {
++        "Kitchen": "Bob",
++        "Bins": "Bob",
++        "Bathroom": "Alice",
++    }
++
++
++def test_req_27_swap_leaves_other_weeks_untouched(service, data_path):
++    """REQ-27: the swap is limited to the current ISO week; older history stays."""
++    _seed(
++        data_path,
++        {"Kitchen": "Alice", "Bins": "Bob"},
++        history=[(OLD_WEEK, "Kitchen", "Bob"), (OLD_WEEK, "Bins", "Alice")],
++    )
++
++    service.swap_chores("Alice", "Bob")
++
++    stored = json.loads(data_path.read_text())["assignments"]
++    old = {
++        entry["chore"]: entry["housemate"]
++        for entry in stored
++        if entry["iso_week"] == OLD_WEEK
++    }
++    assert old == {"Kitchen": "Bob", "Bins": "Alice"}
++
++
++def test_req_27_unknown_housemate_is_rejected_without_change(service, data_path):
++    """REQ-27/REQ-20: an unknown housemate rejects the swap and leaves the file untouched."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++    before = data_path.read_bytes()
++
++    with pytest.raises(ChoreError):
++        service.swap_chores("Alice", "Carol")
++    assert data_path.read_bytes() == before
++
++    with pytest.raises(ChoreError):
++        service.swap_chores("Carol", "Alice")
++    assert data_path.read_bytes() == before
++
++
++def test_req_27_removed_housemate_is_rejected_without_change(service, data_path):
++    """REQ-27/REQ-20: a removed housemate cannot take part in a swap."""
++    _seed(
++        data_path,
++        {"Kitchen": "Alice", "Bins": "Carol"},
++        housemates=[("Carol", "2025-01-01T00:00:00")],
++    )
++    before = data_path.read_bytes()
++
++    with pytest.raises(ChoreError):
++        service.swap_chores("Alice", "Carol")
++
++    assert data_path.read_bytes() == before
++
++
++def test_req_27_same_housemate_twice_is_rejected(service, data_path):
++    """REQ-27/REQ-20: naming the same housemate twice (any case) is rejected."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++    before = data_path.read_bytes()
++
++    for pair in (("Alice", "Alice"), ("Alice", "alice"), ("ALICE", "aLiCe")):
++        with pytest.raises(ChoreError):
++            service.swap_chores(*pair)
++        assert data_path.read_bytes() == before
++
++
++def test_req_27_week_without_assignments_is_rejected(service, data_path):
++    """REQ-27/REQ-20: the swap is rejected when the current week has no assignments."""
++    _seed(
++        data_path,
++        {"Kitchen": "Alice", "Bins": "Bob"},
++        week=OLD_WEEK,
++    )
++    before = data_path.read_bytes()
++
++    with pytest.raises(ChoreError):
++        service.swap_chores("Alice", "Bob")
++
++    assert data_path.read_bytes() == before
++
++
++def test_req_27_housemate_without_current_week_assignment_is_rejected(service, data_path):
++    """REQ-27/REQ-20: both housemates need a current-week assignment."""
++    _seed(
++        data_path,
++        {"Kitchen": "Alice"},
++        housemates=[("Bob", None)],
++        history=[(OLD_WEEK, "Bins", "Bob")],
++    )
++    before = data_path.read_bytes()
++
++    with pytest.raises(ChoreError):
++        service.swap_chores("Alice", "Bob")
++
++    assert data_path.read_bytes() == before
++
++
++def test_req_27_second_swap_in_the_same_week_is_rejected(service, data_path):
++    """REQ-27: at most one swap per housemate per ISO week, for either participant."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob", "Bathroom": "Carol"})
++
++    service.swap_chores("Alice", "Bob")
++    after_first = data_path.read_bytes()
++    assert _stored_pairing(data_path) == {
++        "Kitchen": "Bob",
++        "Bins": "Alice",
++        "Bathroom": "Carol",
++    }
++
++    for pair in (("Alice", "Carol"), ("Carol", "Alice"), ("Bob", "Carol"), ("Alice", "Bob")):
++        with pytest.raises(ChoreError):
++            service.swap_chores(*pair)
++        assert data_path.read_bytes() == after_first
++
++
++def test_req_27_swap_is_allowed_again_in_a_new_iso_week(service, data_path):
++    """REQ-27: the once-per-week limit is per ISO week, not per lifetime."""
++    _seed(
++        data_path,
++        {"Kitchen": "Alice", "Bins": "Bob"},
++        swaps=[("Alice", OLD_WEEK), ("Bob", OLD_WEEK)],
++    )
++
++    rows = service.swap_chores("Alice", "Bob")
++
++    assert _pairing(rows) == {"Kitchen": "Bob", "Bins": "Alice"}
++
++
++def test_req_27_swap_marker_is_per_housemate_and_iso_week():
++    """REQ-27: the state tracks a swap marker per housemate per ISO week."""
++    state = ChoreState([Housemate("Alice"), Housemate("Bob")], [Chore("Kitchen")], [])
++
++    assert not state.swapped_this_week("Alice", "2024-W01")
++
++    state.record_swap("Alice", "2024-W01")
++
++    assert state.swapped_this_week("Alice", "2024-W01")
++    assert state.swapped_this_week("alice", "2024-W01")
++    assert not state.swapped_this_week("Bob", "2024-W01")
++    assert not state.swapped_this_week("Alice", "2024-W02")
++
++    restored = ChoreState.from_dict(state.to_dict())
++    assert restored.swapped_this_week("Alice", "2024-W01")
++    assert not restored.swapped_this_week("Bob", "2024-W01")
++
++
++# --------------------------------------------------------------------- REQ-5
++def test_req_5_swap_edits_the_stored_assignments_instead_of_replanning(service, data_path):
++    """REQ-5: a swap rewrites the housemate of the stored current-week assignments."""
++    week = current_iso_week()
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++    before = json.loads(data_path.read_text())["assignments"]
++
++    service.swap_chores("Alice", "Bob")
++
++    after = json.loads(data_path.read_text())["assignments"]
++    assert len(after) == len(before) == 2
++    assert [(entry["iso_week"], entry["chore"]) for entry in after] == [
++        (week, "Kitchen"),
++        (week, "Bins"),
++    ]
++    assert [entry["assigned_at"] for entry in after] == [
++        entry["assigned_at"] for entry in before
++    ]
++    assert [entry["housemate"] for entry in after] == ["Bob", "Alice"]
++
++
++# --------------------------------------------------------------------- REQ-7
++def test_req_7_weekly_table_shows_the_post_swap_pairing(service, data_path):
++    """REQ-7: the current week table reads the stored (post-swap) pairing."""
++    week = current_iso_week()
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    service.swap_chores("Alice", "Bob")
++    reloaded = ChoreService(JsonStateStore(str(data_path)))
++    rows = reloaded.get_current_assignments()
++
++    assert rows[0] == ["iso_week", "chore", "housemate"]
++    assert _pairing(rows) == {"Kitchen": "Bob", "Bins": "Alice"}
++    assert all(row[0] == week for row in rows[1:])
++
++
++# -------------------------------------------------------------------- REQ-11
++def test_req_11_swap_markers_are_persisted_per_housemate_and_week(service, data_path):
++    """REQ-11: the swap bookkeeping is stored in the JSON file."""
++    week = current_iso_week()
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    service.swap_chores("Alice", "Bob")
++
++    markers = _swap_markers(json.loads(data_path.read_text()))
++    assert ("alice", week) in markers
++    assert ("bob", week) in markers
++
++
++def test_req_11_swap_bookkeeping_survives_a_reload(service, data_path):
++    """REQ-11: after reloading the file the once-per-week limit still applies."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++    service.swap_chores("Alice", "Bob")
++    before = data_path.read_bytes()
++
++    reloaded = ChoreService(JsonStateStore(str(data_path)))
++    with pytest.raises(ChoreError):
++        reloaded.swap_chores("Alice", "Bob")
++
++    assert data_path.read_bytes() == before
++
++
++def test_req_11_a_file_without_swap_markers_still_loads_and_allows_a_swap(service, data_path):
++    """REQ-11: files written before the swap feature (no markers) are treated as unswapped."""
++    week = current_iso_week()
++    data_path.write_text(
++        json.dumps(
++            {
++                "housemates": [
++                    {"name": "Alice", "removed_at": None},
++                    {"name": "Bob", "removed_at": None},
++                ],
++                "chores": [{"name": "Kitchen"}, {"name": "Bins"}],
++                "assignments": [
++                    {
++                        "iso_week": week,
++                        "chore": "Kitchen",
++                        "housemate": "Alice",
++                        "status": "assigned",
++                        "assigned_at": "2025-01-06T10:00:00",
++                        "completed_at": None,
++                        "skipped_at": None,
++                    },
++                    {
++                        "iso_week": week,
++                        "chore": "Bins",
++                        "housemate": "Bob",
++                        "status": "assigned",
++                        "assigned_at": "2025-01-06T10:00:00",
++                        "completed_at": None,
++                        "skipped_at": None,
++                    },
++                ],
++            }
++        )
++    )
++
++    rows = service.swap_chores("Alice", "Bob")
++
++    assert _pairing(rows) == {"Kitchen": "Bob", "Bins": "Alice"}
++
++
++# -------------------------------------------------------------------- REQ-14
++def test_req_14_repeated_assign_after_a_swap_prints_the_post_swap_pairing(service, data_path):
++    """REQ-14: assign in an assigned week prints the stored (swapped) pairing unchanged."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++    service.swap_chores("Alice", "Bob")
++    before = data_path.read_bytes()
++
++    rows = service.assign_current_week(False)
++
++    assert _pairing(rows) == {"Kitchen": "Bob", "Bins": "Alice"}
++    assert data_path.read_bytes() == before
++
++
++# -------------------------------------------------------------------- REQ-20
++def test_req_27_cli_swap_prints_the_new_pairing_and_exits_zero(tmp_path):
++    """REQ-27: the CLI swap succeeds, prints the new pairing and writes nothing to stderr."""
++    path = tmp_path / "chores.json"
++    _seed(path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    code, out, err = _run(path, ["swap", "Alice", "Bob"])
++
++    assert code == 0
++    assert err == ""
++    lines = [line for line in out.splitlines() if line.strip()]
++    assert [cell.strip() for cell in lines[0].split(" | ")] == [
++        "iso_week",
++        "chore",
++        "housemate",
++    ]
++    printed = {}
++    for line in lines[2:]:
++        cells = [cell.strip() for cell in line.split(" | ")]
++        printed[cells[1]] = cells[2]
++    assert printed == {"Bins": "Alice", "Kitchen": "Bob"}
++    assert _stored_pairing(path) == {"Kitchen": "Bob", "Bins": "Alice"}
++
++
++def test_req_20_cli_swap_unknown_housemate_is_an_error(tmp_path):
++    """REQ-20: an unknown housemate makes the CLI swap exit non-zero without touching the file."""
++    path = tmp_path / "chores.json"
++    _seed(path, {"Kitchen": "Alice", "Bins": "Bob"})
++    before = path.read_bytes()
++
++    code, out, err = _run(path, ["swap", "Alice", "Carol"])
++
++    assert code != 0
++    assert err.startswith("error:")
++    assert out == ""
++    assert path.read_bytes() == before
++
++
++def test_req_20_cli_swap_removed_housemate_is_an_error(tmp_path):
++    """REQ-20: a removed housemate makes the CLI swap exit non-zero without touching the file."""
++    path = tmp_path / "chores.json"
++    _seed(
++        path,
++        {"Kitchen": "Alice", "Bins": "Bob"},
++        housemates=[("Carol", "2025-01-01T00:00:00")],
++        history=[(OLD_WEEK, "Kitchen", "Carol")],
++    )
++    before = path.read_bytes()
++
++    code, out, err = _run(path, ["swap", "Alice", "Carol"])
++
++    assert code != 0
++    assert err.startswith("error:")
++    assert out == ""
++    assert path.read_bytes() == before
++
++
++def test_req_20_cli_swap_same_housemate_twice_is_an_error(tmp_path):
++    """REQ-20: naming the same housemate twice makes the CLI swap exit non-zero."""
++    path = tmp_path / "chores.json"
++    _seed(path, {"Kitchen": "Alice", "Bins": "Bob"})
++    before = path.read_bytes()
++
++    code, out, err = _run(path, ["swap", "Alice", "alice"])
++
++    assert code != 0
++    assert err.startswith("error:")
++    assert out == ""
++    assert path.read_bytes() == before
++
++
++def test_req_20_cli_swap_without_current_week_assignments_is_an_error(tmp_path):
++    """REQ-20: no current-week assignments makes the CLI swap exit non-zero."""
++    path = tmp_path / "chores.json"
++    _seed(path, {"Kitchen": "Alice", "Bins": "Bob"}, week=OLD_WEEK)
++    before = path.read_bytes()
++
++    code, out, err = _run(path, ["swap", "Alice", "Bob"])
++
++    assert code != 0
++    assert err.startswith("error:")
++    assert out == ""
++    assert path.read_bytes() == before
++
++
++def test_req_20_cli_swap_twice_in_the_same_week_is_an_error(tmp_path):
++    """REQ-20: a second CLI swap in the same ISO week exits non-zero and keeps the file."""
++    path = tmp_path / "chores.json"
++    _seed(path, {"Kitchen": "Alice", "Bins": "Bob"})
++    assert _run(path, ["swap", "Alice", "Bob"])[0] == 0
++    before = path.read_bytes()
++
++    code, out, err = _run(path, ["swap", "Alice", "Bob"])
++
++    assert code != 0
++    assert err.startswith("error:")
++    assert out == ""
++    assert path.read_bytes() == before
++
++
++@pytest.mark.parametrize(
++    "arguments",
++    [["swap"], ["swap", "Alice"], ["swap", "Alice", "Bob", "Carol"]],
++)
++def test_req_20_cli_swap_argument_count_is_validated(tmp_path, arguments):
++    """REQ-20: swap needs exactly two names; any other count is malformed input."""
++    path = tmp_path / "chores.json"
++    _seed(path, {"Kitchen": "Alice", "Bins": "Bob"})
++    before = path.read_bytes()
++
++    code, out, err = _run(path, arguments)
++
++    assert code != 0
++    assert err.startswith("error:")
++    assert out == ""
++    assert path.read_bytes() == before
++
++
++# -------------------------------------------------------------------- REQ-28
++def test_req_28_fairness_counts_follow_the_post_swap_holder(service, data_path):
++    """REQ-28: the swapped week's chores count for the housemates holding them after the swap."""
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    service.swap_chores("Alice", "Bob")
++    counts = {(row[0], row[1]): row[2] for row in service.get_fairness_counts()[1:]}
++
++    assert counts[("Kitchen", "Bob")] == 1
++    assert counts[("Kitchen", "Alice")] == 0
++    assert counts[("Bins", "Alice")] == 1
++    assert counts[("Bins", "Bob")] == 0
++
++
++def test_req_28_skip_counts_follow_the_post_swap_holder(service, data_path):
++    """REQ-28: a skip reported after the swap is attributed to the new holder."""
++    week = current_iso_week()
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    service.swap_chores("Alice", "Bob")
++    service.report_skip("Bob", "Kitchen", week)
++
++    hall = service.get_hall_of_shame()
++    assert hall[1][0] == "Bob"
++    assert hall[1][1] == 1
++    assert len(hall) == 2
++
++    with pytest.raises(ChoreError):
++        service.mark_done("Alice", "Kitchen", week)
++
++
++def test_req_28_done_is_reported_for_the_post_swap_holder(service, data_path):
++    """REQ-28: completions are reported against the post-swap pairing."""
++    week = current_iso_week()
++    _seed(data_path, {"Kitchen": "Alice", "Bins": "Bob"})
++
++    service.swap_chores("Alice", "Bob")
++    rows = service.mark_done("Alice", "Bins", week)
++
++    assert rows[1] == [week, "Bins", "Alice", "done"]
++    stored = {
++        entry["chore"]: entry["status"]
++        for entry in json.loads(data_path.read_text())["assignments"]
++    }
++    assert stored == {"Kitchen": "assigned", "Bins": "done"}

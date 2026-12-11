@@ -1,0 +1,49 @@
+sequenceDiagram
+    actor Flatmate
+    actor BrowserSPA
+    participant RequestHandler
+    participant ApiRouter
+    participant SettlementService
+    participant Money
+    participant MemberRepository
+    participant SettlementRepository
+    participant Database
+
+    Flatmate->>BrowserSPA: fill settlement form and submit
+    BrowserSPA->>RequestHandler: do_POST()
+    RequestHandler->>ApiRouter: dispatch("POST", "/api/settlements", payload)
+    ApiRouter->>SettlementService: create_settlement(payload)
+    SettlementService->>Money: valid_amount(amount)
+    Money-->>SettlementService: amount is positive with at most 2 decimals
+    alt amount invalid
+        SettlementService-->>ApiRouter: ApiError(400, message)
+        ApiRouter-->>RequestHandler: (400, error)
+        RequestHandler-->>BrowserSPA: 400 JSON error
+    else amount valid
+        SettlementService->>Money: to_rappen(amount)
+        Money-->>SettlementService: amount_rappen
+        Note over SettlementService: a missing date defaults to today (ISO YYYY-MM-DD)
+        SettlementService->>MemberRepository: get_member(member_id)
+        MemberRepository->>Database: query(sql, params)
+        Database-->>MemberRepository: rows
+        MemberRepository-->>SettlementService: members
+        alt self payment or unknown member
+            SettlementService-->>ApiRouter: ApiError(400, message)
+            ApiRouter-->>RequestHandler: (400, error)
+            RequestHandler-->>BrowserSPA: 400 JSON error
+        else valid
+            SettlementService->>SettlementRepository: insert_settlement(from_id, to_id, amount_rappen, date)
+            SettlementRepository->>Database: execute(sql, params)
+            Database-->>SettlementRepository: settlement_id
+            SettlementRepository-->>SettlementService: settlement
+            SettlementService-->>ApiRouter: settlement
+            ApiRouter-->>RequestHandler: (201, settlement)
+            RequestHandler-->>BrowserSPA: 201 JSON settlement
+        end
+    end
+    loop refresh expenses, balances and settle-up
+        BrowserSPA->>RequestHandler: do_GET()
+        RequestHandler->>ApiRouter: dispatch("GET", path, None)
+        ApiRouter-->>RequestHandler: (200, payload)
+        RequestHandler-->>BrowserSPA: 200 JSON
+    end

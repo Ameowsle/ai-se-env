@@ -1,0 +1,21 @@
+sequenceDiagram
+    actor Operator
+    participant AppServer
+    participant Config
+    participant Database
+    participant MemberRepository
+
+    Operator->>AppServer: run()
+    AppServer->>Config: load(argv)
+    Config-->>AppServer: config (host, port, db_path)
+    AppServer->>Database: connect()
+    Database-->>AppServer: guarded connection
+    AppServer->>Database: initialize()
+    Database-->>AppServer: tables created if missing
+    AppServer->>MemberRepository: seed_members()
+    MemberRepository->>Database: query(sql, params)
+    Database-->>MemberRepository: rows
+    MemberRepository-->>AppServer: seeded members
+    AppServer->>AppServer: build_server()
+    AppServer-->>Operator: HTTP server on localhost, port from config
+    Note over AppServer: HTTPServer.serve_forever() serves the requests one at a time

@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor Flatmate
+    actor BrowserSPA
+    participant RequestHandler
+    participant ApiRouter
+    participant SettlementService
+    participant SettlementRepository
+    participant Database
+
+    Flatmate->>BrowserSPA: click delete and confirm
+    BrowserSPA->>RequestHandler: do_DELETE()
+    RequestHandler->>ApiRouter: dispatch("DELETE", "/api/settlements/7", None)
+    ApiRouter->>SettlementService: delete_settlement(7)
+    SettlementService->>SettlementRepository: delete_settlement(7)
+    SettlementRepository->>Database: execute(sql, params)
+    Database-->>SettlementRepository: rowcount
+    SettlementRepository-->>SettlementService: deleted
+    alt settlement id unknown
+        SettlementService-->>ApiRouter: False
+        ApiRouter-->>RequestHandler: (404, error)
+        RequestHandler-->>BrowserSPA: 404 JSON error
+    else deleted
+        SettlementService-->>ApiRouter: True
+        ApiRouter-->>RequestHandler: (204, None)
+        RequestHandler-->>BrowserSPA: 204 no content
+    end
+    Note over BrowserSPA,RequestHandler: recorded settlements cannot be edited
+    loop refresh expenses, balances and settle-up
+        BrowserSPA->>RequestHandler: do_GET()
+        RequestHandler->>ApiRouter: dispatch("GET", path, None)
+        ApiRouter-->>RequestHandler: (200, payload)
+        RequestHandler-->>BrowserSPA: 200 JSON
+    end

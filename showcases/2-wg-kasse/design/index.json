@@ -1,0 +1,283 @@
+{
+  "diagrams": [
+    {
+      "id": "use_cases",
+      "kind": "use_case",
+      "title": "Use cases"
+    },
+    {
+      "id": "classes",
+      "kind": "class",
+      "title": "Class diagram"
+    },
+    {
+      "id": "seq_start_server",
+      "kind": "sequence",
+      "title": "Start server and initialize database"
+    },
+    {
+      "id": "seq_view_dashboard",
+      "kind": "sequence",
+      "title": "View dashboard: expenses, balances and settle-up"
+    },
+    {
+      "id": "seq_add_expense",
+      "kind": "sequence",
+      "title": "Add expense"
+    },
+    {
+      "id": "seq_delete_expense",
+      "kind": "sequence",
+      "title": "Delete expense"
+    },
+    {
+      "id": "seq_record_settlement",
+      "kind": "sequence",
+      "title": "Record settlement"
+    },
+    {
+      "id": "seq_delete_settlement",
+      "kind": "sequence",
+      "title": "Delete settlement"
+    },
+    {
+      "id": "components",
+      "kind": "component",
+      "title": "Components"
+    }
+  ],
+  "elements": [
+    {
+      "id": "UC-1",
+      "kind": "use_case",
+      "name": "Start server and initialize database",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-4",
+        "REQ-5"
+      ]
+    },
+    {
+      "id": "UC-2",
+      "kind": "use_case",
+      "name": "Select member",
+      "realizes": [
+        "REQ-7"
+      ]
+    },
+    {
+      "id": "UC-3",
+      "kind": "use_case",
+      "name": "View expenses",
+      "realizes": [
+        "REQ-14",
+        "REQ-23",
+        "REQ-25",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "UC-4",
+      "kind": "use_case",
+      "name": "Add expense",
+      "realizes": [
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-13",
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "UC-5",
+      "kind": "use_case",
+      "name": "Delete expense",
+      "realizes": [
+        "REQ-15",
+        "REQ-16",
+        "REQ-24"
+      ]
+    },
+    {
+      "id": "UC-6",
+      "kind": "use_case",
+      "name": "View balances",
+      "realizes": [
+        "REQ-17"
+      ]
+    },
+    {
+      "id": "UC-7",
+      "kind": "use_case",
+      "name": "View settle-up suggestions",
+      "realizes": [
+        "REQ-18"
+      ]
+    },
+    {
+      "id": "UC-8",
+      "kind": "use_case",
+      "name": "Record settlement",
+      "realizes": [
+        "REQ-19",
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "UC-9",
+      "kind": "use_case",
+      "name": "Delete settlement",
+      "realizes": [
+        "REQ-20",
+        "REQ-24"
+      ]
+    },
+    {
+      "id": "UC-10",
+      "kind": "use_case",
+      "name": "Open web app",
+      "realizes": [
+        "REQ-6",
+        "REQ-21",
+        "REQ-22"
+      ]
+    },
+    {
+      "id": "CLS-Config",
+      "kind": "class",
+      "name": "Config",
+      "realizes": [
+        "REQ-2",
+        "REQ-3"
+      ]
+    },
+    {
+      "id": "CLS-Database",
+      "kind": "class",
+      "name": "Database",
+      "realizes": [
+        "REQ-3",
+        "REQ-4",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-MemberRepository",
+      "kind": "class",
+      "name": "MemberRepository",
+      "realizes": [
+        "REQ-5",
+        "REQ-11"
+      ]
+    },
+    {
+      "id": "CLS-ExpenseRepository",
+      "kind": "class",
+      "name": "ExpenseRepository",
+      "realizes": [
+        "REQ-14",
+        "REQ-15"
+      ]
+    },
+    {
+      "id": "CLS-SettlementRepository",
+      "kind": "class",
+      "name": "SettlementRepository",
+      "realizes": [
+        "REQ-20"
+      ]
+    },
+    {
+      "id": "CLS-Money",
+      "kind": "class",
+      "name": "Money",
+      "realizes": [
+        "REQ-10",
+        "REQ-19",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "CLS-SettlementCalculator",
+      "kind": "class",
+      "name": "SettlementCalculator",
+      "realizes": [
+        "REQ-18"
+      ]
+    },
+    {
+      "id": "CLS-BalanceService",
+      "kind": "class",
+      "name": "BalanceService",
+      "realizes": [
+        "REQ-17",
+        "REQ-18"
+      ]
+    },
+    {
+      "id": "CLS-ExpenseService",
+      "kind": "class",
+      "name": "ExpenseService",
+      "realizes": [
+        "REQ-8",
+        "REQ-9",
+        "REQ-13"
+      ]
+    },
+    {
+      "id": "CLS-SettlementService",
+      "kind": "class",
+      "name": "SettlementService",
+      "realizes": [
+        "REQ-19"
+      ]
+    },
+    {
+      "id": "CLS-ApiRouter",
+      "kind": "class",
+      "name": "ApiRouter",
+      "realizes": [
+        "REQ-11",
+        "REQ-12",
+        "REQ-16",
+        "REQ-18"
+      ]
+    },
+    {
+      "id": "CLS-RequestHandler",
+      "kind": "class",
+      "name": "RequestHandler",
+      "realizes": [
+        "REQ-12",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "CLS-StaticFiles",
+      "kind": "class",
+      "name": "StaticFiles",
+      "realizes": [
+        "REQ-21"
+      ]
+    },
+    {
+      "id": "CLS-AppServer",
+      "kind": "class",
+      "name": "AppServer",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-21"
+      ]
+    },
+    {
+      "id": "CLS-ApiError",
+      "kind": "class",
+      "name": "ApiError",
+      "realizes": [
+        "REQ-12"
+      ]
+    }
+  ]
+}

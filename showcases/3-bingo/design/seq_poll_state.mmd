@@ -1,0 +1,15 @@
+sequenceDiagram
+  actor Player
+  participant GameService
+  participant Game
+  participant PlayerSession
+  loop every second while the round runs
+    Player->>GameService: get_state(join_code, nickname)
+    GameService->>Game: find_player(nickname)
+    Game-->>GameService: session
+    GameService->>PlayerSession: snapshot()
+    PlayerSession-->>GameService: card and own marks
+    GameService->>Game: snapshot()
+    Game-->>GameService: status, winner and leaderboard
+    GameService-->>Player: single JSON state
+  end

@@ -1,0 +1,1139 @@
+{
+  "phase": "P7 Maintenance",
+  "approved": [
+    "P1 Requirements",
+    "P2 Design",
+    "P3 Refinement",
+    "P4 Code",
+    "P5 Testing",
+    "P6 Deployment"
+  ],
+  "chat": [
+    {
+      "role": "user",
+      "content": "I want a small command-line tool for our flat share that assigns cleaning chores fairly every week, with a hall of shame for people who skip their tasks.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "Thanks — five quick questions before I write the requirements, since the answers change the design significantly.\n\n**Questions:**\n1. How are flatmates and chores defined — a config file (which format), CLI arguments, or hardcoded?\n2. How should \"fair\" assignment work: strict rotation, balancing by how often each person has done each chore, random, or something else?\n3. Where should state persist between runs (JSON/SQLite file in the repo, a path given by the user), and does it need to survive on a single machine only?\n4. How does the tool learn that someone skipped a task — an explicit command the flatmates run, or is it inferred when the next weekly run happens and the task was never marked done?\n5. What commands and output do you expect (e.g. `assign`, `done`, `skip`, `shame`), and should the hall of shame be plain text, a table, or something else?",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "user",
+      "content": "1. Housemates and chores are added and removed with CLI commands. 2. Rotate so that everyone does each chore equally often over time. 3. Skipping is reported manually with a command. 4. A local JSON file that keeps the full history. 5. ISO weeks starting on Monday, plain text table output.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "I turned your five answers into a complete, testable requirement list; all core commands, the least-assigned rotation, manual skip reporting, JSON history and Monday-based ISO weeks are covered. Please check the assumptions (especially the fairness tie-breaking rule, idempotent weekly assignment, and how skipped chores count) and correct anything that does not match your intent.\n\n**Assumptions:**\n- The tool is a single-user, single-machine CLI (e.g. Python 3) run inside the flat share's shared repo/folder; no server or multi-machine sync.\n- Data is stored in one local JSON file (default `chores.json` in the working directory, overridable via a CLI flag) containing housemates, chores, and the full weekly history (assignments, completions, skips).\n- Each chore is assigned to exactly one housemate per ISO week; if there are more housemates than chores, those without a chore this week are compensated in later weeks by the same fairness rule.\n- \"Fair\" is implemented as least-assigned rotation: each week the chore goes to the eligible housemate who has done/been assigned that chore the fewest times in history, with ties broken by longest time since last assignment, then by name for determinism.\n- Running the assignment command again within the same ISO week is idempotent: it prints the existing assignment instead of creating a new one, unless an explicit re-assign flag is given.\n- A skip is a manual report about a specific housemate and chore in the current (or given) ISO week; the skipped chore is not reassigned, but it counts toward the assignment counters so the rotation stays fair.\n- Output is plain text tables written to stdout; history queries can also be printed as tables.\n- Housemate and chore removal is only allowed when no assignment history would become inconsistent; otherwise it is refused with an error message (history for removed entities is retained).",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "user",
+      "content": "Change one assumption: removed housemates keep their history and their hall-of-shame record, but are excluded from future fairness balancing. Where something is still open, choose a sensible default and list it as an assumption.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "Updated REQ-2 so removal is a soft delete that keeps history and the hall-of-shame record, added REQ-6's exclusion of removed housemates from fairness balancing, and appended REQ-24 to REQ-26 for re-adding a removed name, the empty-flat-share case, and reporting completions/skips for removed housemates. Open points are resolved as assumptions above.\n\n**Assumptions:**\n- Removal of a housemate is a soft delete only: there is no purge or hard-delete command, and no command that deletes history.\n- The change was scoped to housemates: removing a chore that appears in the assignment history is still refused (REQ-4). Chores that were never used can be removed. If chores should be archivable the same way, that needs to be stated — the design would mirror REQ-2/REQ-24.\n- Removing a housemate does not alter assignments already made (current or past weeks); those rows stay in the history and in the history table, marked as removed. Only future assignment runs skip the person.\n- The least-assigned comparison (REQ-6) counts only assignments of active housemates; a removed housemate's stored counts are kept for their record but never affect the choice.\n- Name matching for remove, done, skip and re-add is case-insensitive and trims surrounding whitespace.\n- The per-chore fairness table (REQ-19) lists active housemates only, since it exists to verify the ongoing rotation.\n- Hall-of-shame ordering ties on skip count are broken alphabetically by name for deterministic output; removed housemates appear with a '(removed)' marker in the same table.\n- The tool remains a single-user, single-machine CLI (e.g. Python 3) run in the flat share's shared folder, with the default data file `chores.json` in the working directory, overridable via a CLI flag.\n- Weekly assignment is idempotent per ISO week unless the re-assign flag is given; a skip does not trigger reassignment of that chore.\n- All tables are plain text written to stdout; errors go to stderr.",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P1 Requirements approved. Now: P2 Design.",
+      "agent": "Orchestrator",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Create the design from the approved requirements.",
+      "agent": "",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "The design is ready with use cases, class model, one sequence per main CLI use case, and a component view. It keeps CLI, service, fairness planning, and atomic JSON persistence separate.\n\n**Changed diagrams:** design/classes.mmd, design/components.mmd, design/seq_add_chore.mmd, design/seq_add_housemate.mmd, design/seq_assign_chores.mmd, design/seq_mark_done.mmd, design/seq_remove_chore.mmd, design/seq_remove_housemate.mmd, design/seq_report_skip.mmd, design/seq_show_assignments.mmd, design/seq_show_fairness.mmd, design/seq_show_hall_of_shame.mmd, design/seq_show_history.mmd, design/use_cases.mmd\n\n**Rationale:**\n- ChoreCli is deliberately thin: it parses CLI input, prints tables/errors, and delegates all state changes to ChoreService.\n- ChoreService centralizes validation, soft-delete rules, persistence orchestration, and row generation so every command shares the same error behavior.\n- AssignmentPlanner isolates ISO-week handling and the fairness rule (fewest prior assignments, oldest last assignment, then name).\n- JsonStateStore owns loading, initialization, atomic save, and alternate-path support; no command state lives only in process memory.\n- Housemate, Chore, Assignment, and ChoreState keep removed housemates and historical assignments intact while still exposing active-only helper queries.\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Why did you choose these classes? Is there a simpler alternative?",
+      "agent": "",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "The six classes are grouped by responsibility: CLI shell, command orchestration, the fairness/ISO-week algorithm, JSON persistence, and the three domain records that define the JSON schema. A simpler design would fold AssignmentPlanner and ChoreState into ChoreService and use plain dicts for records — fewer moving parts, but a larger service and harder-to-test fairness logic. Do you want me to apply that simplification, the middle option, or keep the current design?\n\n_Design unchanged._",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "Most core requirements are represented, but the design needs explicit integration for the JSON path/initialization, housemate reactivation, assignment status/timestamps, reassign deletion, ISO-week handling, and chore history checks. The suggested fixes are small and keep the current component split.\n\n1. **high** ChoreCli / JsonStateStore / sequences: REQ-13 (custom JSON path) is not wired. `JsonStateStore.set_path()` and `ensure_initialized()` exist but no sequence or class relationship shows how `--file` reaches the store. `ChoreCli` only depends on `ChoreService`. This also leaves REQ-12/REQ-20 ordering unclear: if `load()` auto-creates the file, invalid commands may still create/modify it. → Add an explicit path-configuration flow, e.g. `ChoreCli -> ChoreService.set_data_path(path) -> JsonStateStore.set_path(path)`, or let `ChoreCli` construct the store. Show `ensure_initialized()`/auto-create either inside `load()` or as a shown step after CLI validation, before any state-changing command.\n2. **high** Housemate / seq_add_housemate: REQ-24 requires reactivating a removed housemate; the sequence says this, but `Housemate` only exposes `mark_removed()`. There is no `reactivate()` or equivalent. → Add `Housemate.reactivate()` (clear removed timestamp/status) and show it in `seq_add_housemate` when `find_housemate(name)` returns a removed record.\n3. **high** Assignment / seq_mark_done / seq_report_skip: REQ-8, REQ-9, REQ-16 and REQ-17 need assignment status and timestamps, but `Assignment` only shows `to_dict/from_dict`. The sequences only contain notes, not responsibility for updating completion/skip state. It is also unclear that skipped assignments still count in `assignment_count`. → Make `Assignment` explicit: status `assigned|done|skipped`, `completed_at`, `skipped_at`, and methods such as `mark_done(timestamp)` / `mark_skipped(timestamp)`; show these calls from `ChoreService`. State that `ChoreState.assignment_count()` counts all assignments, including skipped ones.\n4. **high** ChoreState / seq_assign_chores: REQ-15 requires discarding the current week's assignments before reassigning. The sequence says 'create or replace' but no state operation deletes/replaces them. Also the shown invocation is `run(assign, --reassign)` while the alt branch includes 'not reassigning', which is inconsistent. → Add a method such as `ChoreState.clear_week(iso_week)` and show order: validate active housemates, clear current-week assignments when reassigning, call `plan_week`, save. Split the sequence or parameterize `reassign` instead of showing both branches under `--reassign`.\n5. **medium** ChoreState / seq_remove_chore: REQ-4 requires refusing chore removal when the chore appears in assignment history, but no `ChoreState` query is defined. `seq_remove_chore` also omits the unknown-chore error branch required by REQ-20. → Add `ChoreState.has_assignments_for_chore(chore_name)` (or equivalent) and include an 'unknown chore' alt branch in `seq_remove_chore`.\n6. **medium** AssignmentPlanner / ChoreState / ISO week handling: REQ-18 is mapped to `AssignmentPlanner`, but no method derives the current ISO week/year or parses/validates explicit ISO weeks. `assign_current_week()`, `mark_done()`, and `report_skip()` all depend on this, including year-boundary weeks 52/53/1. → Add a small shared helper/value object such as `IsoWeek.current()` and `IsoWeek.parse(value)` or equivalent service methods, and use it for assignment and done/skip validation.\n7. **medium** ChoreState / hall of shame: REQ-10 needs skip totals including removed housemates, but no explicit query/method is shown. The service could aggregate directly, but responsibility is unclear. → Add `ChoreState.skip_count(housemate_name)` or `skip_counts()` and have `ChoreService.get_hall_of_shame()` use it; explicitly include removed housemates and mark them using `Housemate.is_active()`.\n8. **medium** ChoreState.find_housemate/find_chore: REQ-1, REQ-3 and REQ-24 require case-insensitive duplicate detection, but the class methods do not state case-insensitive lookup. → Specify that `find_housemate(name)` and `find_chore(name)` perform case-insensitive matching, or add normalized-name lookup methods.\n9. **low** ChoreCli: Sequences use `print_table(rows)` for add/remove/done/skip confirmations, but those are confirmations, not tables. REQ-20 also needs exit-code handling, which is not visible from `run(argv)`. → Add `print_message()`/`print_confirmation()` and make `run(argv)` return an exit code or explicitly call `exit(non_zero)` on errors.\n10. **low** components.mmd: The component diagram omits `ChoreState`, which is central in the class diagram and sequences, and does not show the path-configuration route for REQ-13. → Include `ChoreState` between `ChoreService`/`AssignmentPlanner` and `JsonStateStore`, and add the path-configuration relationship or service method.\n11. **low** CLI syntax in sequences: Command syntax is inconsistent: `chore add`, `add-housemate`, `housemate remove`, `assign`, `done`, etc. This invites CLI parser ambiguity. → Choose one command grammar and use it consistently across all sequences.\nUncovered requirements: REQ-12: file initialization exists as a method but has no shown invocation/order., REQ-13: custom JSON path is not integrated into any sequence., REQ-16: skipped assignments counting toward assignment count is not explicitly modeled., REQ-18: ISO week parsing/derivation is not represented by a concrete method/helper.\n\nAccept a finding to apply it to the design, or dismiss it.",
+      "agent": "DesignReviewer",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Accepted review finding 1: ChoreCli / JsonStateStore / sequences: Add an explicit path-configuration flow, e.g. `ChoreCli -> ChoreService.set_data_path(path) -> JsonStateStore.set_path(path)`, or let `ChoreCli` construct the store. Show `ensure_initialized()`/auto-create either inside `load()` or as a shown step after CLI validation, before any state-changing command.",
+      "agent": "Review decision",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "I wired REQ-13: ChoreCli now resolves --file after validating the command line and passes it via ChoreService.set_data_path(path) to JsonStateStore.set_path(path), and every command sequence shows ensure_initialized() inside load() so the JSON file is only created once the command itself is well formed. A new seq_configure_path diagram documents that ordering, including the invalid-command branch that leaves the file untouched.\n\n**Changed diagrams:** design/classes.mmd, design/components.mmd, design/seq_add_chore.mmd, design/seq_add_housemate.mmd, design/seq_assign_chores.mmd, design/seq_configure_path.mmd, design/seq_mark_done.mmd, design/seq_remove_chore.mmd, design/seq_remove_housemate.mmd, design/seq_report_skip.mmd, design/seq_show_assignments.mmd, design/seq_show_fairness.mmd, design/seq_show_hall_of_shame.mmd, design/seq_show_history.mmd\n\n**Changes:**\n- design/classes.mmd: added ChoreCli.resolve_data_path(argv) and ChoreService.set_data_path(path); labelled the ChoreCli -> ChoreService and ChoreService -> JsonStateStore associations so the --file path flow is visible.\n- design/components.mmd: labelled the ChoreCli -> ChoreService edge (set_data_path then command) and the ChoreService -> JsonStateStore edge (set_path, ensure_initialized, load, save); data file node now states the default and the --file override.\n- design/seq_configure_path.mmd: new sequence showing CLI validation first, then resolve_data_path -> set_data_path -> set_path, then load with ensure_initialized, and the invalid-command branch that never touches the JSON file.\n- design/seq_add_housemate.mmd, design/seq_remove_housemate.mmd, design/seq_add_chore.mmd, design/seq_remove_chore.mmd, design/seq_assign_chores.mmd, design/seq_mark_done.mmd, design/seq_report_skip.mmd: added the path-configuration steps and the ensure_initialized() step inside load().\n- design/seq_show_assignments.mmd, design/seq_show_hall_of_shame.mmd, design/seq_show_history.mmd, design/seq_show_fairness.mmd: added the same path-configuration and ensure_initialized() steps for consistent startup on read-only commands.\n\n**Rationale:**\n- The --file flag stays a CLI concern: ChoreCli resolves the path only after the command line is validated, then pushes it down through ChoreService.set_data_path(path) to JsonStateStore.set_path(path), so no service or planner ever reads the option itself.\n- ChoreService keeps the single dependency on JsonStateStore; ChoreCli does not construct or touch the store, which preserves the thin-CLI split and keeps every state read/write behind one seam.\n- File creation is a shown step inside load(): ensure_initialized() runs only after the path is configured, i.e. after CLI syntax validation, so an invalid or malformed command exits before any file access.\n- Semantic validation (unknown housemate/chore, no active housemate, history-protected chore) still happens on the loaded state, so existing file content is never modified on a rejected command; a missing file may only be created for an otherwise well-formed command, as REQ-12 requires.\n- All ambiguous or invalid outcomes terminate in the same error path (print_error + non-zero exit), which keeps REQ-20 behaviour identical across commands.\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P2 Design approved. Now: P3 Refinement.",
+      "agent": "Orchestrator",
+      "phase": "P3 Refinement"
+    },
+    {
+      "role": "user",
+      "content": "Keep reading and writing the JSON file in a class of its own, so that the rotation can be tested without files.",
+      "agent": "",
+      "phase": "P3 Refinement"
+    },
+    {
+      "role": "assistant",
+      "content": "The JSON file I/O stays in its own class — it is now the StateStore port with JsonStateStore as the only production implementation, and ChoreService receives it via set_store(store)/set_data_path(path) instead of constructing it. AssignmentPlanner already worked purely on ChoreState (counts and last-assignment times), so the rotation can be tested with an in-memory StateStore and no files at all; the component diagram shows that test substitution explicitly. The sequence diagrams were left as they are because at runtime the store really is a JsonStateStore, and every call shown (set_path, ensure_initialized, load, save) still exists on the class diagram.\n\n**Changed diagrams:** design/classes.mmd, design/components.mmd\n\n**Changes:**\n- design/classes.mmd: introduced the StateStore class that owns set_path(path), ensure_initialized(), load() and save(state); JsonStateStore now inherits from it and is the only production implementation.\n- design/classes.mmd: ChoreService depends on StateStore (plus the new set_store(store) injection point) instead of the concrete JSON class, so the service and the rotation can be exercised with an in-memory store.\n- design/classes.mmd: AssignmentPlanner now shows an explicit dependency on ChoreState only (plan_week(state) reads assignment counts and last assignment times), so the fairness/ISO-week rotation never touches files.\n- design/components.mmd: added the StateStore component between ChoreService and JsonStateStore, plus an InMemoryStateStore test substitute on a dashed edge.\n- Elements: added CLS-StateStore (class, realizes REQ-11, REQ-21); CLS-JsonStateStore keeps REQ-12 / REQ-13 / REQ-22 / REQ-23.\n\n**Rationale:**\nJSON reading and writing stays in one class, now behind a small StateStore port, so ChoreService and AssignmentPlanner can be tested against an in-memory state while JsonStateStore remains the single owner of file I/O, initialization and atomic rename.\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P3 Refinement"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P3 Refinement approved. Now: P4 Code.",
+      "agent": "Orchestrator",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "user",
+      "content": "Generate the code from the approved design.",
+      "agent": "",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "assistant",
+      "content": "Implemented the full chore rotation app: domain records (Housemate, Chore, Assignment, ChoreState), the JSON persistence layer (StateStore/JsonStateStore with atomic temp-file + rename writes and auto-created empty structure), the fairness-based AssignmentPlanner (fewest prior assignments -> oldest last assignment -> name, active housemates only), ChoreService covering all use cases with soft deletes/reactivation and plain-text table rows, ChoreCli with --file/--file= resolution, --reassign, error handling to stderr with non-zero exit and table rendering, and src/app/main.py as the entry point.\n\n**Files:** src/app/__init__.py, src/app/errors.py, src/app/timeutil.py, src/app/housemate.py, src/app/chore.py, src/app/assignment.py, src/app/chore_state.py, src/app/state_store.py, src/app/assignment_planner.py, src/app/chore_service.py, src/app/chore_cli.py, src/app/main.py\n\n✅ Code check passed: the code parses and every file is linked and follows the class diagram.\n\nRun: `python src/app/main.py <command> [--file PATH]`",
+      "agent": "CoderAgent",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P4 Code approved. Now: P5 Testing.",
+      "agent": "Orchestrator",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "user",
+      "content": "Generate tests for every functional requirement and the main sequence diagrams.",
+      "agent": "",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Added seven pytest files derived from the requirements and sequence diagrams. tests/test_housemates.py covers REQ-1/2/24 (case-insensitive duplicates, soft delete keeping history and skip record, reactivation of removed names), tests/test_chores.py covers REQ-3/4 (duplicate chores, refusing removal when the history mentions the chore), tests/test_assignment.py covers REQ-5/6/14/15/16/25 (one assignment per chore per week, fairness ordering incl. removed housemates and skips, repeat assign, --reassign, no active housemate), tests/test_done_skip.py covers REQ-8/9/26 (completion/skip timestamps, error branches, removed housemates may still be reported), tests/test_reports.py covers REQ-7/10/17/19 (table shapes, hall-of-shame ordering/marking, history statuses, fairness counts), tests/test_storage.py covers REQ-11/12/21/22/23 (persistence round-trip, empty-file bootstrap, per-run state, atomic temp-file+rename incl. failed write, 10,000-entry performance), tests/test_isoweek.py covers REQ-18 (Monday-to-Sunday, year boundaries, normalization) and tests/test_cli.py covers REQ-13/20 plus the add/assign/done/skip/show sequences (stderr + non-zero exit, byte-identical JSON on failure, --file and --file= handling, plain text tables). All tests use tmp_path and in-process objects, no network or server.\n\n❌ Tests: 103 passed, 1 failed, 0 errors.\n\nFailing: test_req_21_state_lives_in_the_file_between_runs",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "⚠️ MaxTurnsExceeded: Max turns (12) exceeded\n\nThe agent needed too many tool calls and was stopped. Try a smaller request.",
+      "agent": "TestAnalyst",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Cause (code):** ChoreCli.run always called service.set_data_path with its own default 'chores.json', even when the injected ChoreService already had a JsonStateStore pointed at the test's tmp_path/chores.json. The command therefore wrote to the project working directory, leaving the expected file missing.\n\nThe CLI was overwriting the service's configured JSON path with 'chores.json' on every run, so tests that inject a store at a temporary path never got that file. Only call set_data_path when the user actually supplies --file, preserving the injected store's path otherwise.\n\nProposed changes: src/app/chore_cli.py. Apply the fix to re-run the tests.",
+      "agent": "TestAnalyst",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Fix applied. ✅ Tests: 104 passed, 0 failed, 0 errors.",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "🐞 Injected a bug in `src/app/chore_cli.py` line 43:\n`if argument == \"--file\":` → `if argument != \"--file\":`\n\n❌ Tests: 103 passed, 1 failed, 0 errors.\n\nFailing: test_req_21_state_lives_in_the_file_between_runs\n\nThe tests catch it: test_req_21_state_lives_in_the_file_between_runs fail. Analyse the failures to let the TestAnalyst find the cause, or undo the bug.",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Cause (code):** The CLI's `_has_file_argument` helper returns True for almost every argv, so every run calls `set_data_path(\"chores.json\")` and overwrites the test's injected JSON store path. The state is therefore written to the wrong `chores.json`, leaving `tmp_path/chores.json` missing.\n\n`_has_file_argument` was returning True for any argument other than `--file`, so every CLI run overwrote the injected store's temp path with the default `chores.json`. It now returns True only when `--file` or `--file=...` is actually present, preserving the test's configured path.\n\nProposed changes: src/app/chore_cli.py. Apply the fix to re-run the tests.",
+      "agent": "TestAnalyst",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Fix applied. ✅ Tests: 104 passed, 0 failed, 0 errors.",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "No injected bug to undo.",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Injected bugs: 9 of 10 caught by the generated tests**\n\nNot caught:\n- `src/app/chore_state.py:67  if stamp > latest:  →  if stamp <= latest:`\n\nThe whole report is in the Tests tab (tests/mutation-report.md).",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P5 Testing approved. Now: P6 Deployment.",
+      "agent": "Orchestrator",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "user",
+      "content": "Generate the deployment artefacts: a Dockerfile, a docker-compose file if there is more than one component, and a run script.",
+      "agent": "",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "Created deploy/Dockerfile (single CLI component, stdlib only, ENTRYPOINT deploy/run.sh) and deploy/run.sh (sets PYTHONPATH=src, forwards \"$@\" to python3 src/app/main.py, prints help and exits 0 without arguments). No docker-compose.yml because there is only one deployable component.\n\n**How to run:**\nThe project has exactly one deployable component (the ChoreCli command line application), so no docker-compose file is needed.\n\n### Without Docker (recommended for local use)\nFrom the project root:\n\n    chmod +x deploy/run.sh\n    ./deploy/run.sh                      # prints the usage help, exit code 0\n    ./deploy/run.sh housemate add Alice\n    ./deploy/run.sh housemate add Bob\n    ./deploy/run.sh chore add Kitchen\n    ./deploy/run.sh chore add Bathroom\n    ./deploy/run.sh assign\n    ./deploy/run.sh assignments\n    ./deploy/run.sh done Alice Kitchen 2025-W01\n    ./deploy/run.sh skip Bob Bathroom 2025-W01\n    ./deploy/run.sh hall-of-shame\n    ./deploy/run.sh history\n    ./deploy/run.sh fairness\n\ndeploy/run.sh changes into the project root, exports PYTHONPATH=src and executes\n`python3 src/app/main.py \"$@\"`, so every CLI argument and the `--file PATH` flag\nare forwarded unchanged. State lives in `chores.json` in the working directory\nunless `--file` points somewhere else; the file is created automatically on the\nfirst command and written atomically after every state-changing command.\n\n### With Docker\nBuild from the project root (the build context must be the root, because the\nDockerfile copies `src/`):\n\n    docker build -f deploy/Dockerfile -t chore-rotation .\n\nRun a command (arguments are passed to the entry point):\n\n    docker run --rm -v \"$PWD/data:/app\" chore-rotation housemate add Alice\n    docker run --rm -v \"$PWD/data:/app\" chore-rotation chore add Kitchen\n    docker run --rm -v \"$PWD/data:/app\" chore-rotation assign\n    docker run --rm -v \"$PWD/data:/app\" chore-rotation assignments\n    docker run --rm -v \"$PWD/data:/app\" chore-rotation hall-of-shame\n    docker run --rm chore-rotation                      # prints the usage help\n\nMounting a host directory on `/app` keeps `chores.json` between container runs;\nwithout the mount the JSON file is written inside the container and disappears\nwith it. `PYTHONPATH=/app/src` is baked into the image and `deploy/run.sh` is the\nENTRYPOINT, so the same script drives both the Docker and the non-Docker path.\n\nConfiguration is kept in environment variables only (`PYTHONPATH`,\n`PYTHONUNBUFFERED`, `PYTHONDONTWRITEBYTECODE`); the data file location is chosen\nwith the `--file` CLI flag, which defaults to `chores.json` in the working\ndirectory.\n\n✅ Deployment check passed. Start the app to see it run.",
+      "agent": "DeployerAgent",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ `deploy/run.sh` ran and exited with code 0.\n\n```\nUsage: deploy/run.sh <command> [options]\n\nHousemates:\n  housemate add NAME            add (or reactivate) a housemate\n  housemate remove NAME         soft-delete a housemate, keeping their history\n\nChores:\n  chore add NAME                add a chore\n  chore remove NAME             remove a chore that has no assignment history\n\nRotation:\n  assign [--reassign]           assign every chore for the current ISO week\n  assignments                   show the current ISO week assignments\n  done HOUSEMATE CHORE ISO_WEEK mark an assignment as done\n  skip HOUSEMATE CHORE ISO_WEEK report that a chore was skipped\n\nReports:\n  hall-of-shame                 housemates with at least one skip\n  history                       full assignment history\n  fairness                      per-chore assignment counts per active housemate\n\nOptions:\n  --file PATH                   JSON data file (default: chores.json in the\n                                current working directory)\n  -h, --help                    show this help and exit\n\nExamples:\n  deploy/run.sh housemate add Alice\n  deploy/run.sh chore add Kitchen\n  deploy/run.sh assign\n  deploy/run.sh done Alice Kitchen 2025-W01 --file data/my.json\n```",
+      "agent": "DeployCheck",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P6 Deployment approved. Now: P7 Maintenance.",
+      "agent": "Orchestrator",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "user",
+      "content": "New requirement: a flatmate can swap their chore with another flatmate once per week; both flatmates are named in the command, and the swap is shown in the weekly table.",
+      "agent": "",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "TICKET-1: Add a weekly chore-swap command: a flatmate can swap their chore with another flatmate, both named in the command, at most once per week, and the swap is reflected in the weekly table. Requirements, use cases, design classes and sequences, service/CLI/code, tests and deployment docs must be updated in that order.\n\n- **requirements** REQ-27: Add a new must requirement: a CLI command `swap <housemate_a> <housemate_b>` that exchanges the two named housemates' current-week chore assignments, allowed at most once per housemate per ISO week, exits non-zero with an error and leaves the JSON file unchanged for unknown/removed housemates, housemates without a current-week assignment, or when either housemate already swapped this week, and persists the swap so the weekly table shows the new pairing. Extend REQ-7 wording (weekly table shows the swapped pairing) and state in REQ-5/REQ-14 that the swap modifies the stored current-week assignments rather than re-planning; extend REQ-11 to persist the swap bookkeeping (swapped flag/timestamp per housemate per ISO week) and REQ-20 for the new error cases. Consider whether to relax REQ-6/REQ-16 or note that swaps are an explicit exception to the fairness rotation.\n- **design** UC-12, CLS-ChoreService, CLS-ChoreState, CLS-Assignment, CLS-ChoreCli, design/use_cases.mmd, design/classes.mmd, design/seq_swap_chores.mmd, design/seq_show_assignments.mmd: Add UC-12 'Swap two housemates' chores for current week' realizing the new REQ; add a `swap_chores(housemate_a, housemate_b)` operation to CLS-ChoreService, a `swapped_this_week(housemate_name, iso_week)` / `record_swap(...)` helper (or `swapped_at`) on CLS-ChoreState, and a `swapped_at`/`swap_marker` attribute on CLS-Assignment; wire a new CLI verb in CLS-ChoreCli; update the class diagram relations and add a sequence diagram `seq_swap_chores.mmd` (resolve path → load/ensure state → validate both names, active status, current-week assignments, once-per-week limit → exchange housemates on the two assignments → save → print table) and extend seq_show_assignments.mmd so the weekly table reflects the swap. Document the persisted representation of the once-per-week limit (JSON field) in the design.\n- **code** src/app/chore_cli.py, src/app/chore_service.py, src/app/chore_state.py, src/app/assignment.py, src/app/state_store.py, src/app/errors.py, src/app/main.py: Add the `swap` subcommand parsing/validation in src/app/chore_cli.py and dispatch in src/app/main.py; implement ChoreService.swap_chores(...) with the validations and error messages; add swap bookkeeping to ChoreState (per-housemate/per-ISO-week swap marker, serialized by state_store.py) and, if the marker lives on the assignment, to src/app/assignment.py; add specific error types/messages in src/app/errors.py; keep atomic save via the existing StateStore so the JSON file is only written on success. AssignmentPlanner stays untouched because the swap edits existing assignments rather than re-planning.\n- **tests** tests/test_swap_chores.py, tests/test_chore_cli.py, tests/test_chore_service.py, tests/test_show_assignments.py, tests/test_state_store.py: Add tests covering: successful swap updates both current-week assignments and is visible in the assignments table; swap rejected and JSON file byte-identical when a housemate is unknown, removed, has no current-week assignment, both name the same housemate, when there are no current-week assignments, and on a second swap by either housemate in the same ISO week; swap allowed again after the ISO week changes; swap marker survives load/save round-trip; non-zero exit code and stderr message on every rejection.\n- **deployment** README.md, CHANGELOG.md: Document the new `swap` command in the CLI usage section and note the new once-per-week JSON field/state-version implication (possible migration note for existing chores.json files, since ensure_initialized must tolerate files without the swap marker), and add a changelog entry.\n\n**Questions:**\n- Is the once-per-week limit per housemate (each flatmate may initiate/participate in at most one swap per ISO week) or per pair, or one swap per week in total for the whole household?\n- What exactly does 'swap their chore' mean when the two flatmates do not both have a current-week assignment — should the command fail, or should it act as a one-way transfer of chores?\n- Should the swap be allowed only for the current ISO week (with the week derived from the system date like assign), or should an explicit ISO week argument be accepted too?\n- Should swapping be blocked when the affected chore assignments are already marked done or skipped for the week, or should the swap edit the assignment regardless of status?\n- Must the swap marker be visible in the weekly table (e.g. a 'swapped' column) or is it enough that the table shows the new assigned housemates?\n- Should the swap accept removed housemates (like the done/skip commands per REQ-26) or reject them?\n\nThis is a new requirement, so it is not just code: a new REQ and a new use case are needed first, then the design (class + sequence diagrams), then code, tests and docs. I have traced the existing artefacts; before implementing I need the clarifications above, because they determine the REQ wording, the validation rules in ChoreService, the JSON representation of the swap marker and the affected tests.\n\nAnswer the questions here, or apply the ticket to propagate the changes.",
+      "agent": "MaintenanceAgent",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "TICKET-1 propagated:\n\n✔ requirements updated (RequirementsAgent)\n\n✔ design updated (DesignAgent)\n\n✔ code updated (CoderAgent)\n\n✔ tests updated (TesterAgent)\n\n✔ deployment updated (DeployerAgent)\n\n✅ Tests: 134 passed, 0 failed, 0 errors.\n\nDesign and code are in sync.\n\n**Files changed:** deploy/Dockerfile, deploy/run.sh, design/classes.mmd, design/index.json, design/rationale.md, design/seq_assign_chores.mmd, design/seq_show_assignments.mmd, design/seq_show_fairness.mmd, design/seq_swap_chores.mmd, design/use_cases.mmd, requirements.md, src/app/assignment.py, src/app/chore_cli.py, src/app/chore_service.py, src/app/chore_state.py, src/app/state_store.py, tests/test_storage.py, tests/test_swap_chores.py",
+      "agent": "Orchestrator",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "Design and code are in sync.",
+      "agent": "DriftCheck",
+      "phase": "P7 Maintenance"
+    }
+  ],
+  "design_problems": [],
+  "review": [
+    {
+      "severity": "high",
+      "element": "Housemate / seq_add_housemate",
+      "problem": "REQ-24 requires reactivating a removed housemate; the sequence says this, but `Housemate` only exposes `mark_removed()`. There is no `reactivate()` or equivalent.",
+      "suggestion": "Add `Housemate.reactivate()` (clear removed timestamp/status) and show it in `seq_add_housemate` when `find_housemate(name)` returns a removed record."
+    },
+    {
+      "severity": "high",
+      "element": "Assignment / seq_mark_done / seq_report_skip",
+      "problem": "REQ-8, REQ-9, REQ-16 and REQ-17 need assignment status and timestamps, but `Assignment` only shows `to_dict/from_dict`. The sequences only contain notes, not responsibility for updating completion/skip state. It is also unclear that skipped assignments still count in `assignment_count`.",
+      "suggestion": "Make `Assignment` explicit: status `assigned|done|skipped`, `completed_at`, `skipped_at`, and methods such as `mark_done(timestamp)` / `mark_skipped(timestamp)`; show these calls from `ChoreService`. State that `ChoreState.assignment_count()` counts all assignments, including skipped ones."
+    },
+    {
+      "severity": "high",
+      "element": "ChoreState / seq_assign_chores",
+      "problem": "REQ-15 requires discarding the current week's assignments before reassigning. The sequence says 'create or replace' but no state operation deletes/replaces them. Also the shown invocation is `run(assign, --reassign)` while the alt branch includes 'not reassigning', which is inconsistent.",
+      "suggestion": "Add a method such as `ChoreState.clear_week(iso_week)` and show order: validate active housemates, clear current-week assignments when reassigning, call `plan_week`, save. Split the sequence or parameterize `reassign` instead of showing both branches under `--reassign`."
+    },
+    {
+      "severity": "medium",
+      "element": "ChoreState / seq_remove_chore",
+      "problem": "REQ-4 requires refusing chore removal when the chore appears in assignment history, but no `ChoreState` query is defined. `seq_remove_chore` also omits the unknown-chore error branch required by REQ-20.",
+      "suggestion": "Add `ChoreState.has_assignments_for_chore(chore_name)` (or equivalent) and include an 'unknown chore' alt branch in `seq_remove_chore`."
+    },
+    {
+      "severity": "medium",
+      "element": "AssignmentPlanner / ChoreState / ISO week handling",
+      "problem": "REQ-18 is mapped to `AssignmentPlanner`, but no method derives the current ISO week/year or parses/validates explicit ISO weeks. `assign_current_week()`, `mark_done()`, and `report_skip()` all depend on this, including year-boundary weeks 52/53/1.",
+      "suggestion": "Add a small shared helper/value object such as `IsoWeek.current()` and `IsoWeek.parse(value)` or equivalent service methods, and use it for assignment and done/skip validation."
+    },
+    {
+      "severity": "medium",
+      "element": "ChoreState / hall of shame",
+      "problem": "REQ-10 needs skip totals including removed housemates, but no explicit query/method is shown. The service could aggregate directly, but responsibility is unclear.",
+      "suggestion": "Add `ChoreState.skip_count(housemate_name)` or `skip_counts()` and have `ChoreService.get_hall_of_shame()` use it; explicitly include removed housemates and mark them using `Housemate.is_active()`."
+    },
+    {
+      "severity": "medium",
+      "element": "ChoreState.find_housemate/find_chore",
+      "problem": "REQ-1, REQ-3 and REQ-24 require case-insensitive duplicate detection, but the class methods do not state case-insensitive lookup.",
+      "suggestion": "Specify that `find_housemate(name)` and `find_chore(name)` perform case-insensitive matching, or add normalized-name lookup methods."
+    },
+    {
+      "severity": "low",
+      "element": "ChoreCli",
+      "problem": "Sequences use `print_table(rows)` for add/remove/done/skip confirmations, but those are confirmations, not tables. REQ-20 also needs exit-code handling, which is not visible from `run(argv)`.",
+      "suggestion": "Add `print_message()`/`print_confirmation()` and make `run(argv)` return an exit code or explicitly call `exit(non_zero)` on errors."
+    },
+    {
+      "severity": "low",
+      "element": "components.mmd",
+      "problem": "The component diagram omits `ChoreState`, which is central in the class diagram and sequences, and does not show the path-configuration route for REQ-13.",
+      "suggestion": "Include `ChoreState` between `ChoreService`/`AssignmentPlanner` and `JsonStateStore`, and add the path-configuration relationship or service method."
+    },
+    {
+      "severity": "low",
+      "element": "CLI syntax in sequences",
+      "problem": "Command syntax is inconsistent: `chore add`, `add-housemate`, `housemate remove`, `assign`, `done`, etc. This invites CLI parser ambiguity.",
+      "suggestion": "Choose one command grammar and use it consistently across all sequences."
+    }
+  ],
+  "test_report": {
+    "passed": 134,
+    "failed": 0,
+    "errors": 0,
+    "output": "........................................................................ [ 53%]\n..............................................................           [100%]\n134 passed\n",
+    "cases": [
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_5_assigns_every_chore_once_for_the_current_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_5_only_one_assignment_per_chore_and_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_5_plan_week_creates_one_assignment_per_chore",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_prefers_housemate_with_fewest_assignments_of_that_chore",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_counts_are_per_chore",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_tie_break_is_longest_time_since_last_assignment",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_tie_break_is_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_removed_housemate_is_never_selected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_removed_housemate_gets_no_new_assignment_via_service",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_6_rotation_evens_out_over_many_weeks",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_14_repeated_assign_prints_existing_assignments",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_15_reassign_replaces_current_week_with_active_housemates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_15_reassign_keeps_assignments_of_other_weeks",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_16_every_recorded_status_counts_towards_the_rotation[assigned]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_16_every_recorded_status_counts_towards_the_rotation[done]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_16_every_recorded_status_counts_towards_the_rotation[skipped]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_25_assign_without_active_housemate_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_assignment.py",
+        "name": "test_req_25_assign_without_any_housemate_fails",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_3_add_chore",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_3_reject_duplicate_chore_case_insensitively",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_3_reject_empty_chore_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_4_remove_unused_chore",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_4_refuse_removal_when_chore_has_history",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_4_refuse_removal_when_chore_only_in_old_history",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_4_remove_unknown_chore_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_chores.py",
+        "name": "test_req_3_chore_roundtrip",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_13_file_flag_selects_an_alternative_data_file",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_13_file_flag_equals_form",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_13_default_path_is_chores_json_in_the_working_directory",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_unknown_command_prints_error_and_exits_non_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_no_command_is_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_unknown_housemate_leaves_the_file_untouched",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_removing_a_removed_housemate_fails",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_malformed_iso_week_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_file_flag_without_a_path_fails",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_extra_arguments_are_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_assign_without_active_housemate_leaves_the_file_untouched",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_req_20_success_exits_zero_and_writes_to_stdout",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_add_housemate_creates_the_file_and_prints_a_confirmation",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_add_chore_duplicate_reports_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_remove_housemate_keeps_the_record",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_assign_chores_prints_the_week_table",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_assign_reassign_flag_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_mark_done_unknown_assignment_reports_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_show_hall_of_shame_prints_the_table",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_show_history_prints_every_assignment",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_cli.py",
+        "name": "test_seq_show_fairness_prints_the_counts",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_8_mark_done_records_the_completion_timestamp",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_8_mark_done_accepts_a_lowercase_iso_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_8_mark_done_unknown_assignment_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_8_mark_done_rejects_a_malformed_iso_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_9_report_skip_records_the_skip",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_9_report_skip_unknown_assignment_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_9_report_skip_unknown_housemate_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_9_report_skip_rejects_a_malformed_iso_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_26_mark_done_is_accepted_for_a_removed_housemate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_done_skip.py",
+        "name": "test_req_26_skip_is_accepted_for_a_removed_housemate_and_counted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_1_add_housemate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_1_add_housemate_trims_the_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_1_reject_duplicate_housemate_case_insensitively",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_1_reject_empty_housemate_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_2_housemate_mark_removed_keeps_identity",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_2_remove_housemate_is_a_soft_delete",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_2_removal_keeps_history_and_skip_record",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_2_remove_unknown_housemate_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_2_remove_already_removed_housemate_fails_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_24_readding_removed_housemate_reactivates_record",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_housemates.py",
+        "name": "test_req_24_reactivated_housemate_keeps_skip_count",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_iso_weeks_run_from_monday_to_sunday",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_year_boundary_weeks_52_53_and_1",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_current_week_is_derived_from_the_system_date",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_accepts_valid_weeks[2025-W01-2025-W01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_accepts_valid_weeks[2025-w1-2025-W01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_accepts_valid_weeks[ 2020-w53 -2020-W53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_accepts_valid_weeks[2025-W07-2025-W07]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[2025W01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[2025-W00]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[2025-W54]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[2021-W53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[W01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[2025-Wxx]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_isoweek.py",
+        "name": "test_req_18_normalize_rejects_invalid_weeks[01-2025]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_7_current_week_table_has_one_row_per_chore",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_7_current_week_table_is_empty_without_assignments",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_10_hall_of_shame_lists_skippers_ordered_by_skips_then_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_10_hall_of_shame_is_empty_without_skips",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_17_history_lists_every_assignment_with_status",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_17_history_is_empty_without_assignments",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_reports.py",
+        "name": "test_req_19_fairness_table_shows_counts_per_active_housemate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_11_full_state_is_persisted_and_reloaded",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_11_removed_status_is_persisted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_11_history_is_written_after_every_state_changing_command",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_12_creates_empty_json_structure_when_missing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_12_first_command_creates_the_file",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_21_state_lives_in_the_file_between_runs",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_22_save_writes_via_temporary_file_and_rename",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_22_interrupted_write_keeps_the_previous_file",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_23_large_history_fixture_has_10000_entries",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_23_single_command_finishes_within_a_second[history]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_23_single_command_finishes_within_a_second[hall-of-shame]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_23_single_command_finishes_within_a_second[fairness]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_storage.py",
+        "name": "test_req_23_single_command_finishes_within_a_second[assign]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_swap_exchanges_the_two_current_week_assignments",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_swap_accepts_names_in_any_case",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_swap_exchanges_all_current_week_chores_of_a_housemate",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_swap_leaves_other_weeks_untouched",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_unknown_housemate_is_rejected_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_removed_housemate_is_rejected_without_change",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_same_housemate_twice_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_week_without_assignments_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_housemate_without_current_week_assignment_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_second_swap_in_the_same_week_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_swap_is_allowed_again_in_a_new_iso_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_swap_marker_is_per_housemate_and_iso_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_5_swap_edits_the_stored_assignments_instead_of_replanning",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_7_weekly_table_shows_the_post_swap_pairing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_11_swap_markers_are_persisted_per_housemate_and_week",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_11_swap_bookkeeping_survives_a_reload",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_11_a_file_without_swap_markers_still_loads_and_allows_a_swap",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_14_repeated_assign_after_a_swap_prints_the_post_swap_pairing",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_27_cli_swap_prints_the_new_pairing_and_exits_zero",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_unknown_housemate_is_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_removed_housemate_is_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_same_housemate_twice_is_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_without_current_week_assignments_is_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_twice_in_the_same_week_is_an_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_argument_count_is_validated[arguments0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_argument_count_is_validated[arguments1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_20_cli_swap_argument_count_is_validated[arguments2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_28_fairness_counts_follow_the_post_swap_holder",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_28_skip_counts_follow_the_post_swap_holder",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "showcases/1-putzplan/tests/test_swap_chores.py",
+        "name": "test_req_28_done_is_reported_for_the_post_swap_holder",
+        "outcome": "passed",
+        "message": ""
+      }
+    ],
+    "exit_code": 0
+  },
+  "pending_fix": [],
+  "pending_ticket": null,
+  "ticket_count": 1,
+  "run_command": "python src/app/main.py",
+  "injected_bug": null,
+  "smoke": {
+    "ok": true,
+    "summary": "ran and exited with code 0",
+    "output": "Usage: deploy/run.sh <command> [options]\n\nHousemates:\n  housemate add NAME            add (or reactivate) a housemate\n  housemate remove NAME         soft-delete a housemate, keeping their history\n\nChores:\n  chore add NAME                add a chore\n  chore remove NAME             remove a chore that has no assignment history\n\nRotation:\n  assign [--reassign]           assign every chore for the current ISO week\n  assignments                   show the current ISO week assignments\n  done HOUSEMATE CHORE ISO_WEEK mark an assignment as done\n  skip HOUSEMATE CHORE ISO_WEEK report that a chore was skipped\n\nReports:\n  hall-of-shame                 housemates with at least one skip\n  history                       full assignment history\n  fairness                      per-chore assignment counts per active housemate\n\nOptions:\n  --file PATH                   JSON data file (default: chores.json in the\n                                current working directory)\n  -h, --help                    show this help and exit\n\nExamples:\n  deploy/run.sh housemate add Alice\n  deploy/run.sh chore add Kitchen\n  deploy/run.sh assign\n  deploy/run.sh done Alice Kitchen 2025-W01 --file data/my.json\n"
+  }
+}

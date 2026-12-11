@@ -1,0 +1,192 @@
+{
+  "diagrams": [
+    {
+      "id": "use_cases",
+      "kind": "use_case",
+      "title": "Use cases"
+    },
+    {
+      "id": "classes",
+      "kind": "class",
+      "title": "Class diagram"
+    },
+    {
+      "id": "seq_open_game",
+      "kind": "sequence",
+      "title": "Open game"
+    },
+    {
+      "id": "seq_join_game",
+      "kind": "sequence",
+      "title": "Join game"
+    },
+    {
+      "id": "seq_mark_word",
+      "kind": "sequence",
+      "title": "Mark word"
+    },
+    {
+      "id": "seq_unmark_word",
+      "kind": "sequence",
+      "title": "Unmark word"
+    },
+    {
+      "id": "seq_poll_state",
+      "kind": "sequence",
+      "title": "Poll game state"
+    },
+    {
+      "id": "seq_close_game",
+      "kind": "sequence",
+      "title": "Close game"
+    },
+    {
+      "id": "components",
+      "kind": "component",
+      "title": "Components"
+    }
+  ],
+  "elements": [
+    {
+      "id": "UC-1",
+      "kind": "use_case",
+      "name": "Open game for a lecture",
+      "realizes": [
+        "REQ-1",
+        "REQ-5",
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "UC-2",
+      "kind": "use_case",
+      "name": "Join game with code and nickname",
+      "realizes": [
+        "REQ-2",
+        "REQ-3",
+        "REQ-4",
+        "REQ-24"
+      ]
+    },
+    {
+      "id": "UC-3",
+      "kind": "use_case",
+      "name": "Serve topics and word lists",
+      "realizes": [
+        "REQ-6"
+      ]
+    },
+    {
+      "id": "UC-4",
+      "kind": "use_case",
+      "name": "View own 5x5 card",
+      "realizes": [
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-17"
+      ]
+    },
+    {
+      "id": "UC-5",
+      "kind": "use_case",
+      "name": "Mark a word idempotently or unmark it",
+      "realizes": [
+        "REQ-9",
+        "REQ-10",
+        "REQ-12",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "UC-6",
+      "kind": "use_case",
+      "name": "Verify bingo and declare winner",
+      "realizes": [
+        "REQ-11",
+        "REQ-12",
+        "REQ-13"
+      ]
+    },
+    {
+      "id": "UC-7",
+      "kind": "use_case",
+      "name": "Poll game state, winner and leaderboard",
+      "realizes": [
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-16",
+        "REQ-22"
+      ]
+    },
+    {
+      "id": "UC-8",
+      "kind": "use_case",
+      "name": "Close game",
+      "realizes": [
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "CLS-GameService",
+      "kind": "class",
+      "name": "GameService",
+      "realizes": [
+        "REQ-1",
+        "REQ-3",
+        "REQ-10",
+        "REQ-13",
+        "REQ-16",
+        "REQ-18",
+        "REQ-19",
+        "REQ-21",
+        "REQ-22",
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "CLS-Game",
+      "kind": "class",
+      "name": "Game",
+      "realizes": [
+        "REQ-2",
+        "REQ-4",
+        "REQ-12",
+        "REQ-14",
+        "REQ-19"
+      ]
+    },
+    {
+      "id": "CLS-PlayerSession",
+      "kind": "class",
+      "name": "PlayerSession",
+      "realizes": [
+        "REQ-9",
+        "REQ-10",
+        "REQ-24",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "CLS-Card",
+      "kind": "class",
+      "name": "Card",
+      "realizes": [
+        "REQ-7",
+        "REQ-8",
+        "REQ-11"
+      ]
+    },
+    {
+      "id": "CLS-WordListService",
+      "kind": "class",
+      "name": "WordListService",
+      "realizes": [
+        "REQ-5",
+        "REQ-6",
+        "REQ-20"
+      ]
+    }
+  ]
+}

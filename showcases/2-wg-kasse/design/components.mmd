@@ -1,0 +1,21 @@
+flowchart LR
+    Operator["Operator"]
+    Browser["Browser: HTML, CSS and JavaScript SPA, no build step"]
+    subgraph Process["One Python 3 process, standard library only"]
+        HTTP["RequestHandler on http.server HTTPServer"]
+        Static["StaticFiles"]
+        Router["ApiRouter"]
+        Services["ExpenseService, SettlementService, BalanceService, SettlementCalculator"]
+        Repos["MemberRepository, ExpenseRepository, SettlementRepository"]
+        Data["Database with guarded sqlite3 connection"]
+    end
+    DB[("SQLite file: data.db next to server.py")]
+    Operator -->|"python3 server.py"| HTTP
+    Browser -->|"GET / and static assets"| HTTP
+    Browser -->|"JSON API calls"| HTTP
+    HTTP --> Static
+    HTTP --> Router
+    Router --> Services
+    Services --> Repos
+    Repos --> Data
+    Data --> DB

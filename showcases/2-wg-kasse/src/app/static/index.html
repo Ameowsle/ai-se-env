@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- Implements: REQ-21, REQ-22 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flat-share expenses</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header>
+    <h1>Flat-share expenses</h1>
+    <label for="name-select">You are:</label>
+    <select id="name-select">
+      <option value="">- select your name -</option>
+    </select>
+  </header>
+
+  <div id="error" class="error" hidden></div>
+
+  <main>
+    <section>
+      <h2>Add expense</h2>
+      <form id="expense-form" autocomplete="off">
+        <label>Payer
+          <select id="expense-payer" required></select>
+        </label>
+        <label>Amount (CHF)
+          <input id="expense-amount" type="text" inputmode="decimal" placeholder="12.50" required>
+        </label>
+        <label>Description
+          <input id="expense-description" type="text" required>
+        </label>
+        <label>Date
+          <input id="expense-date" type="date" required>
+        </label>
+        <fieldset>
+          <legend>Participants</legend>
+          <div id="expense-participants" class="checkbox-list"></div>
+        </fieldset>
+        <button type="submit">Add expense</button>
+      </form>
+
+      <h2>Expenses</h2>
+      <ul id="expense-list" class="list"></ul>
+    </section>
+
+    <section>
+      <h2>Balances</h2>
+      <ul id="balance-list" class="list"></ul>
+    </section>
+
+    <section>
+      <h2>Settle up suggestions</h2>
+      <ul id="settle-up-list" class="list"></ul>
+
+      <h2>Record a settlement</h2>
+      <form id="settlement-form" autocomplete="off">
+        <label>From
+          <select id="settlement-from" required></select>
+        </label>
+        <label>To
+          <select id="settlement-to" required></select>
+        </label>
+        <label>Amount (CHF)
+          <input id="settlement-amount" type="text" inputmode="decimal" placeholder="12.50" required>
+        </label>
+        <label>Date
+          <input id="settlement-date" type="date" required>
+        </label>
+        <button type="submit">Record settlement</button>
+      </form>
+
+      <h2>Settlements</h2>
+      <ul id="settlement-list" class="list"></ul>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

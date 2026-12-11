@@ -1,0 +1,16 @@
+flowchart LR
+    User((User))
+    ChoreCli["ChoreCli"]
+    ChoreService["ChoreService"]
+    AssignmentPlanner["AssignmentPlanner"]
+    StateStore["StateStore"]
+    JsonStateStore["JsonStateStore"]
+    InMemoryStateStore["InMemoryStateStore (tests only)"]
+    DataFile["JSON data file (default chores.json, overridable with --file)"]
+    User --> ChoreCli
+    ChoreCli -->|"set_data_path(path), then one command method"| ChoreService
+    ChoreService --> AssignmentPlanner
+    ChoreService -->|"set_path(path), ensure_initialized(), load(), save(state)"| StateStore
+    StateStore -.->|"implemented in production by"| JsonStateStore
+    StateStore -.->|"substituted in tests by"| InMemoryStateStore
+    JsonStateStore --> DataFile

@@ -1,0 +1,25 @@
+flowchart LR
+    Operator((Operator))
+    Flatmate((Flatmate))
+    subgraph App["Flat-share expense app"]
+        UC1(["UC-1: Start server and initialize database"])
+        UC2(["UC-2: Select member"])
+        UC3(["UC-3: View expenses"])
+        UC4(["UC-4: Add expense"])
+        UC5(["UC-5: Delete expense"])
+        UC6(["UC-6: View balances"])
+        UC7(["UC-7: View settle-up suggestions"])
+        UC8(["UC-8: Record settlement"])
+        UC9(["UC-9: Delete settlement"])
+        UC10(["UC-10: Open web app"])
+    end
+    Operator --> UC1
+    Flatmate --> UC10
+    Flatmate --> UC2
+    Flatmate --> UC3
+    Flatmate --> UC4
+    Flatmate --> UC5
+    Flatmate --> UC6
+    Flatmate --> UC7
+    Flatmate --> UC8
+    Flatmate --> UC9

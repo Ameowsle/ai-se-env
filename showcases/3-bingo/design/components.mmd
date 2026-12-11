@@ -1,0 +1,6 @@
+flowchart LR
+  Browser["Mobile web app in the browser (HTML + JavaScript)"]
+  GameService["Game Service (Python standard library HTTP JSON API, in-memory state)"]
+  WordListService["Word-list Service (JSON files, no API key)"]
+  Browser -- "HTTP JSON poll, once per second" --> GameService
+  GameService -- "HTTP GET topics and word lists" --> WordListService

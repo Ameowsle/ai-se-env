@@ -1,0 +1,11 @@
+sequenceDiagram
+  actor Host
+  participant GameService
+  participant WordListService
+  participant Game
+  Host->>GameService: create_game(topic_id)
+  GameService->>WordListService: get_words(topic_id)
+  WordListService-->>GameService: words
+  GameService->>Game: create(join_code, topic_id, host_token, words)
+  Game-->>GameService: game
+  GameService-->>Host: join_code and host_token

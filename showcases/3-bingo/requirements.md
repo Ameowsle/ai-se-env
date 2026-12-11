@@ -1,0 +1,27 @@
+# Requirements
+
+- **REQ-1** (functional, must): The system shall let a host open a new game for a lecture and receive a join code for that game.
+- **REQ-2** (functional, must): The system shall let a player join an existing game by entering the join code and a nickname, without creating an account or logging in.
+- **REQ-3** (functional, must): The game service shall reject a join request with an unknown, closed or finished join code and return a readable error message to the front end.
+- **REQ-4** (functional, should): The game service shall reject a nickname that is already used in the same game and return a readable error message to the front end.
+- **REQ-5** (functional, must): The host shall select one topic when opening a game, and the game service shall obtain that topic's word list from the word-list service.
+- **REQ-6** (functional, must): The word-list service shall serve the list of available topics and, per topic, its word list as JSON read from JSON files, and shall require no API key.
+- **REQ-7** (functional, must): The game service shall generate for each joining player a random 5x5 card filled with words from the selected topic's word list, with a free centre field.
+- **REQ-8** (functional, should): The game service shall not place the same word more than once on a single card.
+- **REQ-9** (functional, must): The front end shall display the player's own card on the phone and shall let the player mark a word by tapping its square. A tap on an already marked square shall leave that square marked: the front end shall never remove a mark as a side effect of tapping a marked square, and shall remove a mark only through the explicit unmark action defined in REQ-25.
+- **REQ-10** (functional, must): The game service shall record every mark per player on the server and shall reject a mark for a word that is not on that player's card. A mark request shall be idempotent: marking a word that is already marked on that player's card shall leave the mark set and return the unchanged marks state, without an error and without toggling the mark off.
+- **REQ-11** (functional, must): The game service shall check bingos authoritatively, where a bingo is a completely marked row, column or diagonal of the player's card (free centre counts as marked).
+- **REQ-12** (functional, must): On the first verified bingo of a game, the game service shall declare that player the winner and end the round for all players.
+- **REQ-13** (functional, must): Every player in the game shall see the winner's nickname on their phone within two seconds of the bingo being verified.
+- **REQ-14** (functional, should): The game service shall maintain a leaderboard of bingos per game that lists the winning players in the order their bingos were verified.
+- **REQ-15** (functional, must): The front end shall poll the game service once per second and update the player's card marks, the game status, the winner and the leaderboard from the response.
+- **REQ-16** (functional, should): Each poll response shall contain the complete state the front end needs (player card, own marks, game status, winner, leaderboard) in a single JSON payload.
+- **REQ-17** (functional, must): The front end shall be an HTML and JavaScript web app that runs in a mobile browser without installation and shows the 5x5 card without horizontal scrolling.
+- **REQ-18** (non_functional, must): The game service shall expose its whole interface as an HTTP JSON API implemented using only the Python standard library.
+- **REQ-19** (non_functional, must): The game service shall keep all game state in memory and shall require no database, so sessions, winners and statistics are not retained after a restart.
+- **REQ-20** (non_functional, must): The system shall not depend on any external API key or LLM service, and LLM-generated cards are out of scope.
+- **REQ-21** (non_functional, must): The game service shall support up to 200 players in one game and several games at the same time (default target: 5 parallel games and 1000 players per deployment).
+- **REQ-22** (non_functional, should): The game service shall answer each poll request within 500 ms at the target load.
+- **REQ-23** (functional, should): The game service shall accept host-only actions (such as opening, starting and closing a game) only with the host token returned when the game was created.
+- **REQ-24** (functional, should): A player who reloads the page and re-enters the same join code and nickname shall receive the same card and marks as before.
+- **REQ-25** (functional, could): A player shall be able to remove a mark again as long as no bingo has been declared for that player; removal shall happen only through this explicit unmark action and never as a side effect of marking the same word again.

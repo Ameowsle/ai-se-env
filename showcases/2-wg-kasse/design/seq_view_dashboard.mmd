@@ -1,0 +1,52 @@
+sequenceDiagram
+    actor Flatmate
+    actor BrowserSPA
+    participant RequestHandler
+    participant StaticFiles
+    participant ApiRouter
+    participant ExpenseService
+    participant MemberRepository
+    participant ExpenseRepository
+    participant BalanceService
+    participant SettlementRepository
+    participant SettlementCalculator
+
+    Flatmate->>BrowserSPA: open http://localhost:8000/
+    BrowserSPA->>RequestHandler: do_GET()
+    RequestHandler->>StaticFiles: read(path)
+    StaticFiles-->>RequestHandler: index.html, app.js, app.css
+    RequestHandler-->>BrowserSPA: 200 text/html, text/javascript, text/css
+    BrowserSPA->>RequestHandler: do_GET()
+    RequestHandler->>ApiRouter: dispatch("GET", "/api/members", None)
+    ApiRouter->>MemberRepository: list_members()
+    MemberRepository-->>ApiRouter: members
+    ApiRouter-->>RequestHandler: (200, members)
+    RequestHandler-->>BrowserSPA: 200 JSON
+    BrowserSPA->>RequestHandler: do_GET()
+    RequestHandler->>ApiRouter: dispatch("GET", "/api/expenses", None)
+    ApiRouter->>ExpenseService: list_expenses()
+    ExpenseService->>ExpenseRepository: list_expenses()
+    ExpenseRepository-->>ExpenseService: expenses with shares
+    ExpenseService-->>ApiRouter: expenses with shares
+    ApiRouter-->>RequestHandler: (200, expenses)
+    RequestHandler-->>BrowserSPA: 200 JSON
+    BrowserSPA->>RequestHandler: do_GET()
+    RequestHandler->>ApiRouter: dispatch("GET", "/api/balances", None)
+    ApiRouter->>BalanceService: balances()
+    BalanceService->>ExpenseRepository: list_expenses()
+    ExpenseRepository-->>BalanceService: expenses
+    BalanceService->>SettlementRepository: list_settlements()
+    SettlementRepository-->>BalanceService: settlements
+    BalanceService-->>ApiRouter: balances in Rappen
+    ApiRouter-->>RequestHandler: (200, balances)
+    RequestHandler-->>BrowserSPA: 200 JSON
+    BrowserSPA->>RequestHandler: do_GET()
+    RequestHandler->>ApiRouter: dispatch("GET", "/api/settle-up", None)
+    ApiRouter->>BalanceService: suggest_transfers()
+    BalanceService->>BalanceService: balances()
+    BalanceService->>SettlementCalculator: suggest_transfers(balances)
+    SettlementCalculator-->>BalanceService: suggested transfers
+    BalanceService-->>ApiRouter: suggested transfers
+    ApiRouter-->>RequestHandler: (200, transfers)
+    RequestHandler-->>BrowserSPA: 200 JSON
+    BrowserSPA-->>Flatmate: render expenses, balances and settle-up

@@ -1,0 +1,15 @@
+{"time": "2026-12-11T15:36:03", "agent": "RequirementsAgent", "phase": "P1 Requirements", "seconds": 3.6, "requests": 1, "input_tokens": 705, "output_tokens": 776}
+{"time": "2026-12-11T15:36:18", "agent": "RequirementsAgent", "phase": "P1 Requirements", "seconds": 15.2, "requests": 1, "input_tokens": 1201, "output_tokens": 4386}
+{"time": "2026-12-11T15:46:39", "agent": "DesignAgent", "phase": "P2 Design", "seconds": 620.5, "requests": 1, "input_tokens": 2283, "output_tokens": 12402}
+{"time": "2026-12-11T15:46:57", "agent": "DesignReviewer", "phase": "P2 Design", "seconds": 18.5, "requests": 1, "input_tokens": 3432, "output_tokens": 5411}
+{"time": "2026-12-11T15:47:46", "agent": "DesignAgent", "phase": "P2 Design", "seconds": 48.9, "requests": 1, "input_tokens": 3938, "output_tokens": 5505}
+{"time": "2026-12-11T15:49:14", "agent": "CoderAgent", "phase": "P4 Code", "seconds": 87.7, "requests": 1, "input_tokens": 3620, "output_tokens": 28459}
+{"time": "2026-12-11T15:51:23", "agent": "TesterAgent", "phase": "P5 Testing", "seconds": 128.8, "requests": 1, "input_tokens": 8803, "output_tokens": 46047}
+{"time": "2026-12-11T15:51:50", "agent": "DeployerAgent", "phase": "P6 Deployment", "seconds": 21.5, "requests": 1, "input_tokens": 8950, "output_tokens": 6764}
+{"time": "2026-12-11T15:52:18", "agent": "DesignAgent", "phase": "P7 Maintenance", "seconds": 8.3, "requests": 1, "input_tokens": 10210, "output_tokens": 3238}
+{"time": "2026-12-11T15:52:23", "agent": "MaintenanceAgent", "phase": "P7 Maintenance", "seconds": 5.3, "requests": 2, "input_tokens": 8366, "output_tokens": 1007}
+{"time": "2026-12-11T15:52:41", "agent": "RequirementsAgent", "phase": "P7 Maintenance", "seconds": 17.3, "requests": 1, "input_tokens": 1951, "output_tokens": 2785}
+{"time": "2026-12-11T15:52:58", "agent": "DesignAgent", "phase": "P7 Maintenance", "seconds": 17.4, "requests": 1, "input_tokens": 5726, "output_tokens": 4860}
+{"time": "2026-12-11T15:54:04", "agent": "CoderAgent", "phase": "P7 Maintenance", "seconds": 65.8, "requests": 1, "input_tokens": 9763, "output_tokens": 26425}
+{"time": "2026-12-11T15:55:01", "agent": "TesterAgent", "phase": "P7 Maintenance", "seconds": 57.3, "requests": 1, "input_tokens": 17405, "output_tokens": 20318}
+{"time": "2026-12-11T15:55:18", "agent": "DeployerAgent", "phase": "P7 Maintenance", "seconds": 16.5, "requests": 1, "input_tokens": 10087, "output_tokens": 5325}
