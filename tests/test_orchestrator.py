@@ -585,6 +585,18 @@ def test_hand_edits_are_linked_and_logged(tested):
     assert tested.drift_report().only_in_code == ["Helper"]
 
 
+def test_front_end_files_are_in_the_trace_and_the_size(tested):
+    # The Bingo ticket fixed a bug in app.js, which the trace did not show: only `#` comments in .py were read.
+    before = tested.stats()["source files"]
+    tested.edit_file("src/app/static/app.js", "// Implements: REQ-1, CLS-TodoList\nfetch('/items');\n")
+    tested.edit_file("src/app/static/index.html", "<!-- Implements: REQ-1 -->\n<ul id='items'></ul>\n")
+    tested.edit_file("src/app/static/style.css", "/* Implements: REQ-1 - list without scrolling */\nul {}\n")
+    trace = tested.graph.trace("REQ-1")
+    assert {"src/app/static/app.js", "src/app/static/index.html", "src/app/static/style.css"} <= trace
+    assert "src/app/static/app.js" in tested.graph.downstream("CLS-TodoList")
+    assert tested.stats()["source files"] == before + 3
+
+
 def test_budget_error_tells_the_developer_what_to_do(orch, monkeypatch):
     def boom(self, agent, prompt):
         raise RuntimeError("Error code: 403 - Workspace daily budget of $10.00 exceeded")

@@ -46,7 +46,18 @@ PHASE_AGENT = {
     Phase.CODE: "CoderAgent", Phase.TEST: "TesterAgent", Phase.DEPLOY: "DeployerAgent",
     Phase.MAINTENANCE: "MaintenanceAgent",
 }
-IMPLEMENTS = re.compile(r"#\s*Implements:\s*(.+)")
+IMPLEMENTS = re.compile(r"(?:#|//|/\*|<!--)\s*Implements:\s*(.+)")
+TRACE_ID = re.compile(r"\b(?:REQ|UC)-\d+\b|\bCLS-\w+")
+# Generated front ends are code too: the trace and the size of a showcase count them.
+SOURCE = (".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".html", ".css", ".vue", ".svelte")
+
+
+def implements(text: str) -> list[str]:
+    """The ids in a file's `Implements:` comment, in any comment syntax (#, //, /* */, <!-- -->)."""
+    m = IMPLEMENTS.search(text)
+    return TRACE_ID.findall(m[1]) if m else []
+
+
 TEST_FN = re.compile(r"^\s*def (test_req_(\d+)_\w*)", re.M)
 # The one-click actions of the UI send these fixed texts. The demo runner sends the same ones, so a recorded run
 # replays in mock mode whether it was clicked or scripted.
@@ -548,7 +559,7 @@ class Orchestrator:
     def stats(self) -> dict[str, int]:
         """Size of the showcase and the LLM work it took, for the comparison of the showcases (C6)."""
         calls = [json.loads(line) for line in self.ws.read("llm_calls.jsonl").splitlines() if line.strip()]
-        src = self.ws.files("src", "*.py")
+        src = self._source_files()
         report = self.state.test_report
         return {
             "requirements": len(self.graph.of_kind("requirement")),
@@ -900,13 +911,15 @@ class Orchestrator:
         """Code links come from `# Implements:` comments, so hand edits are picked up too."""
         tickets = self._ticket_links()
         self.graph.remove_kind("file")
-        for f in self.ws.files("src", "*.py"):
+        for f in self._source_files():
             self.graph.add(f, "file")
-            if m := IMPLEMENTS.search(self.ws.read(f)):
-                for i in (x.strip() for x in m[1].split(",")):
-                    if i in self.graph.nodes:
-                        self.graph.link(i, f, "implemented_in")
+            for i in implements(self.ws.read(f)):
+                if i in self.graph.nodes:
+                    self.graph.link(i, f, "implemented_in")
         self._restore(tickets)
+
+    def _source_files(self) -> list[str]:
+        return [f for f in self.ws.files("src") if f.endswith(SOURCE)]
 
     def _relink_tests(self) -> None:
         tickets = self._ticket_links()

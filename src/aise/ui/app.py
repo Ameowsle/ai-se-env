@@ -17,7 +17,7 @@ import streamlit.components.v1 as components
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aise.config import get_settings  # noqa: E402
-from aise.orchestrator import BUTTON, HAND_EDIT, IMPLEMENTS, PHASE_AGENT, PHASES, QUICK, Orchestrator, Phase  # noqa: E402
+from aise.orchestrator import BUTTON, HAND_EDIT, PHASE_AGENT, PHASES, QUICK, Orchestrator, Phase, implements  # noqa: E402
 from aise.tools.code_nav import find_definition, find_test  # noqa: E402
 from aise.tools.design_check import shorten  # noqa: E402
 
@@ -328,8 +328,7 @@ with art_col:
                                + "\n".join(f"- {line}" for line in drift.summary().splitlines()))
             f = st.selectbox("File", files)
             content = ws.read(f)
-            if m := IMPLEMENTS.search(content):
-                ids = [i.strip() for i in m[1].split(",")]
+            if ids := implements(content):
                 st.markdown("**Implements:** " + " · ".join(
                     f"`{i}` {orch.graph.nodes[i].label[:70]}" if i in orch.graph.nodes else f"`{i}` (unknown)" for i in ids))
             if st.toggle("Edit by hand", key=f"edit-{f}"):
