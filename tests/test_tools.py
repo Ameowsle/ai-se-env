@@ -5,7 +5,7 @@ import time
 from aise.tools import deploy_check, mutation
 from aise.tools.code_nav import find_definition, find_test
 from aise.tools.drift import classes_from_python, detect_drift
-from aise.tools.testing import run_pytest, syntax_errors
+from aise.tools.testing import explain, run_pytest, syntax_errors
 from aise.trace.graph import TraceGraph
 
 CODE = '''# Implements: REQ-1, CLS-Counter
@@ -103,6 +103,19 @@ def test_pytest_report_lists_each_test_with_its_requirement_and_stable_output(tm
     assert " in 0." not in report.output                                 # no duration: same prompt every run
 
 
+
+def test_tests_that_cannot_run_count_as_an_error_not_as_zero_failures(tmp_path):
+    root = project(tmp_path)
+    (root / "tests/conftest.py").write_text("import missing_module\n")
+    report = run_pytest(root)
+    assert (report.passed, report.failed, report.errors) == (0, 0, 1) and report.broken and not report.ok
+    assert explain(report).startswith("pytest could not start (pytest exit code 4): ")
+    assert "missing_module" in explain(report)
+    (root / "tests/conftest.py").write_text("")
+    (root / "tests/test_counter.py").write_text("X = 1\n")
+    report = run_pytest(root)
+    assert report.broken and report.errors == 1 and "no tests were collected" in explain(report)
+
 def test_syntax_errors_are_named(tmp_path):
     root = project(tmp_path, code="class Broken(:\n    pass\n")
     assert syntax_errors(root, ["src/app/counter.py", "src/app/__init__.py"]) == [
@@ -124,6 +137,17 @@ def test_deployment_check_finds_missing_files_and_broken_scripts(tmp_path):
     assert any("dockerfile 'deploy/Dockerfile.web' does not exist" in p for p in problems)
     assert len(problems) == 4
 
+
+
+def test_run_script_must_not_call_bare_python(tmp_path):
+    root = project(tmp_path)
+    (root / "deploy").mkdir()
+    (root / "deploy/run.sh").write_text("#!/bin/bash\n# start it with python\nPYTHONPATH=src python -m app.counter \"$@\"\n")
+    assert deploy_check.check_deployment(root) == [
+        "deploy/run.sh: calls `python`, which macOS and many Linux systems do not have; use `python3` "
+        "(or `${PYTHON:-python3}`)"]
+    (root / "deploy/run.sh").write_text("#!/bin/bash\nPYTHONPATH=src exec \"${PYTHON:-python3}\" -m app.counter\n")
+    assert deploy_check.check_deployment(root) == []
 
 def test_correct_deployment_passes_and_multi_stage_copies_are_ignored(tmp_path):
     root = project(tmp_path)

@@ -115,9 +115,10 @@ def language(path: str) -> str:
     return "docker" if Path(path).name.startswith("Dockerfile") else LANG.get(Path(path).suffix, "text")
 
 
-def act(col, label: str, fn, *, disabled: bool = False, primary: bool = False, busy: str = "") -> None:
+def act(col, label: str, fn, *, disabled: bool = False, primary: bool = False, busy: str = "", why: str = "") -> None:
     """A button that runs one developer action, then shows the new state."""
-    if col.button(label, disabled=disabled, type="primary" if primary else "secondary", key=f"act-{label}"):
+    if col.button(label, disabled=disabled, type="primary" if primary else "secondary", key=f"act-{label}",
+                  help=why or None):
         with st.spinner(busy or f"{label}…"):
             fn()
         st.rerun()
@@ -213,7 +214,9 @@ if with_drift:   # design and code compared by plain code; the developer picks t
     with cols[-2].popover("⚖️ Drift"):
         for label, fn, disabled, busy in drift_actions:
             act(st, label, fn, disabled=disabled, busy=busy)
-act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions)
+missing = orch.missing_for_approval()     # e.g. no requirements yet: every later phase would build on nothing
+act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions, disabled=bool(missing),
+    why=f"Not yet: {missing}." if missing else "")
 
 # ---------------------------------------------------------------- main: chat | artefacts
 chat_col, art_col = st.columns([2, 3], gap="medium")

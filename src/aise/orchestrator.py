@@ -13,17 +13,19 @@ import json
 import re
 import time
 from enum import StrEnum
+from types import SimpleNamespace
 
 from agents import Agent, ModelBehaviorError, Runner
 from pydantic import BaseModel, Field
 
 from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
 from .config import Settings, get_settings
+from .llm import model_session
 from .tools import deploy_check, mutation
 from .tools.design_check import check_design, shorten
 from .tools.drift import DriftReport, detect_drift
 from .tools.git import commit_as_agent
-from .tools.testing import TestReport, run_pytest, syntax_errors
+from .tools.testing import TestReport, explain, run_pytest, syntax_errors
 from .tools.workspace import Workspace, parse_requirements, render_requirements
 from .trace.graph import TraceGraph
 
@@ -83,6 +85,9 @@ UNCHANGED = "_Design unchanged._"
 BUTTON = "Review decision"   # chat entries written by a button, not typed by the developer
 HAND_EDIT = "Hand edit"      # chat entries that record a file the developer changed in the UI
 ARTEFACT_DIRS = ("design", "src", "tests", "deploy")
+ARTEFACT_AREA = {"requirements": "requirements.md", "design": "design/", "code": "src/", "tests": "tests/",
+                 "deployment": "deploy/"}
+NOT_APPROVED = "⛔ Cannot approve"    # the runner stops here: every later phase would build on nothing
 
 
 def _sec(title: str, body: str) -> str:
@@ -98,6 +103,27 @@ def _place(path: str, folder: str) -> str:
     """Where a generated file goes: agents sometimes leave out the folder (`app/main.py`, `Dockerfile`)."""
     p = path.strip().replace("\\", "/").removeprefix("./")
     return p if p.startswith(folder + "/") else f"{folder}/{p}"
+
+
+def _first_line(text: str) -> str:
+    line = next((x.strip() for x in text.splitlines() if x.strip()), "")
+    return line[:200] + ("…" if len(line) > 200 else "")
+
+
+def _empty(output) -> bool:
+    """An answer whose text is its main result, but the text is empty: the model ran out of steam. Seen with
+    DeepSeek in P1, where an empty answer with one invented requirement replaced a detailed description.
+    (Answers that carry files, like code, are not asked again for an empty message: they are long and costly.)"""
+    if not isinstance(output, (requirements.RequirementsResult, tester.FailureAnalysis, reviewer.DesignReview,
+                               maintenance.ImpactAnalysis)):
+        return False
+    texts = [getattr(output, name, None) for name in ("message", "cause")]
+    return any(t is not None and not str(t).strip() for t in texts)
+
+
+def _worse(after: TestReport, before: TestReport) -> bool:
+    """A change made the tests worse: fewer pass, or nothing runs any more."""
+    return after.passed < before.passed or (after.broken and not before.broken)
 
 
 def _check_summary(problems: list[str], corrected: bool) -> str:
@@ -176,10 +202,28 @@ class Orchestrator:
         }[self.state.phase]
         return handler(text)
 
+    def missing_for_approval(self) -> str:
+        """Why the current phase cannot be approved yet ('' if it can). Every later phase builds on this one."""
+        phase = self.state.phase
+        if phase == Phase.REQUIREMENTS and not parse_requirements(self.ws.read("requirements.md")):
+            return ("there are no requirements yet. Answer the agent's questions, or tell it to go ahead "
+                    "with its own assumptions")
+        if phase in (Phase.DESIGN, Phase.REFINEMENT) and not self._drift_diagrams():
+            return "there is no class diagram yet"
+        if phase == Phase.CODE and not self.ws.files("src", "*.py"):
+            return "there is no code yet"
+        if phase == Phase.TEST and not self.ws.files("tests", "test_*.py"):
+            return "there are no tests yet"
+        if phase == Phase.DEPLOY and not self.ws.files("deploy"):
+            return "there are no deployment artefacts yet"
+        return ""
+
     @action
     def approve(self) -> str:
         phase = self.state.phase
         self._last_agent = "Orchestrator"
+        if missing := self.missing_for_approval():
+            return f"{NOT_APPROVED} {phase}: {missing}."
         if phase == Phase.REQUIREMENTS:
             self._sync_requirements(parse_requirements(self.ws.read("requirements.md")))
         if phase not in self.state.approved:
@@ -260,7 +304,10 @@ class Orchestrator:
         report = self.state.test_report
         if not report or report.ok:
             return "No failing tests to analyse."
-        a = self._run(tester.build_analyst(self.ws), _sec("pytest output", report.output) + self._ctx())
+        failing_files = sorted({c.file for c in report.cases if c.outcome in ("failed", "error")})
+        tests = "\n\n".join(f"### {f}\n{self.ws.read(f)}" for f in failing_files if self.ws.read(f))
+        a = self._run(tester.build_analyst(self.ws), _sec("pytest output", report.output) + self._ctx(code=True)
+                      + (_sec("Failing test files", tests) if tests else ""))
         self.state.pending_fix = [f.model_dump() for f in a.fix]
         files = ", ".join(f.path for f in a.fix) or "none"
         return f"**Cause ({a.culprit}):** {a.cause}\n\n{a.message}\n\nProposed changes: {files}. Apply the fix to re-run the tests."
@@ -269,13 +316,31 @@ class Orchestrator:
     def apply_fix(self) -> str:
         if not self.state.pending_fix:
             return "No fix pending."
+        before_report = self.state.test_report
+        before = {f["path"]: self.ws.read(f["path"]) if (self.ws.root / f["path"]).exists() else None
+                  for f in self.state.pending_fix}
         for f in self.state.pending_fix:
             self.ws.write(f["path"], f["content"])
         self.state.pending_fix = []
         self._relink_code()
         self._relink_tests()
         reply = "Fix applied. " + self._run_tests()
-        if self.state.injected_bug and self.state.test_report.ok:
+        after = self.state.test_report
+        if before_report and _worse(after, before_report):
+            # The orchestrator checks what an agent proposes: a fix that breaks more than it repairs is undone.
+            for path, text in before.items():
+                if text is None:
+                    (self.ws.root / path).unlink(missing_ok=True)
+                else:
+                    self.ws.write(path, text)
+            self._relink_code()
+            self._relink_tests()
+            undone = self._run_tests()
+            self._last_agent = "TestRunner"
+            return (f"⚠️ The proposed fix made the tests worse ({before_report.passed} passed before, "
+                    f"{after.passed} passed and {after.failed + after.errors} failing after), so it was undone.\n\n"
+                    f"{reply}\n\n**After undoing the fix:** {undone}")
+        if self.state.injected_bug and after.ok:
             self.state.injected_bug = None                   # the fix repaired the injected bug
         return reply
 
@@ -331,9 +396,14 @@ class Orchestrator:
         log = []
         for artefact in steps:
             if any(c["artefact"] == artefact for c in changes):
+                ahead = self._artefacts()
                 reply = steps[artefact]()
-                if artefact == "design" and UNCHANGED in reply:      # the agent answered without changing anything
-                    log.append("⚠️ design NOT changed: the DesignAgent returned no change")
+                now = self._artefacts()
+                where = ARTEFACT_AREA[artefact]
+                if not any(ahead.get(f) != now.get(f) for f in ahead.keys() | now.keys() if f.startswith(where)):
+                    # the agent answered (e.g. with questions) without changing anything: say so, never claim it
+                    log.append(f"⚠️ {artefact} NOT changed: the {self._last_agent} changed no file in {where}"
+                               + (f". It answered: {_first_line(reply)}" if reply else ""))
                     continue
                 design_changed |= artefact == "design"
                 log.append(f"✔ {artefact} updated ({self._last_agent})")
@@ -376,6 +446,8 @@ class Orchestrator:
         self._last_agent = "BugInjector"
         if self.state.injected_bug:
             return "A bug is already injected. Fix it or undo it first."
+        if not (green := self._green()).ok:
+            return f"⚠️ Inject a bug only into green tests, otherwise nothing can be learned from it. {green.text}"
         candidates = self.bug_candidates()
         if not 0 <= index < len(candidates):
             return "No such place for a bug."
@@ -419,6 +491,9 @@ class Orchestrator:
         mutants = mutation.spread(self.bug_candidates(), limit)
         if not mutants or not self.ws.files("tests", "test_*.py"):
             return "Needs code and tests first."
+        if not (green := self._green()).ok:
+            # With failing or uncollectable tests every mutant would look "caught".
+            return f"⚠️ The mutation check needs green tests first. {green.text}"
         results = [(m, mutation.run_with_mutant(self.ws.root, m, lambda: run_pytest(self.ws.root))) for m in mutants]
         text = mutation.report_markdown(results)
         self.ws.write("tests/mutation-report.md", text)
@@ -462,8 +537,9 @@ class Orchestrator:
             "diagrams": len(self.ws.files("design", "*.mmd")),
             "source files": len(src),
             "lines of code": sum(len(self.ws.read(f).splitlines()) for f in src),
-            "tests": len(self.graph.of_kind("test")),
+            "tests": report.total if report else 0,
             "tests passing": report.passed if report else 0,
+            "tests linked to a requirement": len(self.graph.of_kind("test")),
             "tickets": self.state.ticket_count,
             "LLM calls": len(calls),
             "LLM seconds": round(sum(c.get("seconds", 0) for c in calls)),
@@ -730,12 +806,22 @@ class Orchestrator:
             out += _sec("Current code", self.ws.snapshot("src", "*.py"))
         return out
 
+    def _green(self) -> SimpleNamespace:
+        """Run the tests now; ok if they all pass. Bug injection and the mutation check need this baseline."""
+        text = self._run_tests()
+        return SimpleNamespace(ok=self.state.test_report.ok, text=f"Current state: {text}")
+
+    def _drift_diagrams(self) -> str:
+        return "\n".join(text for f in self.ws.files("design", "*.mmd") if "classDiagram" in (text := self.ws.read(f)))
+
     def _run_tests(self) -> str:
         self._last_agent = "TestRunner"
         report = run_pytest(self.ws.root)
         self.state.test_report = report
         icon = "✅" if report.ok else "❌"
         msg = f"{icon} Tests: {report.passed} passed, {report.failed} failed, {report.errors} errors."
+        if report.broken:
+            msg += f"\n\nNo test ran: {explain(report)}."
         if failing := report.failing():
             msg += "\n\nFailing: " + ", ".join(failing[:6]) + (f" and {len(failing) - 6} more" if len(failing) > 6 else "")
         uncovered = self.graph.uncovered("requirement", "test")
@@ -744,8 +830,7 @@ class Orchestrator:
         return msg
 
     def _drift(self) -> DriftReport:
-        diagrams = "\n".join(text for f in self.ws.files("design", "*.mmd") if "classDiagram" in (text := self.ws.read(f)))
-        return detect_drift(diagrams, self.ws.root / "src")
+        return detect_drift(self._drift_diagrams(), self.ws.root / "src")
 
     def _artefacts(self) -> dict[str, str]:
         """Every text artefact of the project, to show what a ticket changed."""
@@ -802,10 +887,19 @@ class Orchestrator:
                 raise RuntimeError(f"Mock mode: no cached answer for {agent.name}. Run once without AISE_MOCK.")
             return agent.output_type.model_validate(json.loads(path.read_text())["output"])
         start = time.monotonic()
+
+        async def once():
+            async with model_session() as model:      # a fresh client for this event loop, closed afterwards
+                return await Runner.run(agent.clone(model=model), prompt, max_turns=12)
+
         try:
-            result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
+            result = asyncio.run(once())
         except ModelBehaviorError:                    # an answer that does not parse: ask once more
-            result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
+            result = asyncio.run(once())
+        if _empty(result.final_output):               # parsed, but nothing in it: also asked once more
+            retry = asyncio.run(once())
+            retry.context_wrapper.usage.add(result.context_wrapper.usage)
+            result = retry
         output = result.final_output
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"agent": agent.name, "prompt": prompt, "output": output.model_dump()}, indent=2))

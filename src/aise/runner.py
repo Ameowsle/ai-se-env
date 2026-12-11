@@ -20,9 +20,10 @@ import time
 from pathlib import Path
 
 from .config import get_settings
-from .orchestrator import PHASES, QUICK, Orchestrator
+from .orchestrator import NOT_APPROVED, PHASES, QUICK, Orchestrator
 
 ERROR = re.compile(r"^⚠️ \w+(Error|Exceeded|Exception)\b")
+STOP = (NOT_APPROVED,)        # a refused approval: the rest of the script would build on nothing
 
 
 def parse_script(text: str) -> list[tuple[str, str]]:
@@ -148,6 +149,9 @@ def run(script: Path, fresh: bool = False, start: int = 1, keep_going: bool = Fa
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(folder), str(backup))
         out(f"Moved the old {name} to {backup}")
+        if (backup / ".gitkeep").exists():           # the placeholder is tracked by git: it stays
+            folder.mkdir(parents=True)
+            (folder / ".gitkeep").touch()
     o = Orchestrator(name, settings)
     steps = parse_script(script.read_text(encoding="utf-8"))
     log_path = o.ws.root / "run-log.md"
@@ -167,7 +171,7 @@ def run(script: Path, fresh: bool = False, start: int = 1, keep_going: bool = Fa
         with log_path.open("a", encoding="utf-8") as log:
             log.write(f"\n{title}\n\n{typed}{reply}\n")
         out(f"[{n}/{len(steps)}] {phase} · {command} · {seconds:.1f}s · {used} call(s)")
-        if ERROR.match(reply):
+        if ERROR.match(reply) or reply.startswith(STOP):
             out(reply)
             failed = failed or n
             if not keep_going:

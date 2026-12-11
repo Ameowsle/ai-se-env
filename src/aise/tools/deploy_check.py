@@ -15,6 +15,8 @@ from pydantic import BaseModel
 COPY = re.compile(r"^\s*(?:COPY|ADD)\s+(.+)$", re.M | re.I)
 START = re.compile(r"^\s*(?:CMD|ENTRYPOINT)\b", re.M | re.I)
 COMPOSE_PATH = re.compile(r"^\s*(build|context|dockerfile)\s*:\s*['\"]?([^'\"\s#{}]+)['\"]?\s*$", re.M)
+# `python` run as a command in a shell script (not python3, not a word in an echo or a comment)
+BARE_PYTHON = re.compile(r"(?:^|[;&|(`]|\$\()\s*(?:\w+=\S*\s+)*(?:exec\s+)?(?:\w+=\S*\s+)*python(?=\s|$)", re.M)
 COMPOSE_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
 
 
@@ -60,6 +62,9 @@ def check_deployment(root: Path) -> list[str]:
             r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
             if r.returncode:
                 problems.append(f"{rel}: shell syntax error: {r.stderr.strip()[:200]}")
+            if BARE_PYTHON.search(text):
+                problems.append(f"{rel}: calls `python`, which macOS and many Linux systems do not have; "
+                                "use `python3` (or `${PYTHON:-python3}`)")
         if p.name.startswith("Dockerfile"):
             if not START.search(text):
                 problems.append(f"{rel}: no CMD or ENTRYPOINT, so the container does not start the app")

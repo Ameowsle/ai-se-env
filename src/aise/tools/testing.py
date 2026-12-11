@@ -37,6 +37,16 @@ class TestReport(BaseModel):
     errors: int
     output: str
     cases: list[TestCase] = Field(default_factory=list)
+    exit_code: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.passed + self.failed + self.errors
+
+    @property
+    def broken(self) -> bool:
+        """pytest could not even collect the tests (import error in a conftest, no tests found, ...)."""
+        return self.exit_code not in (0, 1) and not self.cases
 
     @property
     def ok(self) -> bool:
@@ -101,15 +111,28 @@ def run_pytest(showcase_root: Path, timeout: int = 120) -> TestReport:
             )
             out = _stable(proc.stdout + proc.stderr)
         except subprocess.TimeoutExpired:
-            return TestReport(passed=0, failed=0, errors=1, output=f"Timeout after {timeout}s")
+            return TestReport(passed=0, failed=0, errors=1, output=f"Timeout after {timeout}s", exit_code=-1)
         cases = _cases(junit)
+    errors = _count("errors?", out)
+    if proc.returncode not in (0, 1) and not errors:
+        errors = 1                  # nothing ran (exit 2 to 5): show it as an error, never as "0 failed"
     return TestReport(
         passed=_count("passed", out),
         failed=_count("failed", out),
-        errors=_count("errors?", out),
+        errors=errors,
         output=out[-6000:],
         cases=cases,
+        exit_code=proc.returncode,
     )
+
+
+def explain(report: TestReport) -> str:
+    """One line on why no test ran, from pytest's exit code and the end of its output."""
+    reason = {2: "test collection was interrupted", 3: "pytest crashed", 4: "pytest could not start",
+              5: "no tests were collected", -1: "the tests timed out"}.get(report.exit_code, "the tests did not run")
+    lines = [line.strip() for line in report.output.splitlines() if line.strip()]
+    hint = next((line for line in reversed(lines) if "Error" in line or "error" in line), lines[-1] if lines else "")
+    return f"{reason} (pytest exit code {report.exit_code})" + (f": {hint[:200]}" if hint else "")
 
 
 def syntax_errors(root: Path, files: list[str]) -> list[str]:

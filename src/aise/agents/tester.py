@@ -42,9 +42,11 @@ SEQUENCE DIAGRAMS, not from the code alone.
   complete content of every test file you change; files you leave out stay as they are.
 """
 
-ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output. Read the relevant files with
-the read_file tool, find the root cause and decide whether the code, the test or the requirement is wrong.
-Propose a minimal fix as complete file contents. Explain it in two sentences for the developer.
+ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output, the code and the failing test
+files. Read other files with the read_file tool if you need them. Find the root cause and decide whether the code,
+the test or the requirement is wrong. Several failures often share one cause, e.g. a missing fixture.
+Propose a minimal fix: for every file you change, its complete new content (the whole file, never an excerpt or a
+placeholder). Explain it in two sentences for the developer. The fix is applied only if the tests get better.
 """
 
 

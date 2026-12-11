@@ -6,7 +6,7 @@
 # P1 Requirements: start vague, so that the RequirementsAgent asks before it guesses
 say I want a small command-line tool for our flat share that assigns cleaning chores fairly every week, with a hall of shame for people who skip their tasks.
 say 1. Housemates and chores are added and removed with CLI commands. 2. Rotate so that everyone does each chore equally often over time. 3. Skipping is reported manually with a command. 4. A local JSON file that keeps the full history. 5. ISO weeks starting on Monday, plain text table output.
-say Change one assumption: removed housemates keep their history and their hall-of-shame record, but are excluded from future fairness balancing.
+say Change one assumption: removed housemates keep their history and their hall-of-shame record, but are excluded from future fairness balancing. Where something is still open, choose a sensible default and list it as an assumption.
 approve
 
 # P2 Design: create it, ask why, let the reviewer look at it

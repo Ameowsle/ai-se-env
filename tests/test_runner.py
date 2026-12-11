@@ -6,7 +6,7 @@ import pytest
 from aise import runner
 from aise.config import Settings
 from aise.orchestrator import Orchestrator, Phase
-from test_orchestrator import CODE_RESULT, REQUIREMENTS, Script, design_result
+from test_orchestrator import CODE_RESULT, QUESTION, REQUIREMENTS, Script, design_result
 
 
 @pytest.fixture
@@ -55,15 +55,29 @@ def test_runner_records_each_step_and_stops_at_an_error(setup):
     assert Orchestrator("todo", settings).state.phase == Phase.TEST
 
 
+
+def test_runner_stops_when_a_phase_cannot_be_approved(setup):
+    script, settings, tmp = setup
+    demo = tmp / "todo.txt"
+    demo.write_text("say A to-do app\napprove\ngo\n")
+    script.add("RequirementsAgent", QUESTION)                        # questions only, no requirements
+    lines = []
+    assert runner.run(demo, out=lines.append) == 2
+    assert "Stopped at step 2. Continue later with --from 2." in lines
+    o = Orchestrator("todo", settings)
+    assert o.state.phase == Phase.REQUIREMENTS and "⛔ Cannot approve P1 Requirements" in o.ws.read("run-log.md")
+
 def test_fresh_run_keeps_the_old_showcase(setup):
     script, settings, tmp = setup
     demo = tmp / "todo.txt"
     demo.write_text("say A to-do app\n")
     script.add("RequirementsAgent", REQUIREMENTS, REQUIREMENTS)
     runner.run(demo, out=lambda _: None)
+    (settings.showcases_dir / "todo" / ".gitkeep").touch()          # tracked by git in the repo
     runner.run(demo, fresh=True, out=lambda _: None)
     [old] = (tmp / ".cache" / "old-showcases").iterdir()
     assert old.name.startswith("todo-") and (old / "requirements.md").exists()
+    assert (settings.showcases_dir / "todo" / ".gitkeep").exists()
     assert Orchestrator("todo", settings).state.chat[0].content == "A to-do app"   # a new run, one message
     assert len(Orchestrator("todo", settings).state.chat) == 2
     with pytest.raises(ValueError):

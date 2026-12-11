@@ -18,10 +18,15 @@ def project(tmp_path, monkeypatch):
     return Orchestrator("demo", get_settings())
 
 
-def test_empty_project_starts_in_p1(project):
+def test_empty_project_starts_in_p1_and_cannot_be_approved_yet(project):
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
-    assert "Approve P1 Requirements" in [b.label for b in at.button]
+    approve = next(b for b in at.button if b.label == "Approve P1 Requirements")
+    assert approve.disabled and "no requirements yet" in approve.help
+
+    project.update_requirements("# Requirements\n\n- **REQ-1** (functional, must): The system shall add items.\n")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not next(b for b in at.button if b.label == "Approve P1 Requirements").disabled
 
 
 def test_diagrams_tab_shows_check_result_and_review_findings(project):
