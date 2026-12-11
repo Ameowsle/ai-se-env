@@ -605,6 +605,7 @@ def test_ticket_keeps_a_diff_and_shows_where_the_propagation_stopped(designed, s
     assert "REQ-2 is not realized by any design element" in reply           # the plan left out the design
     assert "**Files changed:** requirements.md" in reply
     assert "+- **REQ-2** (functional, must): The system shall remove items." in designed.ws.read("tickets/TICKET-1.diff")
+    assert "TICKET-1" in designed.graph.upstream("REQ-2")        # the trace says where the new requirement came from
 
 
 def test_hand_edits_are_linked_and_logged(tested):

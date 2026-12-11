@@ -431,7 +431,7 @@ class Orchestrator:
                  "design": lambda: self._design(instruction),
                  "code": lambda: self._code(instruction, follow_design=design_changed),
                  "tests": lambda: self._tests(instruction), "deployment": lambda: self._deploy(instruction)}
-        before = self._artefacts()
+        before, known = self._artefacts(), set(self.graph.nodes)
         log = []
         for artefact in steps:
             if any(c["artefact"] == artefact for c in changes):
@@ -456,6 +456,11 @@ class Orchestrator:
         log.append(self._drift().summary())
         after = self._artefacts()
         changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
+        # Links the analysis could not make yet: what the ticket created (a requirement, use case, test ...) and
+        # the source files it changed, which the analysis may not have named
+        for i in {i for c in changes for i in c["ids"]} | set(changed) | (set(self.graph.nodes) - known):
+            if i in self.graph.nodes and i != t["id"]:
+                self.graph.link(t["id"], i, "changes")
         log.append("**Files changed:** " + (", ".join(changed) or "none"))
         diff = "".join("".join(difflib.unified_diff(before.get(f, "").splitlines(keepends=True),
                                                     after.get(f, "").splitlines(keepends=True), f"a/{f}", f"b/{f}"))

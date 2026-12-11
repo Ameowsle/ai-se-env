@@ -199,3 +199,8 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: The MaintenanceAgent has no tools. Its prompt holds the ticket, the requirements, the design, all source files and the traceability matrix (per requirement: design elements, files, test names). The code section of every agent prompt holds all source files of D36, not only Python.
 - Why: Same reason as D37, and an agent can only change code it has seen.
 - Consequences: Prompts of projects with a front end change, so their recorded P4 to P7 answers no longer replay in mock mode; the UI still shows their state.
+
+**D39 A ticket is linked to what it created** · 2026-12-11 · accepted, refines D25
+- Context: Writing C2 and C5. The trace links a ticket to the ids its impact analysis names, but only to ids that exist at analysis time. So the trace did not know that REQ-27 of Putzplan came from TICKET-1, and the Bingo ticket had no link to `app.js`, the file it fixed.
+- Decision: After a ticket is applied, it is also linked to everything that is new in the trace (requirements, use cases, classes, files, tests) and to every source file it changed.
+- Why: "Where did this requirement come from?" is a question the trace should answer (C5).
