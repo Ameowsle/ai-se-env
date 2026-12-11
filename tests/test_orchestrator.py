@@ -288,6 +288,29 @@ def test_ticket_log_says_when_a_new_requirement_was_not_written(designed, script
             "It answered: Need info.") in reply
     assert "requirements updated" not in reply
 
+
+def test_placeholder_answers_are_not_taken_as_a_plan(designed, script):
+    """Seen in the second real runs: an impact analysis made of "..." and a TestAnalyst answer without text."""
+    designed.goto(Phase.MAINTENANCE)
+    dots = ImpactAnalysis(kind="new_requirement", summary="...", questions=["..."], message="...", changes=[
+        ArtefactChange(artefact="requirements", ids=["REQ-..."], description="...")])
+    script.add("MaintenanceAgent", dots)
+    reply = designed.send("New requirement: swap chores")
+    assert reply.startswith("⚠️ TICKET-1: the MaintenanceAgent gave no usable impact analysis")
+    assert designed.apply_ticket().startswith("Nothing to apply: TICKET-1 has no impact analysis yet")
+    assert designed.state.pending_ticket["analysis"]["changes"] == []          # a next message analyses it again
+
+
+def test_diagram_ids_that_look_like_paths_are_normalised(designed, script):
+    """Seen in the second real runs: ids like "design/classes.mmd" were written to design/design/classes.mmd.mmd."""
+    r = design_result(action="update", message="Renamed.")
+    for d in r.diagrams:
+        d.id = f"design/{d.id}.mmd"
+    script.add("DesignAgent", r)
+    designed.send("Rename nothing, just rewrite the diagrams")
+    assert not (designed.ws.root / "design/design").exists()
+    assert sorted(d["id"] for d in designed.design_index()["diagrams"]) == ["classes", "components", "seq_add", "use_cases"]
+
 def test_buttons_do_not_change_the_design_prompt(designed, script):
     # check, review and dismiss write to the chat, but must not reach the DesignAgent:
     # the prompt is the cache key that mock mode replays
@@ -471,6 +494,36 @@ def test_a_fix_that_breaks_the_tests_is_undone(tested, script):
     assert not (tested.ws.root / "tests/conftest.py").exists()
     assert tested.state.test_report.failed == 1 and tested.state.injected_bug     # back to the state before
 
+
+
+def test_incomplete_requirements_are_asked_for_once(orch, script):
+    """Seen in the second real runs: "full list below" with 1 requirement for 5 numbered answers."""
+    three = RequirementsResult(questions=[], assumptions=[], message="Done.", requirements=[
+        RequirementItem(id=f"REQ-{i}", text=f"The system shall do {i}.", kind="functional", priority="must")
+        for i in (1, 2, 3)])
+    script.add("RequirementsAgent", REQUIREMENTS, three)
+    orch.send("1. Items have a title. 2) They can be deleted. 3. They are stored in a file.")
+    assert "numbered points" in script.calls("RequirementsAgent")[-1]
+    assert "REQ-3" in orch.ws.read("requirements.md")
+
+
+def test_a_test_answer_without_tests_is_asked_for_once(designed, script):
+    """Seen in the second real runs: the TesterAgent returned only a conftest.py."""
+    script.add("CoderAgent", CODE_RESULT)
+    designed.goto(Phase.CODE)
+    designed.send(QUICK[Phase.CODE][1])
+    only_conftest = TestSuite(files=[TestFile(path="tests/conftest.py", content="import pytest\n", verifies=[])],
+                              message="Here are the tests.")
+    script.add("TesterAgent", only_conftest, TEST_RESULT)
+    designed.goto(Phase.TEST)
+    assert "1 passed" in designed.send(QUICK[Phase.TEST][1])
+    assert "no test function" in script.calls("TesterAgent")[-1]
+
+
+def test_nothing_collected_is_not_sent_to_the_analyst(tested):
+    tested.ws.write("tests/test_todo.py", "X = 1\n")
+    tested.run_tests()
+    assert tested.analyse_failures().startswith("No test was collected")      # no scripted TestAnalyst call
 
 def test_bugs_and_mutants_only_go_into_green_tests(tested):
     tested.edit_file("src/app/todo.py", BUGGY)

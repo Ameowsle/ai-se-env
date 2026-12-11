@@ -87,6 +87,10 @@ HAND_EDIT = "Hand edit"      # chat entries that record a file the developer cha
 ARTEFACT_DIRS = ("design", "src", "tests", "deploy")
 ARTEFACT_AREA = {"requirements": "requirements.md", "design": "design/", "code": "src/", "tests": "tests/",
                  "deployment": "deploy/"}
+ARTEFACT_AGENT = {"requirements": "RequirementsAgent", "design": "DesignAgent", "code": "CoderAgent",
+                  "tests": "TesterAgent", "deployment": "DeployerAgent"}
+PLACEHOLDER = re.compile(r"[.…\s]*|placeholder|todo|tbd", re.I)
+NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)]\s")      # "1. ..." or "2) ..." in a developer's message
 NOT_APPROVED = "⛔ Cannot approve"    # the runner stops here: every later phase would build on nothing
 
 
@@ -105,6 +109,10 @@ def _place(path: str, folder: str) -> str:
     return p if p.startswith(folder + "/") else f"{folder}/{p}"
 
 
+def _diagram_id(name: str) -> str:
+    return name.strip().replace("\\", "/").split("/")[-1].removesuffix(".mmd")
+
+
 def _first_line(text: str) -> str:
     line = next((x.strip() for x in text.splitlines() if x.strip()), "")
     return line[:200] + ("…" if len(line) > 200 else "")
@@ -117,8 +125,13 @@ def _empty(output) -> bool:
     if not isinstance(output, (requirements.RequirementsResult, tester.FailureAnalysis, reviewer.DesignReview,
                                maintenance.ImpactAnalysis)):
         return False
-    texts = [getattr(output, name, None) for name in ("message", "cause")]
-    return any(t is not None and not str(t).strip() for t in texts)
+    texts = [getattr(output, name, None) for name in ("message", "cause", "summary")]
+    return any(t is not None and _blank(str(t)) for t in texts)
+
+
+def _blank(text: str) -> bool:
+    """Empty, or a placeholder the model left in: "", "...", "placeholder". All three were seen in real runs."""
+    return bool(PLACEHOLDER.fullmatch(text.strip()))
 
 
 def _worse(after: TestReport, before: TestReport) -> bool:
@@ -304,12 +317,17 @@ class Orchestrator:
         report = self.state.test_report
         if not report or report.ok:
             return "No failing tests to analyse."
+        if report.exit_code == 5:                       # nothing collected: no LLM call can explain a missing test
+            return "No test was collected, so there is nothing to analyse. Generate the tests first."
         failing_files = sorted({c.file for c in report.cases if c.outcome in ("failed", "error")})
         tests = "\n\n".join(f"### {f}\n{self.ws.read(f)}" for f in failing_files if self.ws.read(f))
         a = self._run(tester.build_analyst(self.ws), _sec("pytest output", report.output) + self._ctx(code=True)
                       + (_sec("Failing test files", tests) if tests else ""))
-        self.state.pending_fix = [f.model_dump() for f in a.fix]
-        files = ", ".join(f.path for f in a.fix) or "none"
+        if _blank(a.cause) and _blank(a.message):
+            self.state.pending_fix = []
+            return "⚠️ The TestAnalyst gave no usable answer, even when asked twice. Analyse again, or fix it by hand."
+        self.state.pending_fix = [f.model_dump() for f in a.fix if not _blank(f.content)]
+        files = ", ".join(f["path"] for f in self.state.pending_fix) or "none"
         return f"**Cause ({a.culprit}):** {a.cause}\n\n{a.message}\n\nProposed changes: {files}. Apply the fix to re-run the tests."
 
     @action
@@ -385,6 +403,8 @@ class Orchestrator:
         if not t:
             return "No ticket pending."
         changes = t["analysis"]["changes"]
+        if not changes:
+            return f"Nothing to apply: {t['id']} has no impact analysis yet. Write more about it, or discard it."
         instruction = (f"Apply ticket {t['id']}: {t['text']}\n\nImpact analysis:\n"
                        + "\n".join(f"- {c['artefact']} {c['ids']}: {c['description']}" for c in changes))
         design_changed = False      # the code has to follow the design only if this ticket changed the design
@@ -402,11 +422,11 @@ class Orchestrator:
                 where = ARTEFACT_AREA[artefact]
                 if not any(ahead.get(f) != now.get(f) for f in ahead.keys() | now.keys() if f.startswith(where)):
                     # the agent answered (e.g. with questions) without changing anything: say so, never claim it
-                    log.append(f"⚠️ {artefact} NOT changed: the {self._last_agent} changed no file in {where}"
+                    log.append(f"⚠️ {artefact} NOT changed: the {ARTEFACT_AGENT[artefact]} changed no file in {where}"
                                + (f". It answered: {_first_line(reply)}" if reply else ""))
                     continue
                 design_changed |= artefact == "design"
-                log.append(f"✔ {artefact} updated ({self._last_agent})")
+                log.append(f"✔ {artefact} updated ({ARTEFACT_AGENT[artefact]})")
                 if artefact == "design" and self.state.design_problems:
                     log.append(f"⚠️ design check: {len(self.state.design_problems)} problem(s) remain")
         if self.ws.files("design", "*.mmd") and (problems := self._check_design()):
@@ -550,8 +570,15 @@ class Orchestrator:
     def _requirements(self, text: str, history: bool = True) -> str:
         convo = "\n".join(f"{m.role}: {m.content}" for m in self.state.chat
                           if m.phase == Phase.REQUIREMENTS) if history else text
-        r = self._run(requirements.build_agent(),
-                      _sec("Conversation", convo) + _sec("Current requirements.md", self.ws.read("requirements.md")))
+        agent = requirements.build_agent()
+        prompt = _sec("Conversation", convo) + _sec("Current requirements.md", self.ws.read("requirements.md"))
+        r = self._run(agent, prompt)
+        points = len(NUMBERED.findall(text))
+        if r.requirements and len(r.requirements) < points:
+            # Seen with DeepSeek: "full list below" with 1 requirement for 5 numbered answers. Asked again once.
+            r = self._run(agent, prompt + _sec("Check", f"Your list has {len(r.requirements)} requirement(s), but the "
+                                               f"developer's last message has {points} numbered points. Return the "
+                                               "complete list: every point leads to at least one requirement."))
         if r.requirements:
             reqs = [q.model_dump() for q in r.requirements]
             self.ws.write("requirements.md", render_requirements(reqs))
@@ -602,13 +629,15 @@ class Orchestrator:
         return "\n\n".join(out)
 
     def _write_design(self, r) -> None:
+        for d in r.diagrams:                 # seen in a real run: ids like "design/classes.mmd" -> design/design/...
+            d.id = _diagram_id(d.id)
         index = self._design_index()
         old = {d["id"]: d for d in index["diagrams"]}
         new = {d.id: {"id": d.id, "kind": d.kind, "title": d.title} for d in r.diagrams}
         # An update may return only the diagrams it touched: keep the others instead of deleting them.
         merged = {**old, **new} if r.action == "update" else new
         # A dropped or renamed diagram goes only when the agent names it in `removed`.
-        for rid in (x.removeprefix("design/").removesuffix(".mmd") for x in r.removed):
+        for rid in (_diagram_id(x) for x in r.removed):
             if rid not in new:
                 merged.pop(rid, None)
         for gone in old.keys() - merged.keys():
@@ -737,6 +766,15 @@ class Orchestrator:
                       + (_sec("Current tests", current) if current else "") + _sec("Developer", text))
         for f in r.files:
             self.ws.write(_place(f.path, "tests"), f.content)
+        if not any(TEST_FN.search(self.ws.read(f)) or "def test_" in self.ws.read(f)
+                   for f in self.ws.files("tests", "test_*.py")):
+            # Seen with DeepSeek: only a conftest.py. Asked again once, like the other checks.
+            agent_note = "Your answer contained no test function in a tests/test_*.py file. Return the test files."
+            r = self._run(tester.build_agent(), self._ctx(design=True, code=True)
+                          + (_sec("Current tests", current) if current else "") + _sec("Developer", text)
+                          + _sec("Problems to fix", agent_note))
+            for f in r.files:
+                self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
         return f"{r.message}\n\n" + self._run_tests()
 
@@ -783,6 +821,13 @@ class Orchestrator:
         self.graph.add(tid, "ticket", full[:60])
         a = self._run(maintenance.build_agent(self.ws, self.graph.impact),
                       _sec("Ticket", full) + self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src"))))
+        a.changes = [c for c in a.changes if not _blank(c.description)]
+        if _blank(a.summary) or not (a.changes or a.questions):
+            self.state.pending_ticket = {"id": tid, "text": full, "analysis": {**a.model_dump(), "changes": []}}
+            self.ws.write(f"tickets/{tid}.md", f"# {tid}\n\n{full}\n\n## Impact analysis\nNone: the MaintenanceAgent "
+                          "gave no usable answer.\n")
+            return (f"⚠️ {tid}: the MaintenanceAgent gave no usable impact analysis, even when asked twice. "
+                    "Write more about the ticket here to analyse it again, or discard it.")
         for c in a.changes:
             for i in c.ids:
                 if i in self.graph.nodes:

@@ -199,6 +199,14 @@ def test_drift_compares_public_classes_and_methods_only(tmp_path):
     assert detect_drift("classDiagram\n    class Store {\n        +save()\n        -_encode()\n    }\n", root / "src").in_sync
 
 
+
+def test_exception_classes_in_diagram_and_code_are_in_sync(tmp_path):
+    """Before, exceptions were skipped only in the code, so the diagram's ChoresError was reported as missing."""
+    root = project(tmp_path, code="class ChoresError(Exception):\n    pass\n\nclass Counter:\n    def add(self):\n        pass\n")
+    diagram = "classDiagram\n    class Counter {\n        +add()\n    }\n    class ChoresError\n    class MissingError\n"
+    report = detect_drift(diagram, root / "src")
+    assert report.only_in_design == ["MissingError"] and not report.only_in_code
+
 def test_trace_matrix_and_mermaid_view():
     g = TraceGraph()
     for i, k in [("REQ-10", "requirement"), ("REQ-2", "requirement"), ("CLS-A", "class"),
