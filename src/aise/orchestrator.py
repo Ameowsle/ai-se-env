@@ -15,7 +15,7 @@ import time
 from enum import StrEnum
 from types import SimpleNamespace
 
-from agents import Agent, ModelBehaviorError, Runner
+from agents import Agent, AgentsException, ModelBehaviorError, Runner
 from pydantic import BaseModel, Field
 
 from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
@@ -138,6 +138,13 @@ def _empty(output) -> bool:
         return False
     texts = [getattr(output, name, None) for name in ("message", "cause", "summary")]
     return any(t is not None and _blank(str(t)) for t in texts)
+
+
+def _shorten(text: str, limit: int = 15000) -> str:
+    """Long pytest output: its start (the first tracebacks) and its end (the summary of every failure)."""
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit * 2 // 3]}\n\n[... {len(text) - limit} characters left out ...]\n\n{text[-limit // 3:]}"
 
 
 def _blank(text: str) -> bool:
@@ -331,9 +338,10 @@ class Orchestrator:
         if report.exit_code == 5:                       # nothing collected: no LLM call can explain a missing test
             return "No test was collected, so there is nothing to analyse. Generate the tests first."
         failing_files = sorted({c.file for c in report.cases if c.outcome in ("failed", "error")})
+        failing_files += [f for f in self.ws.files("tests", "conftest.py") if f not in failing_files]
         tests = "\n\n".join(f"### {f}\n{self.ws.read(f)}" for f in failing_files if self.ws.read(f))
-        a = self._run(tester.build_analyst(self.ws), _sec("pytest output", report.output) + self._ctx(code=True)
-                      + (_sec("Failing test files", tests) if tests else ""))
+        a = self._run(tester.build_analyst(), _sec("pytest output", _shorten(report.output)) + self._ctx(code=True)
+                      + (_sec("Failing test files and conftest", tests) if tests else ""))
         if _blank(a.cause) and _blank(a.message):
             self.state.pending_fix = []
             return "⚠️ The TestAnalyst gave no usable answer, even when asked twice. Analyse again, or fix it by hand."
@@ -573,6 +581,7 @@ class Orchestrator:
             "tests linked to a requirement": len(self.graph.of_kind("test")),
             "tickets": self.state.ticket_count,
             "LLM calls": len(calls),
+            "failed LLM calls": sum(1 for c in calls if c.get("error")),
             "LLM seconds": round(sum(c.get("seconds", 0) for c in calls)),
             "tokens": sum(c.get("input_tokens", 0) + c.get("output_tokens", 0) for c in calls),
         }
@@ -950,21 +959,43 @@ class Orchestrator:
             async with model_session() as model:      # a fresh client for this event loop, closed afterwards
                 return await Runner.run(agent.clone(model=model), prompt, max_turns=12)
 
+        def attempt():
+            began = time.monotonic()
+            try:
+                return asyncio.run(once())
+            except AgentsException as e:              # a failed call costs tokens too: count it, keep its answer
+                run = e.run_data
+                self._log_call(agent.name, began, run.context_wrapper.usage if run else None, type(e).__name__)
+                self._keep_failed(agent.name, key, e)
+                raise
+
         try:
-            result = asyncio.run(once())
+            result = attempt()
         except ModelBehaviorError:                    # an answer that does not parse: ask once more
-            result = asyncio.run(once())
+            result = attempt()
         if _empty(result.final_output):               # parsed, but nothing in it: also asked once more
-            retry = asyncio.run(once())
+            retry = attempt()
             retry.context_wrapper.usage.add(result.context_wrapper.usage)
             result = retry
         output = result.final_output
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"agent": agent.name, "prompt": prompt, "output": output.model_dump()}, indent=2))
-        usage = result.context_wrapper.usage
-        call = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "agent": agent.name, "phase": str(self.state.phase),
-                "seconds": round(time.monotonic() - start, 1), "requests": usage.requests,
-                "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens}
-        with (self.ws.root / "llm_calls.jsonl").open("a", encoding="utf-8") as log:   # for the comparison (C6)
-            log.write(json.dumps(call) + "\n")
+        self._log_call(agent.name, start, result.context_wrapper.usage)
         return output
+
+    def _log_call(self, agent: str, start: float, usage, error: str = "") -> None:
+        """One line per LLM call in llm_calls.jsonl, for the comparison of the showcases (C6)."""
+        call = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "agent": agent, "phase": str(self.state.phase),
+                "seconds": round(time.monotonic() - start, 1), "requests": getattr(usage, "requests", 0),
+                "input_tokens": getattr(usage, "input_tokens", 0), "output_tokens": getattr(usage, "output_tokens", 0)}
+        if error:
+            call["error"] = error
+        with (self.ws.root / "llm_calls.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(call) + "\n")
+
+    def _keep_failed(self, agent: str, key: str, e: Exception) -> None:
+        """The model's raw answers of a failed run, to see why it failed (.cache is not committed)."""
+        raw = [item.model_dump() for r in (e.run_data.raw_responses if e.run_data else []) for item in r.output]
+        path = self.settings.cache_dir / "failed" / f"{agent}-{key}-{time.strftime('%H%M%S')}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"error": str(e), "raw": raw}, indent=2, default=str))

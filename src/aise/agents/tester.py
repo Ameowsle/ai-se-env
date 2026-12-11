@@ -3,11 +3,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from agents import Agent, function_tool
+from agents import Agent
 from pydantic import BaseModel, Field
 
 from ..llm import get_model
-from ..tools.workspace import Workspace
 from .coder import SourceFile
 
 
@@ -42,9 +41,9 @@ SEQUENCE DIAGRAMS, not from the code alone.
   complete content of every test file you change; files you leave out stay as they are.
 """
 
-ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output, the code and the failing test
-files. Read other files with the read_file tool if you need them. Find the root cause and decide whether the code,
-the test or the requirement is wrong. Several failures often share one cause, e.g. a missing fixture.
+ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output, the code, the failing test
+files and the conftest files: everything you need, so answer right away. Find the root cause and decide whether the
+code, the test or the requirement is wrong. Several failures often share one cause, e.g. a missing fixture.
 Propose a minimal fix: for every file you change, its complete new content (the whole file, never an excerpt or a
 placeholder). Explain it in two sentences for the developer. The fix is applied only if the tests get better.
 """
@@ -54,11 +53,7 @@ def build_agent() -> Agent:
     return Agent(name="TesterAgent", instructions=TEST_INSTRUCTIONS, model=get_model(), output_type=TestSuite)
 
 
-def build_analyst(ws: Workspace) -> Agent:
-    @function_tool
-    def read_file(path: str) -> str:
-        """Read a file of the project, e.g. src/app/todo_list.py or tests/test_todo.py."""
-        return ws.read(path) or f"(file not found: {path})"
-
-    return Agent(name="TestAnalyst", instructions=ANALYSIS_INSTRUCTIONS, model=get_model(),
-                 output_type=FailureAnalysis, tools=[read_file])
+def build_analyst() -> Agent:
+    # No tools: with a tool and a structured answer, DeepSeek kept calling the tool until the turn limit or answered
+    # with text that was not the expected JSON (third real runs, D37). The prompt carries the files instead.
+    return Agent(name="TestAnalyst", instructions=ANALYSIS_INSTRUCTIONS, model=get_model(), output_type=FailureAnalysis)

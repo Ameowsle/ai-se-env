@@ -15,6 +15,7 @@ from aise.agents.design import DesignElement, DesignResult, Diagram
 from aise.agents.maintenance import ArtefactChange, ImpactAnalysis
 from aise.agents.requirements import RequirementItem, RequirementsResult
 from aise.agents.reviewer import DesignReview, Finding
+from aise.agents import tester
 from aise.agents.tester import FailureAnalysis, TestFile, TestSuite
 from aise.config import Settings
 from aise.orchestrator import HAND_EDIT, QUICK, Orchestrator, Phase, _check_summary
@@ -470,6 +471,20 @@ def test_injected_bug_is_caught_explained_and_fixed(tested, script):
 
 
 
+def test_the_analyst_gets_the_conftest_in_its_prompt_and_has_no_tool(tested, script):
+    # Third real runs: with a read_file tool, DeepSeek called it until the turn limit, or answered with text that
+    # was not the expected JSON. The analyst now gets everything in the prompt.
+    assert tester.build_analyst().tools == []
+    tested.edit_file("src/app/todo.py", BUGGY)
+    tested.ws.write("tests/conftest.py", "import pytest\n\n\n@pytest.fixture\ndef shared_store(tmp_path):\n"
+                                         "    return tmp_path\n")
+    assert tested.run_tests().startswith("✅")
+    tested.inject_bug(0)
+    script.add("TestAnalyst", FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.", fix=[]))
+    assert "Inverted comparison." in tested.analyse_failures()
+    assert "def shared_store" in script.calls("TestAnalyst")[-1]
+
+
 def test_a_phase_without_its_artefacts_cannot_be_approved(orch, script):
     script.add("RequirementsAgent", QUESTION, REQUIREMENTS)
     orch.send("I want a to-do app")
@@ -607,11 +622,12 @@ def test_budget_error_tells_the_developer_what_to_do(orch, monkeypatch):
 
 def test_stats_count_artefacts_and_llm_calls(tested):
     tested.ws.write("llm_calls.jsonl", '{"seconds": 2.4, "input_tokens": 100, "output_tokens": 20}\n'
-                                       '{"seconds": 1.2, "input_tokens": 50, "output_tokens": 5}\n')
+                                       '{"seconds": 1.2, "input_tokens": 50, "output_tokens": 5}\n'
+                                       '{"seconds": 9.0, "input_tokens": 0, "output_tokens": 0, "error": "MaxTurnsExceeded"}\n')
     s = tested.stats()
     assert (s["requirements"], s["classes"], s["tests"], s["tests passing"]) == (1, 1, 1, 1)
     assert s["tests linked to a requirement"] == 1
-    assert (s["LLM calls"], s["LLM seconds"], s["tokens"]) == (2, 4, 175)
+    assert (s["LLM calls"], s["failed LLM calls"], s["LLM seconds"], s["tokens"]) == (3, 1, 13, 175)
 
 
 
@@ -659,8 +675,10 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     live = Orchestrator("todo", settings)
     assert "CLI or web?" in live.send("I want a to-do app")
     assert len(calls) == 2
-    [call] = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
+    failed, call = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
+    assert (failed["agent"], failed["error"]) == ("RequirementsAgent", "ModelBehaviorError")   # failed calls count
     assert (call["agent"], call["input_tokens"], call["output_tokens"]) == ("RequirementsAgent", 50, 7)
+    assert "error" not in call and len(list((tmp_path / ".cache" / "failed").glob("RequirementsAgent-*.json"))) == 1
 
     replay = Orchestrator("again", dataclasses.replace(settings, mock=True))
     assert "CLI or web?" in replay.send("I want a to-do app") and len(calls) == 2
