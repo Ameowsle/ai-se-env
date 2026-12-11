@@ -9,13 +9,13 @@ Rules:
 
 | | Criterion | What we will show | Where | Status |
 |---|---|---|---|---|
-| C1 | Phases beyond coding | Putzplan-Roulette from a one-line description through P1 to P7: questions asked, diagrams, tests running, deployment started | `C1-end-to-end.md`, `showcases/` | open |
-| C2 | Alignment under change | Three changes: a requirement (small), a design element (medium), a hand edit of the code (larger). For each: the ticket, the impact analysis, the files that changed, tests and drift check afterwards. Plus where propagation failed. | `C2-changes.md`, `showcases/*/tickets/` | open |
-| C3 | Usability | The developer's path through the UI, what we changed after trying it ourselves | `C3-workflow.md`, live demo | open |
+| C1 | Phases beyond coding | Putzplan-Roulette from a one-line description through P1 to P7: questions asked, diagrams, tests running, deployment started | `C1-end-to-end.md`, `showcases/` | done |
+| C2 | Alignment under change | Three changes: a requirement (small), a design element (medium), a hand edit of the code (larger). For each: the ticket, the impact analysis, the files that changed, tests and drift check afterwards. Plus where propagation failed. | `C2-changes.md`, `showcases/*/tickets/` | done |
+| C3 | Usability | The developer's path through the UI, what we changed after trying it ourselves | `C3-workflow.md`, live demo | done |
 | C4 | Agent architecture | Agents, tools, LLM and artefact flow | [docs/architecture.md](../docs/architecture.md) | draft |
-| C5 | Developer connected to the code | One requirement followed to its use case, class, source file and test in the Trace tab, and back from a file to its requirement | `C5-trace.md`, `showcases/*/trace.json` | open |
-| C6 | End to end and scalability | Small, medium and larger side by side: requirements, classes, files, tests, LLM calls, manual interventions, what broke | `C6-scaling.md` | open |
-| C7 | Artefact quality | A bug injected by hand, the generated test that catches it, the analysis, the fix, the green re-run. Our own critique of sample requirements, diagrams and tests. | `C7-quality.md` | open |
+| C5 | Developer connected to the code | One requirement followed to its use case, class, source file and test in the Trace tab, and back from a file to its requirement | `C5-trace.md`, `showcases/*/trace.json` | done |
+| C6 | End to end and scalability | Small, medium and larger side by side: requirements, classes, files, tests, LLM calls, manual interventions, what broke | `C6-scaling.md` | done |
+| C7 | Artefact quality | A bug injected by hand, the generated test that catches it, the analysis, the fix, the green re-run. Our own critique of sample requirements, diagrams and tests. | `C7-quality.md` | done |
 
 ## How the evidence is produced
 `PYTHONPATH=src python -m aise.runner demo/<showcase>.txt --fresh` takes a showcase through P1 to P7 with the real
