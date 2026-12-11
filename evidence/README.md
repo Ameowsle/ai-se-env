@@ -9,13 +9,13 @@ Rules:
 
 | | Criterion | What we will show | Where | Status |
 |---|---|---|---|---|
-| C1 | Phases beyond coding | Putzplan-Roulette from a one-line description through P1 to P7: questions asked, diagrams, tests running, deployment started | [C1-end-to-end.md](C1-end-to-end.md), `showcases/` | partly: P1 to P3 run with the real model on 2026-12-04, P4 to P7 open |
-| C2 | Alignment under change | Three changes: a requirement (small), a design element (medium), a hand edit of the code (larger). For each: the ticket, the impact analysis, the files that changed, tests and drift check afterwards. Plus where propagation failed. | `C2-changes.md`, `showcases/*/tickets/` | open |
+| C1 | Phases beyond coding | Putzplan-Roulette from a one-line description through P1 to P7: questions asked, diagrams, tests running, deployment started | [C1-end-to-end.md](C1-end-to-end.md), `showcases/1-putzplan/run-log.md` | done: all three showcases ran P1 to P7 with the real model on 2026-12-11 (run logs); C1 file covers the first P1 to P3 run |
+| C2 | Alignment under change | A new requirement (Putzplan), a design change (WG-Kasse), a hand edit plus a bug ticket (Bingo): ticket, impact analysis, changed files, diff, tests and drift afterwards | [C2-alignment.md](C2-alignment.md), `showcases/*/tickets/` | done (2026-12-11) |
 | C3 | Usability | The developer's path through the UI, what we changed after trying it ourselves | `C3-workflow.md`, live demo | open |
 | C4 | Agent architecture | Agents, tools, LLM and artefact flow | [docs/architecture.md](../docs/architecture.md) | draft |
 | C5 | Developer connected to the code | One requirement followed to its use case, class, source file and test in the Trace tab, and back from a file to its requirement | `C5-trace.md`, `showcases/*/trace.json` | open |
-| C6 | End to end and scalability | Small, medium and larger side by side: requirements, classes, files, tests, LLM calls, manual interventions, what broke | `C6-scaling.md` | open |
-| C7 | Artefact quality | A bug injected by hand, the generated test that catches it, the analysis, the fix, the green re-run. Our own critique of sample requirements, diagrams and tests. | `C7-quality.md` | open |
+| C6 | End to end and scalability | Small, medium and larger side by side: requirements, classes, files, tests, LLM calls, manual interventions, what broke | [C6-scaling.md](C6-scaling.md), `showcases/*/stats.json` | done (2026-12-11) |
+| C7 | Artefact quality | A real bug found by generated tests, injected bugs caught, analysed and fixed, mutation scores with the bugs no test catches | [C7-quality.md](C7-quality.md), `showcases/*/tests/mutation-report.md` | done for tests (2026-12-11); critique of sample requirements and diagrams still open |
 
 ## How the evidence is produced
 `PYTHONPATH=src python -m aise.runner demo/<showcase>.txt --fresh` takes a showcase through P1 to P7 with the real
