@@ -36,6 +36,7 @@ CLS-Name, file paths).
 
 
 def build_agent() -> Agent:
-    # No tools, as for the TestAnalyst (D37): with tools and a structured answer, DeepSeek sometimes answered with
-    # nothing usable (D38). The prompt carries the code and the traceability matrix instead.
+    # No read tools, as for the TestAnalyst (D37): with tools and a structured answer, DeepSeek sometimes answered
+    # with nothing usable (D38). The prompt carries the code and the traceability matrix instead. The orchestrator
+    # adds the submit tool `submit_impact_analysis`, which checks the analysis for placeholders (D40).
     return Agent(name="MaintenanceAgent", instructions=INSTRUCTIONS, model=get_model(), output_type=ImpactAnalysis)

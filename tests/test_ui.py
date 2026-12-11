@@ -15,6 +15,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setenv("AISE_SHOWCASES_DIR", str(tmp_path))
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("AISE_MOCK", "0")
+    monkeypatch.setenv("AISE_SELF_CHECK", "0")      # the scripted agents stand in for plain answers (D40 has its own tests)
     return Orchestrator("demo", get_settings())
 
 

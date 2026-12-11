@@ -54,6 +54,7 @@ def build_agent() -> Agent:
 
 
 def build_analyst() -> Agent:
-    # No tools: with a tool and a structured answer, DeepSeek kept calling the tool until the turn limit or answered
-    # with text that was not the expected JSON (third real runs, D37). The prompt carries the files instead.
+    # No read tool: with a tool and a structured answer, DeepSeek kept calling the tool until the turn limit or
+    # answered with text that was not the expected JSON (third real runs, D37). The prompt carries the files instead.
+    # The orchestrator adds the submit tool `submit_analysis`, which runs the tests with the proposed fix (D40).
     return Agent(name="TestAnalyst", instructions=ANALYSIS_INSTRUCTIONS, model=get_model(), output_type=FailureAnalysis)

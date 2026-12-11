@@ -13,12 +13,14 @@ import json
 import re
 import time
 from enum import StrEnum
+from pathlib import Path
 from types import SimpleNamespace
 
 from agents import Agent, AgentsException, ModelBehaviorError, Runner
 from pydantic import BaseModel, Field
 
-from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
+from .agents import coder, deployer, design, maintenance, requirements, reviewer, selfcheck, tester
+from .agents.selfcheck import MAX_SUBMISSIONS, SelfCheck
 from .config import Settings, get_settings
 from .llm import model_session
 from .tools import deploy_check, mutation
@@ -59,6 +61,7 @@ def implements(text: str) -> list[str]:
 
 
 TEST_FN = re.compile(r"^\s*def (test_req_(\d+)_\w*)", re.M)
+ANY_TEST_FN = re.compile(r"^\s*def (test_\w+)", re.M)
 # The one-click actions of the UI send these fixed texts. The demo runner sends the same ones, so a recorded run
 # replays in mock mode whether it was clicked or scripted.
 QUICK = {
@@ -340,14 +343,40 @@ class Orchestrator:
         failing_files = sorted({c.file for c in report.cases if c.outcome in ("failed", "error")})
         failing_files += [f for f in self.ws.files("tests", "conftest.py") if f not in failing_files]
         tests = "\n\n".join(f"### {f}\n{self.ws.read(f)}" for f in failing_files if self.ws.read(f))
-        a = self._run(tester.build_analyst(), _sec("pytest output", _shorten(report.output)) + self._ctx(code=True)
-                      + (_sec("Failing test files and conftest", tests) if tests else ""))
+        a, sc = self._produce(tester.build_analyst(), _sec("pytest output", _shorten(report.output))
+                              + self._ctx(code=True) + (_sec("Failing test files and conftest", tests) if tests else ""),
+                              "submit_analysis", "runs the tests with the proposed fix in a copy of the project",
+                              lambda x: self._fix_problems(x, report))
         if _blank(a.cause) and _blank(a.message):
             self.state.pending_fix = []
             return "⚠️ The TestAnalyst gave no usable answer, even when asked twice. Analyse again, or fix it by hand."
         self.state.pending_fix = [f.model_dump() for f in a.fix if not _blank(f.content)]
         files = ", ".join(f["path"] for f in self.state.pending_fix) or "none"
-        return f"**Cause ({a.culprit}):** {a.cause}\n\n{a.message}\n\nProposed changes: {files}. Apply the fix to re-run the tests."
+        return (f"**Cause ({a.culprit}):** {a.cause}\n\n{a.message}\n\nProposed changes: {files}. Apply the fix to "
+                "re-run the tests." + (f"\n\n{sc.summary(list_problems=True)}" if sc else ""))
+
+    def _fix_problems(self, a, before: TestReport) -> list[str]:
+        """submit_analysis: the proposed fix is applied to a temporary copy of the project and the tests run there,
+        so the TestAnalyst sees whether its fix works before the developer does (P5: propose a fix, re-run)."""
+        problems = []
+        if _blank(a.cause) or _blank(a.message):
+            problems.append("`cause` and `message` must explain the failure in plain words")
+        fix = {f.path.strip(): f.content for f in a.fix if not _blank(f.content)}
+        if not fix:
+            if a.culprit != "requirement":
+                problems.append(f"you blame the {a.culprit} but propose no change: return the complete new content of "
+                                "every file to change")
+            return problems
+        with self.ws.sandbox(fix) as root:
+            after = run_pytest(root)
+        if after.broken:
+            problems.append(f"with your fix no test runs any more: {explain(after)}")
+        elif not after.ok:
+            still = after.failing()
+            worse = f" (before your fix {before.passed} passed)" if _worse(after, before) else ""
+            problems.append(f"with your fix {after.passed} test(s) pass and {len(still)} still fail{worse}: "
+                            f"{', '.join(still[:8])}. pytest output:\n{_shorten(after.output, 3000)}")
+        return problems
 
     @action
     def apply_fix(self) -> str:
@@ -587,6 +616,8 @@ class Orchestrator:
             "tickets": self.state.ticket_count,
             "LLM calls": len(calls),
             "failed LLM calls": sum(1 for c in calls if c.get("error")),
+            "self-checks": sum(1 for c in calls if c.get("submissions")),          # D40
+            "self-checks with a second answer": sum(1 for c in calls if c.get("submissions", 0) >= 2),
             "LLM seconds": round(sum(c.get("seconds", 0) for c in calls)),
             "tokens": sum(c.get("input_tokens", 0) + c.get("output_tokens", 0) for c in calls),
         }
@@ -597,9 +628,10 @@ class Orchestrator:
                           if m.phase == Phase.REQUIREMENTS) if history else text
         agent = requirements.build_agent()
         prompt = _sec("Conversation", convo) + _sec("Current requirements.md", self.ws.read("requirements.md"))
-        r = self._run(agent, prompt)
+        r, sc = self._produce(agent, prompt, "submit_requirements", "complete list, unique ids",
+                              lambda a: self._requirements_problems(a, text))
         points = len(NUMBERED.findall(text))
-        if r.requirements and len(r.requirements) < points:
+        if self._may_correct(sc) and r.requirements and len(r.requirements) < points:
             # Seen with DeepSeek: "full list below" with 1 requirement for 5 numbered answers. Asked again once.
             r = self._run(agent, prompt + _sec("Check", f"Your list has {len(r.requirements)} requirement(s), but the "
                                                f"developer's last message has {points} numbered points. Return the "
@@ -613,14 +645,33 @@ class Orchestrator:
             out.append("**Questions:**\n" + "\n".join(f"{i}. {q}" for i, q in enumerate(r.questions, 1)))
         if r.assumptions:
             out.append("**Assumptions:**\n" + "\n".join(f"- {a}" for a in r.assumptions))
+        if sc:
+            out.append(sc.summary(list_problems=True))
         return "\n\n".join(out)
+
+    def _requirements_problems(self, r, text: str) -> list[str]:
+        """submit_requirements: a message for the developer, a complete list (D35), unique ids."""
+        problems = []
+        if _blank(r.message):
+            problems.append("`message` is empty: tell the developer in one or two sentences what you did")
+        points = len(NUMBERED.findall(text))
+        if r.requirements and len(r.requirements) < points:
+            problems.append(f"your list has {len(r.requirements)} requirement(s), but the developer's last message has "
+                            f"{points} numbered points: return the complete list, every point leads to at least one "
+                            "requirement")
+        ids = [q.id for q in r.requirements]
+        if dup := sorted({i for i in ids if ids.count(i) > 1}):
+            problems.append(f"requirement ids used more than once: {', '.join(dup)}")
+        return problems
 
     def _design(self, text: str) -> str:
         """P2/P3. A question changes nothing; a change is written, checked and corrected at most once."""
         agent = design.build_agent()
         before = self._design_files()
         history = _sec("Recent conversation", self._history((Phase.DESIGN, Phase.REFINEMENT), agent.name, text))
-        r = self._run(agent, self._ctx(design=True) + history + _sec("Developer", text))
+        r, sc = self._produce(agent, self._ctx(design=True) + history + _sec("Developer", text), "submit_design",
+                              "Mermaid structure, sequence calls against the class diagram, requirement coverage",
+                              self._design_proposal_problems)
         if r.action == "answer" or not (r.diagrams or r.removed):
             return f"{r.message}\n\n{UNCHANGED}"
 
@@ -628,7 +679,7 @@ class Orchestrator:
         self._write_design(r)
         problems, corrected, failed = self._check_design(), False, ""
         self.state.design_problems = problems      # recorded now: the correction call below may fail
-        if problems:
+        if problems and self._may_correct(sc):
             fix = ("An automatic check found these problems in your design. Fix them and return the "
                    "complete design (action update).\n" + "\n".join(f"- {p}" for p in shorten(problems)))
             try:
@@ -649,11 +700,14 @@ class Orchestrator:
         if r.changes:
             out.append("**Changes:**\n" + "\n".join(f"- {c}" for c in r.changes))
         out += [f"**Rationale:**\n{r.rationale}", _check_summary(problems, corrected)]
+        if sc:
+            out.append(sc.summary())
         if failed:
             out.append(failed)
         return "\n\n".join(out)
 
-    def _write_design(self, r) -> None:
+    def _merged_design(self, r) -> tuple[dict, dict[str, str]]:
+        """The design as it is after this answer, without writing it: design/index.json and every diagram's text."""
         for d in r.diagrams:                 # seen in a real run: ids like "design/classes.mmd" -> design/design/...
             d.id = _diagram_id(d.id)
         index = self._design_index()
@@ -665,14 +719,30 @@ class Orchestrator:
         for rid in (_diagram_id(x) for x in r.removed):
             if rid not in new:
                 merged.pop(rid, None)
-        for gone in old.keys() - merged.keys():
+        texts = {i: self.ws.read(f"design/{i}.mmd") for i in merged}
+        texts.update({d.id: d.mermaid.strip() + "\n" for d in r.diagrams})
+        elements = [e.model_dump() for e in r.elements] or index["elements"]
+        return {"diagrams": list(merged.values()), "elements": elements}, texts
+
+    def _write_design(self, r) -> None:
+        old = {d["id"] for d in self._design_index()["diagrams"]}
+        index, texts = self._merged_design(r)
+        for gone in old - {d["id"] for d in index["diagrams"]}:
             (self.ws.root / f"design/{gone}.mmd").unlink(missing_ok=True)
         for d in r.diagrams:
-            self.ws.write(f"design/{d.id}.mmd", d.mermaid.strip() + "\n")
-        elements = [e.model_dump() for e in r.elements] or index["elements"]
-        self.ws.write("design/index.json",
-                      json.dumps({"diagrams": list(merged.values()), "elements": elements}, indent=2) + "\n")
+            self.ws.write(f"design/{d.id}.mmd", texts[d.id])
+        self.ws.write("design/index.json", json.dumps(index, indent=2) + "\n")
         self._relink_design()
+
+    def _design_proposal_problems(self, r) -> list[str]:
+        """submit_design: the design check (D16) on the design as it would be after this answer. A question
+        (action answer) changes nothing, so there is nothing to check."""
+        if r.action == "answer" or not (r.diagrams or r.removed):
+            return []
+        index, texts = self._merged_design(r)
+        req_ids = [q["id"] for q in parse_requirements(self.ws.read("requirements.md"))]
+        return check_design([(d["id"], d["kind"], texts.get(d["id"], "")) for d in index["diagrams"]],
+                            index["elements"], req_ids)
 
     def _write_rationale(self, rationale: str, fresh: bool) -> None:
         old = "" if fresh else self.ws.read("design/rationale.md")
@@ -736,10 +806,12 @@ class Orchestrator:
         Drift counts as a problem only when the code has to follow the design; otherwise the developer chooses
         the direction of the repair (D6)."""
         agent = coder.build_agent()
-        r = self._run(agent, self._ctx(design=True, code=True) + _sec("Developer", text))
+        what = "syntax, `# Implements:` lines" + (", class diagram" if follow_design else "")
+        r, sc = self._produce(agent, self._ctx(design=True, code=True) + _sec("Developer", text), "submit_code", what,
+                              lambda a: self._code_proposal_problems(a, follow_design))
         written = self._write_code(r)
         problems, corrected = self._code_problems(written, follow_design), False
-        if problems:
+        if problems and self._may_correct(sc):
             fix = ("An automatic check found these problems in your code. Fix them and return every file you "
                    "change.\n" + "\n".join(f"- {p}" for p in shorten(problems)))
             try:
@@ -759,6 +831,8 @@ class Orchestrator:
         if not follow_design and not (drift := self._drift()).in_sync:
             check += ("\n\n⚠️ Code and class diagram differ; update the design from the code, or the code from "
                       "the design:\n" + drift.summary())
+        if sc:
+            check += f"\n\n{sc.summary()}"
         return f"{r.message}\n\n**Files:** {', '.join(written) or 'none'}\n\n{check}\n\nRun: `{self.state.run_command}`"
 
     def _write_code(self, r) -> list[str]:
@@ -774,25 +848,38 @@ class Orchestrator:
         self._relink_code()
         return written
 
-    def _code_problems(self, written: list[str], follow_design: bool) -> list[str]:
-        """Plain code, no LLM: does the code parse, is every file linked to the trace, does it match the design?"""
-        problems = syntax_errors(self.ws.root, self.ws.files("src", "*.py"))
+    def _code_problems(self, written: list[str], follow_design: bool, root: Path | None = None) -> list[str]:
+        """Plain code, no LLM: does the code parse, is every file linked to the trace, does it match the design?
+        `root` is the project, or a temporary copy with an agent's proposal (D40)."""
+        root = root or self.ws.root
+        py = sorted(p.relative_to(root).as_posix() for p in (root / "src").rglob("*.py") if "__pycache__" not in p.parts)
+        problems = syntax_errors(root, py)
         problems += [f"{f} has no `# Implements:` comment, so it is not linked to a requirement or class"
                      for f in written if f.endswith(".py") and not f.endswith("__init__.py")
-                     and not IMPLEMENTS.search(self.ws.read(f))]
-        drift = self._drift()
+                     and not IMPLEMENTS.search((root / f).read_text(encoding="utf-8"))]
+        drift = detect_drift(self._drift_diagrams(), root / "src")
         if follow_design and not drift.in_sync and self.ws.files("design", "*.mmd"):
             problems += [f"code differs from the class diagram: {line}" for line in drift.summary().splitlines()]
         return problems
 
+    def _code_proposal_problems(self, r, follow_design: bool) -> list[str]:
+        """submit_code: the code check (D23) on a temporary copy of the project with the proposed files."""
+        files = {_place(f.path, "src"): f.content for f in r.files}
+        with self.ws.sandbox(files) as root:
+            if (root / "src/app").exists() and not (root / "src/app/__init__.py").exists():
+                (root / "src/app/__init__.py").write_text("", encoding="utf-8")     # as _write_code does
+            return self._code_problems(sorted(files), follow_design, root)
+
     def _tests(self, text: str) -> str:
         current = self.ws.snapshot("tests", "test_*.py") if self.ws.files("tests", "test_*.py") else ""
-        r = self._run(tester.build_agent(), self._ctx(design=True, code=True)
-                      + (_sec("Current tests", current) if current else "") + _sec("Developer", text))
+        r, sc = self._produce(tester.build_agent(), self._ctx(design=True, code=True)
+                              + (_sec("Current tests", current) if current else "") + _sec("Developer", text),
+                              "submit_tests", "test names linked to requirements; pytest collects and starts them",
+                              self._test_proposal_problems)
         for f in r.files:
             self.ws.write(_place(f.path, "tests"), f.content)
-        if not any(TEST_FN.search(self.ws.read(f)) or "def test_" in self.ws.read(f)
-                   for f in self.ws.files("tests", "test_*.py")):
+        if self._may_correct(sc) and not any(TEST_FN.search(self.ws.read(f)) or "def test_" in self.ws.read(f)
+                                             for f in self.ws.files("tests", "test_*.py")):
             # Seen with DeepSeek: only a conftest.py. Asked again once, like the other checks.
             agent_note = "Your answer contained no test function in a tests/test_*.py file. Return the test files."
             r = self._run(tester.build_agent(), self._ctx(design=True, code=True)
@@ -801,17 +888,44 @@ class Orchestrator:
             for f in r.files:
                 self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
-        return f"{r.message}\n\n" + self._run_tests()
+        return f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
+
+    def _test_proposal_problems(self, suite) -> list[str]:
+        """submit_tests: are there tests, do they parse, is every test named after its requirement (the trace links
+        tests only by name, D5), and can pytest collect and start them? A failing assertion is no problem here:
+        the test may have found a bug in the code."""
+        files = {_place(f.path, "tests"): f.content for f in suite.files}
+        with self.ws.sandbox(files) as root:
+            tests = sorted(p.relative_to(root).as_posix() for p in (root / "tests").rglob("test_*.py")
+                           if "__pycache__" not in p.parts)
+            if not any("def test_" in (root / t).read_text(encoding="utf-8") for t in tests):
+                return ["there is no test function in a tests/test_*.py file: return the test files"]
+            if problems := syntax_errors(root, sorted(files)):
+                return problems
+            unlinked = [n for path, content in files.items() if path.endswith(".py")
+                        for n in ANY_TEST_FN.findall(content) if not TEST_FN.search(f"def {n}")]
+            if unlinked:
+                problems.append(f"{len(unlinked)} test(s) are not named test_req_<n>_<what>, so they are linked to no "
+                                f"requirement: {', '.join(unlinked[:8])}" + (" ..." if len(unlinked) > 8 else ""))
+            report = run_pytest(root)
+            if report.broken:
+                problems.append(f"pytest cannot run the tests: {explain(report)}")
+            elif errored := [c.name for c in report.cases if c.outcome == "error"]:
+                problems.append(f"{len(errored)} test(s) cannot start (an error in a fixture, the setup or an import, "
+                                f"not a failed assertion): {', '.join(errored[:8])}")
+        return problems
 
     def _deploy(self, text: str) -> str:
         """P6. The static deployment check runs afterwards; problems go back to the DeployerAgent once."""
         agent = deployer.build_agent()
         ctx = (self._ctx(design=True, code=True) + _sec("Run command from the CoderAgent", self.state.run_command)
                + _sec("Current deployment", self.ws.snapshot("deploy")))
-        r = self._run(agent, ctx + _sec("Developer", text))
+        r, sc = self._produce(agent, ctx + _sec("Developer", text), "submit_deployment",
+                              "COPY sources and compose paths exist, scripts parse, a start command",
+                              self._deploy_proposal_problems)
         self._write_deploy(r)
         problems, corrected = self.deployment_problems(), False
-        if problems:
+        if problems and self._may_correct(sc):
             fix = "An automatic check found these problems. Fix them and return all files.\n" + "\n".join(
                 f"- {p}" for p in problems)
             try:
@@ -825,7 +939,14 @@ class Orchestrator:
         tried = " after one automatic correction" if corrected else ""
         check = (f"✅ Deployment check passed{tried}. Start the app to see it run." if not problems else
                  f"⚠️ Deployment check: {len(problems)} problem(s) remain{tried}.\n" + "\n".join(f"- {p}" for p in problems))
+        if sc:
+            check += f"\n\n{sc.summary()}"
         return f"{r.message}\n\n**How to run:**\n{r.how_to_run}\n\n{check}"
+
+    def _deploy_proposal_problems(self, r) -> list[str]:
+        """submit_deployment: the deployment check (D23) on a temporary copy of the project with the proposed files."""
+        with self.ws.sandbox({_place(f.path, "deploy"): f.content for f in r.files}) as root:
+            return deploy_check.check_deployment(root)
 
     def _write_deploy(self, r) -> None:
         for f in r.files:
@@ -844,8 +965,9 @@ class Orchestrator:
             self.state.ticket_count += 1
             tid, full = f"TICKET-{self.state.ticket_count}", text
         self.graph.add(tid, "ticket", full[:60])
-        a = self._run(maintenance.build_agent(), _sec("Ticket", full) + self._ctx(design=True, code=True)
-                      + _sec("Traceability matrix", self._matrix_text()))
+        a, sc = self._produce(maintenance.build_agent(), _sec("Ticket", full) + self._ctx(design=True, code=True)
+                              + _sec("Traceability matrix", self._matrix_text()), "submit_impact_analysis",
+                              "a plan or a question, no placeholders", self._impact_problems)
         a.changes = [c for c in a.changes if not _blank(c.description)]
         if _blank(a.summary) or not (a.changes or a.questions):
             self.state.pending_ticket = {"id": tid, "text": full, "analysis": {**a.model_dump(), "changes": []}}
@@ -862,7 +984,24 @@ class Orchestrator:
         self.state.pending_ticket = {"id": tid, "text": full, "analysis": a.model_dump()}
         q = ("\n\n**Questions:**\n" + "\n".join(f"- {x}" for x in a.questions)) if a.questions else ""
         nxt = "Answer the questions here, or apply the ticket" if a.questions else "Apply the ticket"
-        return f"{tid}: {a.summary}\n\n{plan}{q}\n\n{a.message}\n\n{nxt} to propagate the changes."
+        checked = f"\n\n{sc.summary(list_problems=True)}" if sc else ""
+        return f"{tid}: {a.summary}\n\n{plan}{q}\n\n{a.message}{checked}\n\n{nxt} to propagate the changes."
+
+    def _impact_problems(self, a) -> list[str]:
+        """submit_impact_analysis: a plan or a question, and no placeholders (seen in real runs: "..." as the
+        whole analysis, "REQ-..." as ids, D35)."""
+        problems = []
+        if _blank(a.summary) or _blank(a.message):
+            problems.append("`summary` and `message` must say in plain words what the ticket changes")
+        if not (a.changes or a.questions):
+            problems.append("name the artefacts that change (requirements, design, code, tests, deployment, in this "
+                            "order), or ask the developer a question")
+        if empty := [c.artefact for c in a.changes if _blank(c.description)]:
+            problems.append(f"changes without a description: {', '.join(empty)}")
+        if bad := [i for c in a.changes for i in c.ids if _blank(i) or "..." in i or "…" in i]:
+            problems.append(f"placeholder ids: {', '.join(bad)}. Use the exact ids from the traceability matrix, or "
+                            "the id a new element will get")
+        return problems
 
     # ------------------------------------------------------------------ helpers
     def _ctx(self, design: bool = False, code: bool = False) -> str:
@@ -994,11 +1133,65 @@ class Orchestrator:
         self._log_call(agent.name, start, result.context_wrapper.usage)
         return output
 
-    def _log_call(self, agent: str, start: float, usage, error: str = "") -> None:
+    def _produce(self, agent: Agent, prompt: str, tool: str, what: str, check) -> tuple:
+        """An agent's answer and its self-check. With self-checks on (D40), the agent hands its answer in through
+        `tool`, which runs `check` on it and gives the problems back, and the agent may answer once more. When that
+        run gives nothing usable (an error, plain text, an empty answer), or self-checks are off, the agent
+        answers without a tool (D37), and the caller corrects once as before. Returns (answer, SelfCheck or None)."""
+        if self.settings.self_check and (sc := self._run_checked(agent, prompt, tool, what, check)):
+            return sc.answer, sc
+        return self._run(agent, prompt), None
+
+    @staticmethod
+    def _may_correct(sc: SelfCheck | None) -> bool:
+        """At most MAX_SUBMISSIONS checked answers per artefact: in the agent's own tool loop, or, when that did not
+        run, one answer and the orchestrator's one correction (D16, D23)."""
+        return sc is None or sc.attempts < MAX_SUBMISSIONS
+
+    def _run_checked(self, agent: Agent, prompt: str, tool: str, what: str, check) -> SelfCheck | None:
+        """Run an agent that hands in its answer through a submit tool (D40). Cached like _run; None when the run
+        gave no usable answer, so that the caller falls back to a plain run."""
+        self._last_agent = agent.name
+        key = hashlib.sha256(f"{agent.name}\n{self.settings.model}\n{prompt}\n{tool}".encode()).hexdigest()[:20]
+        path = self.settings.cache_dir / f"{agent.name}-{key}-checked.json"
+        if self.settings.mock:          # not recorded with a self-check: _run replays the plain answer, if any
+            if not path.exists():
+                return None
+            return SelfCheck.replay(json.loads(path.read_text())["self_check"], agent.output_type, check, tool, what)
+        sc = SelfCheck(check=check, tool=tool, what=what)
+        checked = selfcheck.with_submit_tool(agent, tool, what)
+        start = time.monotonic()
+
+        async def once():
+            async with model_session() as model:
+                return await Runner.run(checked.clone(model=model), prompt, context=sc, max_turns=MAX_SUBMISSIONS + 2)
+
+        usage, error = None, ""
+        try:
+            result = asyncio.run(once())
+            usage = result.context_wrapper.usage
+            if not sc.submissions and isinstance(result.final_output, str):
+                selfcheck.accept_text(sc, agent.output_type, result.final_output)   # answered without the tool
+        except Exception as e:  # noqa: BLE001  any failure: the plain run is the fallback, so nothing is lost
+            error = type(e).__name__
+            run = getattr(e, "run_data", None)
+            usage = run.context_wrapper.usage if run else None
+            if isinstance(e, AgentsException):
+                self._keep_failed(agent.name, key, e)
+        self._log_call(agent.name, start, usage, error, submissions=sc.attempts)
+        if not sc.submissions or _empty(sc.answer):
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"agent": agent.name, "prompt": prompt, "self_check": sc.record()}, indent=2))
+        return sc
+
+    def _log_call(self, agent: str, start: float, usage, error: str = "", submissions: int | None = None) -> None:
         """One line per LLM call in llm_calls.jsonl, for the comparison of the showcases (C6)."""
         call = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "agent": agent, "phase": str(self.state.phase),
                 "seconds": round(time.monotonic() - start, 1), "requests": getattr(usage, "requests", 0),
                 "input_tokens": getattr(usage, "input_tokens", 0), "output_tokens": getattr(usage, "output_tokens", 0)}
+        if submissions is not None:
+            call["submissions"] = submissions       # answers handed in through the submit tool (D40)
         if error:
             call["error"] = error
         with (self.ws.root / "llm_calls.jsonl").open("a", encoding="utf-8") as log:
