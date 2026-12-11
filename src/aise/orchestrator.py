@@ -839,8 +839,8 @@ class Orchestrator:
             self.state.ticket_count += 1
             tid, full = f"TICKET-{self.state.ticket_count}", text
         self.graph.add(tid, "ticket", full[:60])
-        a = self._run(maintenance.build_agent(self.ws, self.graph.impact),
-                      _sec("Ticket", full) + self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src"))))
+        a = self._run(maintenance.build_agent(), _sec("Ticket", full) + self._ctx(design=True, code=True)
+                      + _sec("Traceability matrix", self._matrix_text()))
         a.changes = [c for c in a.changes if not _blank(c.description)]
         if _blank(a.summary) or not (a.changes or a.questions):
             self.state.pending_ticket = {"id": tid, "text": full, "analysis": {**a.model_dump(), "changes": []}}
@@ -867,9 +867,15 @@ class Orchestrator:
             out += _sec("Current design elements", "\n".join(
                 f"- {e['id']} ({e['kind']}) {e['name']}: realizes {', '.join(e['realizes']) or 'nothing'}"
                 for e in self._design_index()["elements"]))
-        if code:
-            out += _sec("Current code", self.ws.snapshot("src", "*.py"))
+        if code:      # every source file, the front end too: an agent that never saw app.js rewrites it (D38)
+            out += _sec("Current code", "\n\n".join(f"### {f}\n```\n{self.ws.read(f)}\n```"
+                                                      for f in self._source_files()))
         return out
+
+    def _matrix_text(self) -> str:
+        """The traceability matrix as text, one requirement per line, for the MaintenanceAgent."""
+        return "\n".join(f"- {r['id']}: design {', '.join(r['design']) or '-'}; files {', '.join(r['files']) or '-'}; "
+                         f"tests {', '.join(t.split('::')[-1] for t in r['tests']) or '-'}" for r in self.graph.matrix())
 
     def _green(self) -> SimpleNamespace:
         """Run the tests now; ok if they all pass. Bug injection and the mutation check need this baseline."""

@@ -15,7 +15,7 @@ from aise.agents.design import DesignElement, DesignResult, Diagram
 from aise.agents.maintenance import ArtefactChange, ImpactAnalysis
 from aise.agents.requirements import RequirementItem, RequirementsResult
 from aise.agents.reviewer import DesignReview, Finding
-from aise.agents import tester
+from aise.agents import maintenance, tester
 from aise.agents.tester import FailureAnalysis, TestFile, TestSuite
 from aise.config import Settings
 from aise.orchestrator import HAND_EDIT, QUICK, Orchestrator, Phase, _check_summary
@@ -483,6 +483,20 @@ def test_the_analyst_gets_the_conftest_in_its_prompt_and_has_no_tool(tested, scr
     script.add("TestAnalyst", FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.", fix=[]))
     assert "Inverted comparison." in tested.analyse_failures()
     assert "def shared_store" in script.calls("TestAnalyst")[-1]
+
+
+def test_the_maintenance_agent_sees_all_code_and_the_matrix_and_has_no_tool(tested, script):
+    # Third real runs: the MaintenanceAgent (tools plus a structured answer) gave an empty analysis twice. And no
+    # agent saw the front end: the Bingo ticket rewrote app.js from scratch.
+    assert maintenance.build_agent().tools == []
+    tested.edit_file("src/app/static/app.js", "// Implements: REQ-1\nfunction addItem() {}\n")
+    tested.goto(Phase.MAINTENANCE)
+    script.add("MaintenanceAgent", ImpactAnalysis(kind="bug", summary="Items get lost.", questions=["Which?"],
+                                                  message="Tell me more.", changes=[]))
+    tested.send("Items get lost")
+    prompt = script.calls("MaintenanceAgent")[-1]
+    assert "function addItem()" in prompt and "class TodoList" in prompt
+    assert "- REQ-1: design " in prompt and "test_req_1_add_item" in prompt and "src/app/static/app.js" in prompt
 
 
 def test_a_phase_without_its_artefacts_cannot_be_approved(orch, script):
