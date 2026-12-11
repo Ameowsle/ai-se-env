@@ -1,0 +1,16 @@
+flowchart LR
+    User((Flatmate))
+    subgraph APP["Flatmate Expense App"]
+        UC1(["UC-1: Select current user"])
+        UC2(["UC-2: Create expense"])
+        UC3(["UC-3: View expenses"])
+        UC4(["UC-4: Delete expense"])
+        UC5(["UC-5: View balances"])
+        UC6(["UC-6: View settle-up suggestions"])
+    end
+    User --> UC1
+    User --> UC2
+    User --> UC3
+    User --> UC4
+    User --> UC5
+    User --> UC6

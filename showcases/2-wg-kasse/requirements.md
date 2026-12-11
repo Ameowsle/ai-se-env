@@ -1,0 +1,34 @@
+# Requirements
+
+- **REQ-1** (functional, must): The system shall consist of three components: a plain HTML/JavaScript web front end, a JSON HTTP API implemented in Python using only the standard library (http.server), and a SQLite database file.
+- **REQ-2** (functional, must): The system shall be started by a single documented command that launches the Python HTTP server, serves both the static front-end files and the JSON API on the same local port, and creates the SQLite database file if it does not exist.
+- **REQ-3** (functional, must): The system shall require no login, password, session, or cookie; no authentication mechanism shall be present in v1.
+- **REQ-4** (functional, must): The system shall store the flatmate roster (4 to 6 people) in the SQLite database, pre-populated at setup, and shall expose it via a read-only API endpoint returning each flatmate's id and name.
+- **REQ-5** (functional, must): The system shall not provide any UI or API for adding, renaming, or removing flatmates in v1.
+- **REQ-6** (functional, must): The front end shall let the current user select their own name from the stored flatmate roster, and the selected name shall be used as the default payer when creating an expense.
+- **REQ-7** (functional, must): The system shall let a user create an expense by providing a payer (one of the flatmates), an amount in CHF greater than zero, a non-empty description, a date, and a non-empty set of flatmates who share the expense.
+- **REQ-8** (functional, must): The system shall split every expense equally among exactly the flatmates selected as sharers, so each sharer's share is the expense amount divided by the number of sharers.
+- **REQ-9** (functional, must): The system shall store monetary amounts as integer Rappen (1 CHF = 100 Rappen) so that no floating-point rounding error is introduced.
+- **REQ-10** (functional, must): When an amount in Rappen is not evenly divisible by the number of sharers, the system shall distribute the remainder of 1 Rappen to the earliest sharers in the flattened sharer ordering, and the sum of all shares shall always equal the expense amount exactly.
+- **REQ-11** (functional, must): The system shall accept the payer as either a sharer or a non-sharer of the same expense (e.g. one flatmate paying for others).
+- **REQ-12** (functional, must): The API shall reject an invalid expense request (missing or non-existent payer, amount of zero or less, empty description, missing or malformed date, empty sharer list, or unknown sharer) with HTTP 400 and a JSON error message, and shall not persist the expense.
+- **REQ-13** (functional, must): The system shall persist each created expense in the SQLite database with a unique id, and shall return the created expense, including its id, as JSON.
+- **REQ-14** (functional, must): The system shall expose a JSON API endpoint that returns all stored expenses, each with its id, payer, amount, description, date, and sharer list.
+- **REQ-15** (functional, should): The front end shall display the list of stored expenses ordered by date, most recent first.
+- **REQ-16** (functional, must): The system shall allow a stored expense to be deleted by id via the API, and the front end shall offer a delete action for each expense; no other modification of an existing expense (editing amount, payer, date, description, or sharers) shall be possible in v1.
+- **REQ-17** (functional, should): The system shall require an explicit confirmation in the UI before deleting an expense, and shall attempt no deletion if the user declines.
+- **REQ-18** (functional, must): The API shall return HTTP 404 with a JSON error message when asked to delete an expense id that does not exist.
+- **REQ-19** (functional, must): The system shall compute, for each flatmate, a net balance equal to the total amount they paid minus the total of their shares across all existing expenses, expressed in Rappen and displayed in CHF with two decimals.
+- **REQ-20** (functional, must): The balances endpoint and balance page shall report for every flatmate their net balance, labelled as owing money when the balance is negative and as getting money back when the balance is positive.
+- **REQ-21** (functional, must): The balances computation shall exclude deleted expenses, so that deleting an expense immediately updates every flatmate's balance.
+- **REQ-22** (functional, must): The system shall provide a settle-up endpoint and page that suggest a list of transfers (from-flatmate, to-flatmate, amount in CHF) that, if all executed, brings every flatmate's net balance to zero.
+- **REQ-23** (functional, must): The settle-up algorithm shall repeatedly match the flatmate with the largest debt against the flatmate with the largest credit, transferring the smaller of the two amounts, and shall produce no more than (number of flatmates with a non-zero balance minus one) transfers.
+- **REQ-24** (functional, must): The sum of all amounts in the suggested settle-up transfers shall equal the sum of all positive net balances, and no flatmate with a zero balance shall appear in any suggested transfer.
+- **REQ-25** (functional, must): All data shall survive a restart of the server process, with expenses and balances after restart identical to those before the restart.
+- **REQ-26** (functional, should): The API shall return JSON with the 'application/json' content type for all endpoints and shall respond with HTTP 500 and a JSON error message on unexpected server errors rather than dropping the connection.
+- **REQ-27** (non_functional, must): The system shall run with only a standard Python 3 installation, with no third-party packages, no pip install step, and no network access to external services.
+- **REQ-28** (non_functional, must): The server shall bind to localhost only (127.0.0.1) so the app is not reachable from other machines on the network.
+- **REQ-29** (non_functional, should): Database writes shall be serialized (e.g. via a lock or single-threaded handling) such that two expenses created in rapid succession by different browser tabs are both stored and no request returns an inconsistent balance.
+- **REQ-30** (non_functional, must): The front end shall work in current versions of Chrome, Firefox, Safari, and Edge without any build step or framework, using plain HTML, CSS, and JavaScript served directly by the Python server.
+- **REQ-31** (non_functional, should): Every user-visible action (create expense, delete expense, load balances, load settle-up) shall produce an updated page state derived from the API within 1 second on a local machine with up to 1000 stored expenses.
+- **REQ-32** (functional, must): The system shall support exactly one currency, CHF, and shall not include currency selection, conversion, or categories, receipts, or recurring expenses in v1.

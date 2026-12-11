@@ -1,0 +1,69 @@
+<!-- Implements: REQ-6, REQ-7, REQ-15, REQ-16, REQ-17, REQ-20, REQ-22, REQ-30 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flatmate Expenses</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Flatmate Expenses <span class="currency">CHF</span></h1>
+    <label class="current-user">I am
+      <select id="current-user"></select>
+    </label>
+  </header>
+
+  <nav class="tabs">
+    <button type="button" class="tab active" data-view="expenses">Expenses</button>
+    <button type="button" class="tab" data-view="balances">Balances</button>
+    <button type="button" class="tab" data-view="settle-up">Settle up</button>
+  </nav>
+
+  <main>
+    <section id="view-expenses" class="view active">
+      <form id="expense-form" autocomplete="off">
+        <h2>Add expense</h2>
+        <div class="field">
+          <label for="payer">Paid by</label>
+          <select id="payer"></select>
+        </div>
+        <div class="field">
+          <label for="amount">Amount (CHF)</label>
+          <input id="amount" type="text" inputmode="decimal" placeholder="12.50" required>
+        </div>
+        <div class="field">
+          <label for="description">Description</label>
+          <input id="description" type="text" maxlength="200" required>
+        </div>
+        <div class="field">
+          <label for="date">Date</label>
+          <input id="date" type="date" required>
+        </div>
+        <fieldset class="field">
+          <legend>Shared by</legend>
+          <div id="sharers" class="sharers"></div>
+        </fieldset>
+        <p id="form-error" class="error" role="alert"></p>
+        <button type="submit">Add expense</button>
+      </form>
+
+      <h2>Expenses</h2>
+      <ul id="expense-list" class="list"></ul>
+    </section>
+
+    <section id="view-balances" class="view">
+      <h2>Balances</h2>
+      <ul id="balance-list" class="list"></ul>
+    </section>
+
+    <section id="view-settle-up" class="view">
+      <h2>Settle up</h2>
+      <ul id="transfer-list" class="list"></ul>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

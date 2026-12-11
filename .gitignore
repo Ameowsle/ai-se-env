@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .cache/
+
+# runtime data of generated apps
+showcases/**/*.db

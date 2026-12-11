@@ -1,0 +1,30 @@
+sequenceDiagram
+    actor User
+    actor Browser
+    participant RequestHandler
+    participant ExpenseApp
+    participant SplitCalculator
+    participant Database
+
+    User->>Browser: enter payer, amount, description, date, sharers
+    Browser->>RequestHandler: create_expense(request)
+    RequestHandler->>ExpenseApp: create_expense(request)
+    ExpenseApp->>Database: list_flatmates()
+    Database-->>ExpenseApp: flatmates
+    Note over ExpenseApp: validate payer, amount in Rappen, description, date, sharers
+    alt invalid request
+        ExpenseApp-->>RequestHandler: 400 JSON error
+        RequestHandler-->>Browser: 400 JSON error
+        Browser-->>User: show validation error
+    else valid request
+        ExpenseApp->>SplitCalculator: order_sharers(sharer_ids)
+        SplitCalculator-->>ExpenseApp: ordered_sharer_ids
+        ExpenseApp->>SplitCalculator: split(amount_rappen, ordered_sharer_ids)
+        SplitCalculator-->>ExpenseApp: shares by sharer_id
+        Note over SplitCalculator: base share plus 1 Rappen remainder to the first R sharers, shares sum to amount_rappen
+        ExpenseApp->>Database: insert_expense(expense)
+        Database-->>ExpenseApp: expense_id
+        ExpenseApp-->>RequestHandler: created expense JSON
+        RequestHandler-->>Browser: 201 JSON expense
+        Browser-->>User: show updated expense list
+    end

@@ -1,0 +1,332 @@
+{
+  "diagrams": [
+    {
+      "id": "use_cases",
+      "kind": "use_case",
+      "title": "Use cases"
+    },
+    {
+      "id": "classes",
+      "kind": "class",
+      "title": "Class diagram"
+    },
+    {
+      "id": "seq_add_housemate",
+      "kind": "sequence",
+      "title": "Add housemate"
+    },
+    {
+      "id": "seq_remove_housemate",
+      "kind": "sequence",
+      "title": "Remove housemate"
+    },
+    {
+      "id": "seq_add_chore",
+      "kind": "sequence",
+      "title": "Add chore"
+    },
+    {
+      "id": "seq_remove_chore",
+      "kind": "sequence",
+      "title": "Remove chore"
+    },
+    {
+      "id": "seq_generate_assignments",
+      "kind": "sequence",
+      "title": "Generate weekly assignments"
+    },
+    {
+      "id": "seq_record_skip",
+      "kind": "sequence",
+      "title": "Record skipped task"
+    },
+    {
+      "id": "seq_show_hall_of_shame",
+      "kind": "sequence",
+      "title": "Show hall of shame"
+    },
+    {
+      "id": "seq_start_application",
+      "kind": "sequence",
+      "title": "Start application and load data"
+    },
+    {
+      "id": "components",
+      "kind": "component",
+      "title": "Components"
+    },
+    {
+      "id": "seq_swap_chores",
+      "kind": "sequence",
+      "title": "Swap weekly chores"
+    }
+  ],
+  "elements": [
+    {
+      "id": "UC-1",
+      "kind": "use_case",
+      "name": "Add housemate",
+      "realizes": [
+        "REQ-2",
+        "REQ-6"
+      ]
+    },
+    {
+      "id": "UC-2",
+      "kind": "use_case",
+      "name": "Remove housemate",
+      "realizes": [
+        "REQ-3",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "UC-3",
+      "kind": "use_case",
+      "name": "Add chore",
+      "realizes": [
+        "REQ-4",
+        "REQ-6"
+      ]
+    },
+    {
+      "id": "UC-4",
+      "kind": "use_case",
+      "name": "Remove chore",
+      "realizes": [
+        "REQ-5",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "UC-5",
+      "kind": "use_case",
+      "name": "Generate weekly assignments",
+      "realizes": [
+        "REQ-9",
+        "REQ-10",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-16",
+        "REQ-17",
+        "REQ-18",
+        "REQ-27",
+        "REQ-33",
+        "REQ-34"
+      ]
+    },
+    {
+      "id": "UC-6",
+      "kind": "use_case",
+      "name": "Record skipped task",
+      "realizes": [
+        "REQ-19",
+        "REQ-20",
+        "REQ-21",
+        "REQ-22",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "UC-7",
+      "kind": "use_case",
+      "name": "Show hall of shame",
+      "realizes": [
+        "REQ-23",
+        "REQ-24",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "UC-8",
+      "kind": "use_case",
+      "name": "Start application and load data",
+      "realizes": [
+        "REQ-1",
+        "REQ-7",
+        "REQ-8",
+        "REQ-28",
+        "REQ-30",
+        "REQ-32"
+      ]
+    },
+    {
+      "id": "UC-9",
+      "kind": "use_case",
+      "name": "Swap weekly chores",
+      "realizes": [
+        "REQ-35",
+        "REQ-36",
+        "REQ-37",
+        "REQ-38",
+        "REQ-39",
+        "REQ-40"
+      ]
+    },
+    {
+      "id": "CLS-FlatShareCLI",
+      "kind": "class",
+      "name": "FlatShareCLI",
+      "realizes": [
+        "REQ-1",
+        "REQ-15",
+        "REQ-27",
+        "REQ-28",
+        "REQ-31",
+        "REQ-32",
+        "REQ-35",
+        "REQ-38"
+      ]
+    },
+    {
+      "id": "CLS-StateStore",
+      "kind": "class",
+      "name": "StateStore",
+      "realizes": [
+        "REQ-7",
+        "REQ-8",
+        "REQ-26",
+        "REQ-28",
+        "REQ-29",
+        "REQ-30"
+      ]
+    },
+    {
+      "id": "CLS-FlatShareState",
+      "kind": "class",
+      "name": "FlatShareState",
+      "realizes": [
+        "REQ-2",
+        "REQ-3",
+        "REQ-4",
+        "REQ-5",
+        "REQ-6",
+        "REQ-9",
+        "REQ-11",
+        "REQ-12",
+        "REQ-17",
+        "REQ-18",
+        "REQ-20",
+        "REQ-21",
+        "REQ-33",
+        "REQ-34",
+        "REQ-35",
+        "REQ-36",
+        "REQ-37",
+        "REQ-38",
+        "REQ-39",
+        "REQ-40"
+      ]
+    },
+    {
+      "id": "CLS-Housemate",
+      "kind": "class",
+      "name": "Housemate",
+      "realizes": [
+        "REQ-2",
+        "REQ-3",
+        "REQ-6",
+        "REQ-10",
+        "REQ-24",
+        "REQ-34"
+      ]
+    },
+    {
+      "id": "CLS-Chore",
+      "kind": "class",
+      "name": "Chore",
+      "realizes": [
+        "REQ-4",
+        "REQ-5",
+        "REQ-6",
+        "REQ-9"
+      ]
+    },
+    {
+      "id": "CLS-Assignment",
+      "kind": "class",
+      "name": "Assignment",
+      "realizes": [
+        "REQ-7",
+        "REQ-9",
+        "REQ-12",
+        "REQ-17",
+        "REQ-18",
+        "REQ-26",
+        "REQ-27",
+        "REQ-38",
+        "REQ-40"
+      ]
+    },
+    {
+      "id": "CLS-SkipRecord",
+      "kind": "class",
+      "name": "SkipRecord",
+      "realizes": [
+        "REQ-7",
+        "REQ-19",
+        "REQ-22",
+        "REQ-26",
+        "REQ-39"
+      ]
+    },
+    {
+      "id": "CLS-SwapRecord",
+      "kind": "class",
+      "name": "SwapRecord",
+      "realizes": [
+        "REQ-7",
+        "REQ-37"
+      ]
+    },
+    {
+      "id": "CLS-AssignmentGenerator",
+      "kind": "class",
+      "name": "AssignmentGenerator",
+      "realizes": [
+        "REQ-9",
+        "REQ-10",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-16",
+        "REQ-33",
+        "REQ-34",
+        "REQ-40"
+      ]
+    },
+    {
+      "id": "CLS-HallOfShameReport",
+      "kind": "class",
+      "name": "HallOfShameReport",
+      "realizes": [
+        "REQ-23",
+        "REQ-24",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "CLS-WeekLabel",
+      "kind": "class",
+      "name": "WeekLabel",
+      "realizes": [
+        "REQ-15",
+        "REQ-16",
+        "REQ-19",
+        "REQ-35"
+      ]
+    },
+    {
+      "id": "CLS-FlatShareError",
+      "kind": "class",
+      "name": "FlatShareError",
+      "realizes": [
+        "REQ-30",
+        "REQ-31"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+sequenceDiagram
+  actor Player
+  actor Host
+  participant GameService
+  participant Game
+  participant BingoCard
+  participant Leaderboard
+
+  Player->>GameService: get_card(join_code, nickname)
+  GameService->>Game: get_card(nickname)
+  Game->>BingoCard: to_dict()
+  BingoCard-->>Game: card state
+  Game-->>GameService: card state
+  GameService-->>Player: card state
+  Player->>GameService: get_leaderboard(join_code)
+  GameService->>Game: leaderboard()
+  Game->>Leaderboard: entries()
+  Leaderboard-->>Game: entries
+  Game-->>GameService: entries
+  GameService-->>Player: leaderboard
+  Host->>GameService: get_game_state(join_code)
+  GameService->>Game: snapshot()
+  Game-->>GameService: player count and leaderboard
+  GameService-->>Host: player count and leaderboard

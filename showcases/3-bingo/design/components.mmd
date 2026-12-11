@@ -1,0 +1,7 @@
+flowchart LR
+  Host["Host browser"] -->|"uses"| FE["Web Front End (HTML and JavaScript)"]
+  Player["Player mobile browser"] -->|"uses"| FE
+  FE -->|"HTTP JSON polling at most 1 Hz, explicit marked state on every mark call"| GS["Game Service (Python standard library, in-memory)"]
+  GS -->|"local HTTP JSON"| WLS["Word List Service (Python standard library)"]
+  WLS -->|"reads"| JSON["Local JSON word-list files"]
+  GS -.->|"keeps"| MEM["In-memory game state"]

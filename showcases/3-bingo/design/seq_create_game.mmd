@@ -1,0 +1,25 @@
+sequenceDiagram
+  actor Host
+  actor WordListService
+  participant GameService
+  participant WordListClient
+  participant JoinCodeGenerator
+  participant HostTokenGenerator
+  participant Game
+
+  Host->>GameService: create_game(topic)
+  GameService->>WordListClient: fetch_words(topic)
+  WordListClient->>WordListService: GET /topics/{topic}/words
+  WordListService-->>WordListClient: JSON words
+  WordListClient-->>GameService: words
+  alt words unavailable or fewer than 24 distinct
+    GameService-->>Host: explanatory error
+  else valid list
+    GameService->>JoinCodeGenerator: generate(open_codes)
+    JoinCodeGenerator-->>GameService: join_code
+    GameService->>HostTokenGenerator: generate()
+    HostTokenGenerator-->>GameService: host_token
+    GameService->>Game: initialize(join_code, host_token, topic, words)
+    Game-->>GameService: game
+    GameService-->>Host: join_code and host_token
+  end

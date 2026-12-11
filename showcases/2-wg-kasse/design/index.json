@@ -1,0 +1,263 @@
+{
+  "diagrams": [
+    {
+      "id": "use_cases",
+      "kind": "use_case",
+      "title": "Use cases"
+    },
+    {
+      "id": "classes",
+      "kind": "class",
+      "title": "Class diagram"
+    },
+    {
+      "id": "seq_select_current_user",
+      "kind": "sequence",
+      "title": "Sequence: select current user"
+    },
+    {
+      "id": "seq_create_expense",
+      "kind": "sequence",
+      "title": "Sequence: create expense"
+    },
+    {
+      "id": "seq_view_expenses",
+      "kind": "sequence",
+      "title": "Sequence: view expenses"
+    },
+    {
+      "id": "seq_delete_expense",
+      "kind": "sequence",
+      "title": "Sequence: delete expense"
+    },
+    {
+      "id": "seq_view_balances",
+      "kind": "sequence",
+      "title": "Sequence: view balances"
+    },
+    {
+      "id": "seq_view_settle_up_suggestions",
+      "kind": "sequence",
+      "title": "Sequence: view settle-up suggestions"
+    },
+    {
+      "id": "components",
+      "kind": "component",
+      "title": "Components and deployment"
+    }
+  ],
+  "elements": [
+    {
+      "id": "UC-1",
+      "kind": "use_case",
+      "name": "Select current user",
+      "realizes": [
+        "REQ-4",
+        "REQ-6"
+      ]
+    },
+    {
+      "id": "UC-2",
+      "kind": "use_case",
+      "name": "Create expense",
+      "realizes": [
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-31",
+        "REQ-32"
+      ]
+    },
+    {
+      "id": "UC-3",
+      "kind": "use_case",
+      "name": "View expenses",
+      "realizes": [
+        "REQ-14",
+        "REQ-15",
+        "REQ-31"
+      ]
+    },
+    {
+      "id": "UC-4",
+      "kind": "use_case",
+      "name": "Delete expense",
+      "realizes": [
+        "REQ-16",
+        "REQ-17",
+        "REQ-18",
+        "REQ-31"
+      ]
+    },
+    {
+      "id": "UC-5",
+      "kind": "use_case",
+      "name": "View balances",
+      "realizes": [
+        "REQ-19",
+        "REQ-20",
+        "REQ-21",
+        "REQ-31"
+      ]
+    },
+    {
+      "id": "UC-6",
+      "kind": "use_case",
+      "name": "View settle-up suggestions",
+      "realizes": [
+        "REQ-22",
+        "REQ-23",
+        "REQ-24",
+        "REQ-31"
+      ]
+    },
+    {
+      "id": "CLS-Server",
+      "kind": "class",
+      "name": "Server",
+      "realizes": [
+        "REQ-2",
+        "REQ-27",
+        "REQ-28"
+      ]
+    },
+    {
+      "id": "CLS-RequestHandler",
+      "kind": "class",
+      "name": "RequestHandler",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-12",
+        "REQ-18",
+        "REQ-26",
+        "REQ-28",
+        "REQ-30",
+        "REQ-31"
+      ]
+    },
+    {
+      "id": "CLS-ExpenseApp",
+      "kind": "class",
+      "name": "ExpenseApp",
+      "realizes": [
+        "REQ-5",
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-16",
+        "REQ-18",
+        "REQ-19",
+        "REQ-20",
+        "REQ-21",
+        "REQ-22",
+        "REQ-23",
+        "REQ-24",
+        "REQ-26",
+        "REQ-29",
+        "REQ-31",
+        "REQ-32"
+      ]
+    },
+    {
+      "id": "CLS-Database",
+      "kind": "class",
+      "name": "Database",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-4",
+        "REQ-5",
+        "REQ-13",
+        "REQ-14",
+        "REQ-16",
+        "REQ-21",
+        "REQ-25",
+        "REQ-29"
+      ]
+    },
+    {
+      "id": "CLS-SplitCalculator",
+      "kind": "class",
+      "name": "SplitCalculator",
+      "realizes": [
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-11"
+      ]
+    },
+    {
+      "id": "CLS-BalanceCalculator",
+      "kind": "class",
+      "name": "BalanceCalculator",
+      "realizes": [
+        "REQ-19",
+        "REQ-20",
+        "REQ-21"
+      ]
+    },
+    {
+      "id": "CLS-SettlementCalculator",
+      "kind": "class",
+      "name": "SettlementCalculator",
+      "realizes": [
+        "REQ-22",
+        "REQ-23",
+        "REQ-24"
+      ]
+    },
+    {
+      "id": "CLS-Expense",
+      "kind": "class",
+      "name": "Expense",
+      "realizes": [
+        "REQ-7",
+        "REQ-9",
+        "REQ-13",
+        "REQ-14",
+        "REQ-32"
+      ]
+    },
+    {
+      "id": "CLS-Flatmate",
+      "kind": "class",
+      "name": "Flatmate",
+      "realizes": [
+        "REQ-4",
+        "REQ-6",
+        "REQ-19",
+        "REQ-20"
+      ]
+    },
+    {
+      "id": "CLS-Balance",
+      "kind": "class",
+      "name": "Balance",
+      "realizes": [
+        "REQ-19",
+        "REQ-20"
+      ]
+    },
+    {
+      "id": "CLS-Transfer",
+      "kind": "class",
+      "name": "Transfer",
+      "realizes": [
+        "REQ-22",
+        "REQ-23",
+        "REQ-24"
+      ]
+    }
+  ]
+}

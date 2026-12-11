@@ -1,0 +1,17 @@
+sequenceDiagram
+    actor User
+    actor Browser
+    participant RequestHandler
+    participant ExpenseApp
+    participant Database
+
+    User->>Browser: open app
+    Browser->>RequestHandler: get_flatmates()
+    RequestHandler->>ExpenseApp: get_flatmates()
+    ExpenseApp->>Database: list_flatmates()
+    Database-->>ExpenseApp: flatmates
+    ExpenseApp-->>RequestHandler: flatmates
+    RequestHandler-->>Browser: JSON flatmates
+    Browser-->>User: show roster
+    User->>Browser: select own name
+    Note over Browser: selected name is kept in page state and used as the default payer

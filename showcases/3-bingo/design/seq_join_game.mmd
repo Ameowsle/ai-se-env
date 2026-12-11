@@ -1,0 +1,24 @@
+sequenceDiagram
+  actor Player
+  participant GameService
+  participant Game
+  participant BingoCard
+  participant Leaderboard
+
+  Player->>GameService: join_game(join_code, nickname)
+  alt join code unknown
+    GameService-->>Player: explanatory error
+  else known join code
+    GameService->>Game: add_player(nickname)
+    alt closed game, empty or duplicate nickname, or 200 players
+      Game-->>GameService: explanatory error
+      GameService-->>Player: explanatory error
+    else accepted
+      Game->>BingoCard: create(words)
+      BingoCard-->>Game: card
+      Game->>Leaderboard: update(players)
+      Leaderboard-->>Game: ok
+      Game-->>GameService: player card
+      GameService-->>Player: card state
+    end
+  end

@@ -1,0 +1,14 @@
+{
+  "requirements": 32,
+  "use cases": 6,
+  "classes": 11,
+  "diagrams": 9,
+  "source files": 9,
+  "lines of code": 773,
+  "tests": 211,
+  "tests passing": 211,
+  "tickets": 1,
+  "LLM calls": 14,
+  "LLM seconds": 516,
+  "tokens": 285979
+}

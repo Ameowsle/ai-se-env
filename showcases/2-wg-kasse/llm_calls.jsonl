@@ -1,0 +1,14 @@
+{"time": "2026-12-11T13:52:04", "agent": "RequirementsAgent", "phase": "P1 Requirements", "seconds": 4.0, "requests": 1, "input_tokens": 589, "output_tokens": 475}
+{"time": "2026-12-11T13:52:16", "agent": "RequirementsAgent", "phase": "P1 Requirements", "seconds": 11.5, "requests": 1, "input_tokens": 1054, "output_tokens": 3064}
+{"time": "2026-12-11T13:53:58", "agent": "DesignAgent", "phase": "P2 Design", "seconds": 102.8, "requests": 1, "input_tokens": 2130, "output_tokens": 25113}
+{"time": "2026-12-11T13:54:04", "agent": "DesignAgent", "phase": "P2 Design", "seconds": 5.9, "requests": 1, "input_tokens": 4875, "output_tokens": 1168}
+{"time": "2026-12-11T13:54:40", "agent": "DesignReviewer", "phase": "P2 Design", "seconds": 36.2, "requests": 1, "input_tokens": 4567, "output_tokens": 5612}
+{"time": "2026-12-11T13:55:00", "agent": "DesignAgent", "phase": "P2 Design", "seconds": 19.5, "requests": 1, "input_tokens": 5972, "output_tokens": 5879}
+{"time": "2026-12-11T13:56:33", "agent": "CoderAgent", "phase": "P4 Code", "seconds": 93.3, "requests": 1, "input_tokens": 4942, "output_tokens": 37653}
+{"time": "2026-12-11T13:58:30", "agent": "TesterAgent", "phase": "P5 Testing", "seconds": 116.9, "requests": 1, "input_tokens": 11863, "output_tokens": 39299}
+{"time": "2026-12-11T13:59:07", "agent": "TestAnalyst", "phase": "P5 Testing", "seconds": 4.9, "requests": 1, "input_tokens": 22982, "output_tokens": 1661}
+{"time": "2026-12-11T14:01:41", "agent": "DeployerAgent", "phase": "P6 Deployment", "seconds": 14.8, "requests": 1, "input_tokens": 11949, "output_tokens": 2463}
+{"time": "2026-12-11T14:02:17", "agent": "MaintenanceAgent", "phase": "P7 Maintenance", "seconds": 15.6, "requests": 1, "input_tokens": 13718, "output_tokens": 3204}
+{"time": "2026-12-11T14:02:36", "agent": "DesignAgent", "phase": "P7 Maintenance", "seconds": 19.9, "requests": 1, "input_tokens": 7157, "output_tokens": 6424}
+{"time": "2026-12-11T14:02:55", "agent": "CoderAgent", "phase": "P7 Maintenance", "seconds": 18.8, "requests": 1, "input_tokens": 12746, "output_tokens": 4050}
+{"time": "2026-12-11T14:03:47", "agent": "TesterAgent", "phase": "P7 Maintenance", "seconds": 51.5, "requests": 1, "input_tokens": 25255, "output_tokens": 20115}

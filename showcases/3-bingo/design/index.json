@@ -1,0 +1,259 @@
+{
+  "diagrams": [
+    {
+      "id": "use_cases",
+      "kind": "use_case",
+      "title": "Use cases"
+    },
+    {
+      "id": "classes",
+      "kind": "class",
+      "title": "Class model"
+    },
+    {
+      "id": "seq_create_game",
+      "kind": "sequence",
+      "title": "Create game"
+    },
+    {
+      "id": "seq_browse_topics",
+      "kind": "sequence",
+      "title": "Browse topics"
+    },
+    {
+      "id": "seq_join_game",
+      "kind": "sequence",
+      "title": "Join game"
+    },
+    {
+      "id": "seq_mark_word",
+      "kind": "sequence",
+      "title": "Mark or unmark word with explicit desired state"
+    },
+    {
+      "id": "seq_view_state",
+      "kind": "sequence",
+      "title": "View card and leaderboard"
+    },
+    {
+      "id": "seq_close_game",
+      "kind": "sequence",
+      "title": "Close game"
+    },
+    {
+      "id": "components",
+      "kind": "component",
+      "title": "Components and deployment"
+    }
+  ],
+  "elements": [
+    {
+      "id": "UC-1",
+      "kind": "use_case",
+      "name": "Create game",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-5",
+        "REQ-6",
+        "REQ-19",
+        "REQ-22",
+        "REQ-28"
+      ]
+    },
+    {
+      "id": "UC-2",
+      "kind": "use_case",
+      "name": "Browse topics and word lists",
+      "realizes": [
+        "REQ-4",
+        "REQ-6",
+        "REQ-19"
+      ]
+    },
+    {
+      "id": "UC-3",
+      "kind": "use_case",
+      "name": "Join game",
+      "realizes": [
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-11",
+        "REQ-19",
+        "REQ-28"
+      ]
+    },
+    {
+      "id": "UC-4",
+      "kind": "use_case",
+      "name": "Mark or unmark word with explicit desired state",
+      "realizes": [
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-17",
+        "REQ-19",
+        "REQ-27",
+        "REQ-29",
+        "REQ-30"
+      ]
+    },
+    {
+      "id": "UC-5",
+      "kind": "use_case",
+      "name": "View card and leaderboard",
+      "realizes": [
+        "REQ-16",
+        "REQ-17",
+        "REQ-18",
+        "REQ-19",
+        "REQ-20",
+        "REQ-21",
+        "REQ-27",
+        "REQ-30"
+      ]
+    },
+    {
+      "id": "UC-6",
+      "kind": "use_case",
+      "name": "Close game",
+      "realizes": [
+        "REQ-22",
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "CLS-GameService",
+      "kind": "class",
+      "name": "GameService",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-5",
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-17",
+        "REQ-18",
+        "REQ-19",
+        "REQ-22",
+        "REQ-23",
+        "REQ-24",
+        "REQ-25",
+        "REQ-26",
+        "REQ-27",
+        "REQ-28",
+        "REQ-29"
+      ]
+    },
+    {
+      "id": "CLS-Game",
+      "kind": "class",
+      "name": "Game",
+      "realizes": [
+        "REQ-2",
+        "REQ-5",
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-13",
+        "REQ-15",
+        "REQ-16",
+        "REQ-22",
+        "REQ-23",
+        "REQ-24",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-GamePlayer",
+      "kind": "class",
+      "name": "GamePlayer",
+      "realizes": [
+        "REQ-8",
+        "REQ-10",
+        "REQ-15",
+        "REQ-16",
+        "REQ-17",
+        "REQ-28"
+      ]
+    },
+    {
+      "id": "CLS-BingoCard",
+      "kind": "class",
+      "name": "BingoCard",
+      "realizes": [
+        "REQ-10",
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-Bingo",
+      "kind": "class",
+      "name": "Bingo",
+      "realizes": [
+        "REQ-14",
+        "REQ-15",
+        "REQ-16"
+      ]
+    },
+    {
+      "id": "CLS-Leaderboard",
+      "kind": "class",
+      "name": "Leaderboard",
+      "realizes": [
+        "REQ-16",
+        "REQ-17"
+      ]
+    },
+    {
+      "id": "CLS-LeaderboardEntry",
+      "kind": "class",
+      "name": "LeaderboardEntry",
+      "realizes": [
+        "REQ-16"
+      ]
+    },
+    {
+      "id": "CLS-JoinCodeGenerator",
+      "kind": "class",
+      "name": "JoinCodeGenerator",
+      "realizes": [
+        "REQ-2",
+        "REQ-3"
+      ]
+    },
+    {
+      "id": "CLS-HostTokenGenerator",
+      "kind": "class",
+      "name": "HostTokenGenerator",
+      "realizes": [
+        "REQ-2",
+        "REQ-28"
+      ]
+    },
+    {
+      "id": "CLS-WordListClient",
+      "kind": "class",
+      "name": "WordListClient",
+      "realizes": [
+        "REQ-4",
+        "REQ-5",
+        "REQ-6",
+        "REQ-25"
+      ]
+    }
+  ]
+}

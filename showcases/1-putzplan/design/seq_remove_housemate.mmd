@@ -1,0 +1,17 @@
+sequenceDiagram
+    actor User
+    participant FlatShareCLI
+    participant StateStore
+    participant FlatShareState
+    participant Housemate
+    User->>FlatShareCLI: run(remove-housemate Alice)
+    FlatShareCLI->>StateStore: load(path)
+    StateStore-->>FlatShareCLI: state
+    FlatShareCLI->>FlatShareState: remove_housemate(Alice)
+    FlatShareState->>Housemate: deactivate()
+    Housemate-->>FlatShareState: None
+    FlatShareState->>FlatShareState: bump_active_set_version()
+    FlatShareState-->>FlatShareCLI: housemate
+    FlatShareCLI->>StateStore: save(path, state)
+    StateStore-->>FlatShareCLI: None
+    FlatShareCLI-->>User: exit 0 and confirmation

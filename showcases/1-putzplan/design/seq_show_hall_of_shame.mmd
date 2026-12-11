@@ -1,0 +1,13 @@
+sequenceDiagram
+    actor User
+    participant FlatShareCLI
+    participant StateStore
+    participant HallOfShameReport
+    User->>FlatShareCLI: run(hall-of-shame)
+    FlatShareCLI->>StateStore: load(path)
+    StateStore-->>FlatShareCLI: state
+    FlatShareCLI->>HallOfShameReport: build(state)
+    HallOfShameReport-->>FlatShareCLI: rows
+    FlatShareCLI->>HallOfShameReport: render(rows)
+    HallOfShameReport-->>FlatShareCLI: table
+    FlatShareCLI-->>User: plain-text table

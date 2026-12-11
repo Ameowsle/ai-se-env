@@ -1,0 +1,792 @@
+{
+  "phase": "P7 Maintenance",
+  "approved": [
+    "P1 Requirements",
+    "P2 Design",
+    "P3 Refinement",
+    "P4 Code",
+    "P5 Testing",
+    "P6 Deployment"
+  ],
+  "chat": [
+    {
+      "role": "user",
+      "content": "We want Buzzword-Bingo Live: students play bingo with buzzwords during a lecture, in real time, on their phones.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "The description leaves several design-critical points open (word source, join/admin model, win validation, win handling, platform and scale), so I have asked short clarifying questions instead of guessing. Please answer them and I will produce the full numbered requirements list.\n\n**Questions:**\n1. Where do the buzzwords come from: does the lecturer pre-configure a word list per session (and are cards randomly generated per student from that list, or identical for everyone), or should the system generate them automatically?\n2. How do students join and how is the session controlled: room/PIN code, QR link, or user accounts? Does the lecturer need an admin view to start/stop the game?\n3. How is a bingo verified: do students just tap cells on their own card (honor system), or must the system detect the buzzwords from the lecture (audio/transcript) and mark cells automatically?\n4. What should happen when someone wins: notify the lecturer, show a shared leaderboard/live feed, allow multiple winners per round, and can the lecturer reset or start a new round?\n5. What platform and scale should we target: mobile web browser (no app install), how many concurrent students per lecture and per server, and must session results persist after the lecture ends?\n6. Should the app work with a single lecturer per session, and is there any authentication/login (for lecturer or students) beyond a session code?",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "user",
+      "content": "1. A host opens a game for a lecture and gets a join code; players join with the code and a nickname, no accounts. 2. Each player gets a random 5x5 card from a fixed word list per topic, so no API key is needed; the centre is a free field. 3. Players mark the words they hear; a full row, column or diagonal is a bingo, which the server checks, and every player sees the winner within two seconds. 4. Several services: a game service (HTTP JSON API, Python standard library only, state in memory), a word-list service that serves the word lists per topic from JSON files, and a web front end (HTML and JavaScript) that polls the game service once per second. 5. Up to 200 players per game and several games at once; a leaderboard of bingos per game. LLM-generated cards are out of scope.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "I turned your answers into a numbered, testable requirements list (REQ-1 to REQ-28) covering the host/join flow, card generation, server-side bingo detection, leaderboard, polling front end, and the stdlib-only / in-memory / 200-player constraints. No questions are open; please review, especially the explicit assumptions about honour-system marking, host tokens, unique nicknames and non-persistence, and send any change requests.\n\n**Assumptions:**\n- Word lists are curated out-of-band and stored as JSON files served by the word-list service; the system does not generate words.\n- Each topic word list contains at least 24 distinct, non-empty words so that a card never repeats a word.\n- Nicknames must be unique per game; reuse of a nickname in a different game is allowed.\n- Bingo marking is honour-system: players mark the words they hear; the server validates placement on the card, not whether the word was actually spoken. Audio/transcript detection is out of scope.\n- The free centre cell is automatically marked and is never sent as a player mark.\n- Host actions are identified by an opaque host token returned at creation and kept by the host's browser; there is no separate host login.\n- Starting a new round means the host creates a new game with a new join code; the previous game's leaderboard is discarded when the process restarts or the game is removed from memory.\n- The word-list service is a simple static JSON file server, presumably also built with the Python standard library, and is not required to hold state.\n- The 2-second winner visibility target is met by the combination of immediate server-side bingo evaluation and 1 Hz client polling.",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P1 Requirements approved. Now: P2 Design.",
+      "agent": "Orchestrator",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Create the design from the approved requirements.",
+      "agent": "",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "The complete design is created with six use cases, a domain class model, six main-sequence diagrams, and a component view. It covers host creation, player joining, server-side card marking and bingo evaluation, leaderboard viewing, and host-only closing of games.\n\n**Changed diagrams:** design/classes.mmd, design/components.mmd, design/seq_browse_topics.mmd, design/seq_close_game.mmd, design/seq_create_game.mmd, design/seq_join_game.mmd, design/seq_mark_word.mmd, design/seq_view_state.mmd, design/use_cases.mmd\n\n**Rationale:**\n- Keep the game service as a single in-memory Python standard-library process, matching the persistence and dependency constraints.\n- Separate the local word-list service from the game service so buzzwords come only from local JSON files.\n- Generate short join codes from an unambiguous alphabet and issue a host token at creation time.\n- Evaluate bingos on the server inside BingoCard so clients cannot claim bingos themselves.\n- Use GamePlayer records plus Bingo timestamps to support cumulative bingos and tie-breaking by the latest bingo time.\n- Keep game isolation inside Game so another game code cannot reach a player, card, bingo, or leaderboard.\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "Coverage is broadly complete, but the design leaves three must-requirements without a clear owner: host token issuance (REQ-2/22), BingoCard contents incl. free centre and per-player randomisation (REQ-10/11), and the >=24-distinct-word validation (REQ-5). Fix the GamePlayer/BingoCard ownership inconsistency between class and sequence diagrams, and collapse player polling into a single per-second state endpoint so the design matches REQ-18.\n\n1. **high** GameService / Game.initialize (host_token): Nothing in the design generates or owns the host token. Game.initialize(join_code, host_token, topic, words) receives the token as an argument, but no class or sequence step creates it, so REQ-2 (issue host token) has no responsible element. → Either add a HostTokenGenerator (e.g. secrets.token_urlsafe) used by GameService.create_game, or let Game.initialize generate and return the token; show it in seq_create_game and return it to the host.\n2. **high** BingoCard: The card has no attributes and no free-centre model. create(words) does not shuffle or state that 24 words are drawn randomly per player, and mark(word)/unmark(word) do not reject the centre cell (REQ-10, REQ-11 cannot be verified). → Give BingoCard cells (5x5, centre = FREE) and a marked set; document create(words) as random.sample(words, 24) + shuffle per player, and make mark/unmark raise for the centre cell.\n3. **medium** Game vs GamePlayer (BingoCard ownership): Class diagram says GamePlayer *-- BingoCard, but seq_join_game and seq_mark_word show Game creating the card and calling evaluate_bingos directly, while GamePlayer only records bingos. Responsibilities are inconsistent. → Pick one owner: e.g. GamePlayer.create_card(words)/mark/unmark/evaluate and Game only delegates; or make Game own the card and drop the composition from GamePlayer. Update both diagram and sequences.\n4. **medium** Game.add_player / GameService.join_game (normalisation): REQ-3 (case-insensitive join code) and REQ-8 (case-insensitive nickname duplicate) need explicit normalisation, but no method in the class diagram shows where join codes or nicknames are folded, or how display nickname is preserved. → State that GameService upper-cases the join code before lookup and Game.add_player compares nickname.casefold() while storing the original spelling; name the attribute GamePlayer.nickname.\n5. **medium** WordListClient.fetch_words / GameService.create_game: No element owns the REQ-5 check \"unavailable or fewer than 24 distinct non-empty words\". The sequence shows the alt branch but not which component counts distinct words or filters empties, and BingoCard.create assumes >=24 usable words. → Put the filter+count in WordListClient.fetch_words (dedupe, drop empty, raise WordListUnavailable) or in GameService before initialize; document it on the method.\n6. **medium** seq_view_state vs REQ-18: The player polls get_card and get_leaderboard as two separate calls, i.e. two requests per second per client, which conflicts with \"poll at most once per second\". Also mark_word returns card+leaderboard while get_card returns only the card, so the polling payload is inconsistent. → Add one poll endpoint (e.g. get_state(join_code, nickname) returning card, bingo count and leaderboard) and use it for both player and host polling; drop the separate leaderboard poll.\n7. **medium** GameService (concurrency): REQ-26 requires 200 players polling at 1 Hz plus concurrent marks, but the design has no synchronisation element; Game/Leaderboard mutation and snapshot() are shown unsynchronised. → Add a note/class (e.g. per-Game threading.Lock, a global registry lock) and specify snapshot()/to_dict() return copies so reads never interleave with a mark.\n8. **medium** BingoCard.evaluate_bingos / Bingo: Unclear what happens when a word is unmarked after its line already produced a Bingo, and how duplicate bingos for the same line are prevented. REQ-15 requires cumulative counting without double counting. → Document that bingos are keyed by (line_type, line_index), never removed once recorded, and that evaluate_bingos only returns lines not yet in GamePlayer's bingo set.\n9. **low** Leaderboard / LeaderboardEntry: Leaderboard is a rebuild-on-every-change projection of GamePlayer (Leaderboard.update(players) is called on join and on every bingo), which is over-engineering and O(n log n) on each mark at 200 players. The tie-break sort key is also not stated. → Drop the Leaderboard/LeaderboardEntry classes and return a sorted list of dicts from Game.leaderboard() with key (-bingo_count, latest_bingo_at); keeps REQ-16 explicit and saves objects.\n10. **low** seq_view_state: No error branch for an unknown join code or a nickname that is not in the game; the sequence implies card/leaderboard reads always succeed. → Add an alt branch returning an explanatory error for unknown code / unknown player, matching the checks used in join and mark.\n11. **low** classDiagram (WordListService): The sequences and component diagram treat the word-list service as a participant (GET /topics, GET /topics/{topic}/words), but no class/module for it exists in the class diagram, so REQ-4's endpoint has no modelled owner. → Add a WordListService class (get_topics(), get_words(topic), loading local JSON files) or a comment stating it is a separate deployable module of the word-list service.\n\nAccept a finding to apply it to the design, or dismiss it.",
+      "agent": "DesignReviewer",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Accepted review finding 1: GameService / Game.initialize (host_token): Either add a HostTokenGenerator (e.g. secrets.token_urlsafe) used by GameService.create_game, or let Game.initialize generate and return the token; show it in seq_create_game and return it to the host.",
+      "agent": "Review decision",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "Applied the review finding: added HostTokenGenerator (standard library secrets.token_urlsafe), wired it into GameService.create_game and seq_create_game, and added CLS-HostTokenGenerator realizing REQ-2 and REQ-28.\n\n**Changed diagrams:** design/classes.mmd, design/seq_create_game.mmd\n\n**Changes:**\n- classes.mmd: added class HostTokenGenerator with generate() (uses secrets.token_urlsafe) and the dependency GameService ..> HostTokenGenerator : uses\n- seq_create_game.mmd: GameService now calls HostTokenGenerator.generate() and receives host_token, then passes it to Game.initialize(join_code, host_token, topic, words) and returns join_code and host_token to the host\n- elements: new CLS-HostTokenGenerator realizing REQ-2 and REQ-28\n\n**Rationale:**\nThe host token is now owned by an explicit generator invoked by GameService.create_game before Game.initialize, so REQ-2 has a responsible element and REQ-28 (hosts identified solely by the host token) is realised by that generator. Game.initialize keeps the token so it stays the authority for host-only checks such as close().\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P2 Design approved. Now: P3 Refinement.",
+      "agent": "Orchestrator",
+      "phase": "P3 Refinement"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P3 Refinement approved. Now: P4 Code.",
+      "agent": "Orchestrator",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "user",
+      "content": "Generate the code from the approved design.",
+      "agent": "",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "assistant",
+      "content": "Generated the complete in-memory Python game service, local JSON word-list service, HTTP JSON API, and HTML/JavaScript player and host views from the approved design.\n\n**Files:** src/app/__init__.py, src/app/errors.py, src/app/bingo_card.py, src/app/game_player.py, src/app/leaderboard.py, src/app/generators.py, src/app/word_list_client.py, src/app/game.py, src/app/game_service.py, src/app/word_list_service.py, src/app/main.py, src/app/word_lists/python.json, src/app/word_lists/agile.json, src/app/word_lists/business.json, src/app/static/index.html, src/app/static/player.html, src/app/static/host.html\n\n✅ Code check passed: the code parses and every file is linked and follows the class diagram.\n\nRun: `python -m app.main`",
+      "agent": "CoderAgent",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P4 Code approved. Now: P5 Testing.",
+      "agent": "Orchestrator",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "user",
+      "content": "Generate tests for every functional requirement and the main sequence diagrams.",
+      "agent": "",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Added 12 pytest files that test the domain classes behind the servers directly (no network needed) and one local-HTTP integration file. Coverage: REQ-1/2/5 (creation, unique codes, host token, word-list validation incl. the 24-distinct boundary), REQ-3 (short unambiguous codes, case-insensitive lookup, collision avoidance), REQ-4/6 (JSON word lists from local files, topic endpoint, no external services), REQ-7/8/9/10/11/28 (joining, rejections without state, 200-player cap, randomised 5x5 cards, free centre that counts for bingo), REQ-12/13/14/15/17 (mark/unmark, rejection without state change, server-side row/column/diagonal detection, cumulative and non-duplicated bingos, immediately visible leaderboard), REQ-16 (ranking and tie-break rules, snapshot), REQ-18/20/21 (front-end polling interval and views, skipped if the static files are absent), REQ-19 (HTTP JSON flow and error status mapping via an ephemeral localhost server), REQ-22/23 (host-token authorisation, closed game rejects joins but keeps the leaderboard), REQ-24/27 (in-memory only, per-game isolation), REQ-25 (stdlib-only import audit) and REQ-26 (200 concurrent players, five simultaneous games, concurrent marks). The front-end tests skip gracefully when src/app/static is not present.\n\n❌ Tests: 73 passed, 8 failed, 0 errors.\n\nFailing: test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard, test_req_19_full_json_flow_over_http, test_req_27_marks_and_bingos_do_not_leak_between_games, test_req_27_players_are_only_visible_in_their_own_game, test_req_16_leaderboard_entry_shows_nickname_and_bingo_count, test_req_16_players_are_ranked_by_bingo_count and 2 more",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Cause (code):** In src/app/game.py the instance attribute `self.leaderboard = Leaderboard()` (set in `__init__`/`initialize`) shadows the class method `Game.leaderboard()`, so `game.leaderboard()` resolves to the Leaderboard object and raises `TypeError: 'Leaderboard' object is not callable` (game.py line ~26/40 vs the method at line ~78). This breaks every caller that reads the leaderboard — game_service.get_leaderboard (line 88), the HTTP `/leaderboard` route (hence the 500 in test_req_19_full_json_flow_over_http), and the direct Game.leaderboard() assertions in test_leaderboard.py.\n\nThe bug is a name clash in Game: the instance attribute `self.leaderboard` (a Leaderboard object) hides the `leaderboard()` method, so calling `game.leaderboard()` raises TypeError and the leaderboard endpoint returns HTTP 500. Rename the attribute to `self._leaderboard` while keeping the public `leaderboard()` method, which restores REQ-16/REQ-17/REQ-23 behaviour everywhere without touching the tests.\n\nProposed changes: src/app/game.py. Apply the fix to re-run the tests.",
+      "agent": "TestAnalyst",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Fix applied. ✅ Tests: 81 passed, 0 failed, 0 errors.",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Injected bugs: 10 of 10 caught by the generated tests**\n\nThe whole report is in the Tests tab (tests/mutation-report.md).",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P5 Testing approved. Now: P6 Deployment.",
+      "agent": "Orchestrator",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "user",
+      "content": "Generate the deployment artefacts: a Dockerfile, a docker-compose file if there is more than one component, and a run script.",
+      "agent": "",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "Created deploy/Dockerfile (single-container build from the project root, standard-library-only, non-root user, healthcheck on /topics), deploy/docker-compose.yml (one service, context: .., dockerfile: deploy/Dockerfile, port 8000 mapped, configuration via environment variables) and deploy/run.sh (bash, cds to the project root, exports PYTHONPATH=src, runs `python -m app.main \"$@\"`). No requirements.txt is needed because the code imports only the standard library. The word-list service runs in-process, so one deployable component is enough.\n\n**How to run:**\nThe system is one deployable Python process: the game service (standard library HTTP server) also starts the word-list service in a background thread and serves the static HTML/JavaScript front end. No database, no third-party packages, so there is no requirements.txt.\n\nDocker (recommended)\n---------------------\nFrom the project root:\n\n    docker compose -f deploy/docker-compose.yml up --build\n\nor without compose:\n\n    docker build -f deploy/Dockerfile -t buzzword-bingo .\n    docker run --rm -p 8000:8000 buzzword-bingo\n\nThen open:\n  * Host view:   http://localhost:8000/host\n  * Player view: http://localhost:8000/player  (open on a phone via the host's LAN address)\n  * Topic list:  http://localhost:8000/topics\n\nThe word-list service listens on port 8001 inside the container only; the game service reaches it via CLIENT_HOST=127.0.0.1.\n\nPlain Python (no Docker)\n------------------------\nFrom the project root:\n\n    bash deploy/run.sh\n\nThe script changes to the project root, sets PYTHONPATH=src and execs `python -m app.main`, forwarding any extra arguments. Stop the server with Ctrl+C. Only Python 3 is required (no packages to install).\n\nConfiguration (environment variables)\n-------------------------------------\n  BIND_HOST       interface the servers bind to          (default 0.0.0.0)\n  CLIENT_HOST     host the game service uses to reach    (default 127.0.0.1)\n                  the word-list service\n  GAME_PORT       port of the game service and web UI    (default 8000)\n  WORD_LIST_PORT  port of the internal word-list service  (default 8001)\n\nExample: GAME_PORT=9000 bash deploy/run.sh serves the UI on http://localhost:9000.\n\nTypical flow\n------------\n1. Host opens /host, picks a topic; the page shows the join code and a leaderboard that refreshes at 1 Hz.\n2. Players open /player, enter join code + nickname and get their own randomised 5x5 card.\n3. Players tap words as they hear them; the server evaluates rows, columns and diagonals itself and updates the leaderboard, which every client sees on its next poll (well under 2 s).\n4. The host can close the game with the host token issued at creation; the leaderboard stays readable afterwards. All state is in memory and is lost on restart.\n\n✅ Deployment check passed. Start the app to see it run.",
+      "agent": "DeployerAgent",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ `deploy/run.sh` still running after 20 s (a server or a long setup), then stopped.\n\n```\nStarting Buzzword Bingo: game service on http://0.0.0.0:8000 (word list service on port 8001)\n```",
+      "agent": "DeployCheck",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P6 Deployment approved. Now: P7 Maintenance.",
+      "agent": "Orchestrator",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "user",
+      "content": "✏️ Edited `src/app/bingo_card.py` by hand.",
+      "agent": "Hand edit",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "Bingo: methods only in code: reset_marks",
+      "agent": "DriftCheck",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "Updated the design to match the hand-edited code: Bingo in src/app/bingo_card.py now also exposes reset_marks(), so design/classes.mmd lists +reset_marks() alongside line_type, line_index and completed_at.\n\nNothing else drifted: the GameService, Game, GamePlayer, BingoCard, Leaderboard, LeaderboardEntry, JoinCodeGenerator, HostTokenGenerator and WordListClient APIs in the code still match the class diagram, so no sequence diagram, component diagram or element had to change.\n\nBecause reset_marks() is not called by any flow in the code (no call site in Game, BingoCard or GameService), it stays an operating method of Bingo only and appears in no sequence diagram. Should it later be wired into card resets or a new-game flow, tell me and I will add the corresponding message and update seq_mark_word or seq_join_game accordingly.\n\n**Changed diagrams:** design/classes.mmd\n\n**Changes:**\n- design/classes.mmd: Bingo now lists +reset_marks() so the class model matches src/app/bingo_card.py\n\n**Rationale:**\nThe drift is a single extra public method on Bingo. Adding it to the class diagram keeps the model faithful to the code and leaves every other diagram valid, since sequence diagrams only reference methods that are actually invoked.\n\n✅ Design check passed.\n\n**Drift check afterwards:** Design and code are in sync.",
+      "agent": "DesignAgent",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "Design and code are in sync.",
+      "agent": "DriftCheck",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "user",
+      "content": "Bug: a player who marks the same word twice gets the field unmarked again, so a bingo can be lost that way. Marking a word must be idempotent.",
+      "agent": "",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "TICKET-1: Marking a word twice must not unmark it; marking must be idempotent.\n\n- **requirements** REQ-12: Amend REQ-12 to specify idempotency: 'Marking a word that is already marked shall leave it marked; marking is idempotent. A word is only cleared by an explicit unmark action.' Currently REQ-12 just says the player can mark and unmark, which is what allowed the toggle interpretation.\n- **design** UC-4, CLS-BingoCard, design/seq_mark_word.mmd: No new class or UC needed: UC-4 already realizes REQ-12 and BingoCard.mark()/unmark() are already idempotent. Update design/seq_mark_word.mmd (and the UC-4 description) to state that the client sends an explicit desired mark state (mark is idempotent; unmark is a distinct explicit action) rather than toggling. This documents that the player view must not derive 'marked' by flipping the current cell state.\n- **code** src/app/static/player.html: Fix the player view tap handler in src/app/static/player.html (and any JS it loads, e.g. /static/player.js). It currently posts marked = !cell.marked, so a second mark of the same word posts marked=false and unmarks the cell. Change it so that activating an unmarked cell always sends marked:true (repeated marks are no-ops on the already idempotent server), and unmarking is only possible through a distinct explicit unmark gesture. Do not toggle based on local optimistic state. Server-side (src/app/bingo_card.py, src/app/game.py, src/app/game_service.py) already implements idempotent mark and needs no change; optionally harden src/app/main.py's bool(body.get('marked')) parsing so a string 'false' cannot be read as true.\n- **tests** tests/test_frontend.py::test_req_12_marking_the_same_word_again_keeps_it_marked, tests/test_mark_word.py::test_req_12_marking_again_does_not_lose_a_bingo: Add a front-end regression test that reproduces the bug: activating an already-marked cell in the player view must keep it marked (and must not issue an unmark), so a line in progress is not broken. Add a service-level guard that marking a word that is part of a completed/near-complete line again keeps the mark and preserves the bingo (BingoCard.mark() and the existing test_mark_word.py::test_req_12_marking_twice_keeps_a_single_mark already pass server-side, but this pins the contract). No existing test needs to change.\n- **deployment** src/app/static/: No API, config or infrastructure change: the HTTP contract (POST /games/{code}/mark with a marked boolean) is unchanged, so the game service can be rolled normally. Redeploy the static front-end assets (player.html / player.js) together with the service so clients get the idempotent mark handler.\n\nDiagnosis: the server is already idempotent (BingoCard.mark() uses a set; Game.mark_word(..., marked=True) maps to card.mark(word); test_req_12_marking_twice_keeps_a_single_mark passes). The defect is the player view, which toggles (marked = !cell.marked): a second mark posts marked=false, unmarking the cell and breaking a row in progress so the bingo never registers. Fix the player view to send explicit mark state and add a frontend regression test. I recommend refining REQ-12 with the idempotency clause so the requirement, design, code and tests stay aligned; if you consider idempotency already implied by REQ-12, then only the code (player.html) and tests change. One clarification I would otherwise ask: should unmark remain available (and via which gesture — long-press, separate toggle-off control, etc.)? I have assumed an explicit unmark gesture is kept, since REQ-12 still requires the player to be able to unmark.\n\nApply the ticket to propagate the changes.",
+      "agent": "MaintenanceAgent",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "TICKET-1 propagated:\n\n✔ requirements updated (RequirementsAgent)\n\n✔ design updated (DesignAgent)\n\n✔ code updated (CoderAgent)\n\n✔ tests updated (TestRunner)\n\n✔ deployment updated (DeployerAgent)\n\n✅ Tests: 84 passed, 0 failed, 0 errors.\n\nRequirements without tests: REQ-29\n\nDesign and code are in sync.\n\n**Files changed:** deploy/Dockerfile, deploy/docker-compose.yml, deploy/run.sh, design/classes.mmd, design/components.mmd, design/index.json, design/rationale.md, design/seq_mark_word.mmd, requirements.md, src/app/main.py, src/app/static/player.html, src/design/seq_mark_word.mmd, tests/test_frontend.py, tests/test_mark_word.py",
+      "agent": "Orchestrator",
+      "phase": "P7 Maintenance"
+    }
+  ],
+  "design_problems": [],
+  "review": [
+    {
+      "severity": "high",
+      "element": "BingoCard",
+      "problem": "The card has no attributes and no free-centre model. create(words) does not shuffle or state that 24 words are drawn randomly per player, and mark(word)/unmark(word) do not reject the centre cell (REQ-10, REQ-11 cannot be verified).",
+      "suggestion": "Give BingoCard cells (5x5, centre = FREE) and a marked set; document create(words) as random.sample(words, 24) + shuffle per player, and make mark/unmark raise for the centre cell."
+    },
+    {
+      "severity": "medium",
+      "element": "Game vs GamePlayer (BingoCard ownership)",
+      "problem": "Class diagram says GamePlayer *-- BingoCard, but seq_join_game and seq_mark_word show Game creating the card and calling evaluate_bingos directly, while GamePlayer only records bingos. Responsibilities are inconsistent.",
+      "suggestion": "Pick one owner: e.g. GamePlayer.create_card(words)/mark/unmark/evaluate and Game only delegates; or make Game own the card and drop the composition from GamePlayer. Update both diagram and sequences."
+    },
+    {
+      "severity": "medium",
+      "element": "Game.add_player / GameService.join_game (normalisation)",
+      "problem": "REQ-3 (case-insensitive join code) and REQ-8 (case-insensitive nickname duplicate) need explicit normalisation, but no method in the class diagram shows where join codes or nicknames are folded, or how display nickname is preserved.",
+      "suggestion": "State that GameService upper-cases the join code before lookup and Game.add_player compares nickname.casefold() while storing the original spelling; name the attribute GamePlayer.nickname."
+    },
+    {
+      "severity": "medium",
+      "element": "WordListClient.fetch_words / GameService.create_game",
+      "problem": "No element owns the REQ-5 check \"unavailable or fewer than 24 distinct non-empty words\". The sequence shows the alt branch but not which component counts distinct words or filters empties, and BingoCard.create assumes >=24 usable words.",
+      "suggestion": "Put the filter+count in WordListClient.fetch_words (dedupe, drop empty, raise WordListUnavailable) or in GameService before initialize; document it on the method."
+    },
+    {
+      "severity": "medium",
+      "element": "seq_view_state vs REQ-18",
+      "problem": "The player polls get_card and get_leaderboard as two separate calls, i.e. two requests per second per client, which conflicts with \"poll at most once per second\". Also mark_word returns card+leaderboard while get_card returns only the card, so the polling payload is inconsistent.",
+      "suggestion": "Add one poll endpoint (e.g. get_state(join_code, nickname) returning card, bingo count and leaderboard) and use it for both player and host polling; drop the separate leaderboard poll."
+    },
+    {
+      "severity": "medium",
+      "element": "GameService (concurrency)",
+      "problem": "REQ-26 requires 200 players polling at 1 Hz plus concurrent marks, but the design has no synchronisation element; Game/Leaderboard mutation and snapshot() are shown unsynchronised.",
+      "suggestion": "Add a note/class (e.g. per-Game threading.Lock, a global registry lock) and specify snapshot()/to_dict() return copies so reads never interleave with a mark."
+    },
+    {
+      "severity": "medium",
+      "element": "BingoCard.evaluate_bingos / Bingo",
+      "problem": "Unclear what happens when a word is unmarked after its line already produced a Bingo, and how duplicate bingos for the same line are prevented. REQ-15 requires cumulative counting without double counting.",
+      "suggestion": "Document that bingos are keyed by (line_type, line_index), never removed once recorded, and that evaluate_bingos only returns lines not yet in GamePlayer's bingo set."
+    },
+    {
+      "severity": "low",
+      "element": "Leaderboard / LeaderboardEntry",
+      "problem": "Leaderboard is a rebuild-on-every-change projection of GamePlayer (Leaderboard.update(players) is called on join and on every bingo), which is over-engineering and O(n log n) on each mark at 200 players. The tie-break sort key is also not stated.",
+      "suggestion": "Drop the Leaderboard/LeaderboardEntry classes and return a sorted list of dicts from Game.leaderboard() with key (-bingo_count, latest_bingo_at); keeps REQ-16 explicit and saves objects."
+    },
+    {
+      "severity": "low",
+      "element": "seq_view_state",
+      "problem": "No error branch for an unknown join code or a nickname that is not in the game; the sequence implies card/leaderboard reads always succeed.",
+      "suggestion": "Add an alt branch returning an explanatory error for unknown code / unknown player, matching the checks used in join and mark."
+    },
+    {
+      "severity": "low",
+      "element": "classDiagram (WordListService)",
+      "problem": "The sequences and component diagram treat the word-list service as a participant (GET /topics, GET /topics/{topic}/words), but no class/module for it exists in the class diagram, so REQ-4's endpoint has no modelled owner.",
+      "suggestion": "Add a WordListService class (get_topics(), get_words(topic), loading local JSON files) or a comment stating it is a separate deployable module of the word-list service."
+    }
+  ],
+  "test_report": {
+    "passed": 84,
+    "failed": 0,
+    "errors": 0,
+    "output": ".....s.................................................................. [ 84%]\n.............                                                            [100%]\n84 passed, 1 skipped\n",
+    "cases": [
+      {
+        "file": "tests/test_close_game.py",
+        "name": "test_req_22_close_requires_the_host_token",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_close_game.py",
+        "name": "test_req_22_valid_host_token_closes_the_game",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_close_game.py",
+        "name": "test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_frontend.py",
+        "name": "test_req_20_player_view_runs_in_a_browser",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_frontend.py",
+        "name": "test_req_21_host_view_creates_games_and_shows_state",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_frontend.py",
+        "name": "test_req_18_front_end_polls_at_most_once_per_second",
+        "outcome": "skipped",
+        "message": "front end does not use setInterval"
+      },
+      {
+        "file": "tests/test_frontend.py",
+        "name": "test_req_12_marking_the_same_word_again_keeps_it_marked",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_frontend.py",
+        "name": "test_req_30_player_view_unmark_is_a_separate_explicit_action",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_1_create_game_without_an_account",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_1_unknown_topic_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_1_blank_topic_is_rejected[]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_1_blank_topic_is_rejected[   ]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_1_blank_topic_is_rejected[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_1_blank_topic_is_rejected[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_2_join_code_is_unique_among_open_games",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_2_host_token_authorises_host_actions",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_words_come_from_the_selected_topic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_unavailable_word_list_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_fewer_than_24_distinct_words_is_rejected[23-words]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_fewer_than_24_distinct_words_is_rejected[duplicate-word]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_fewer_than_24_distinct_words_is_rejected[empty-word]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_fewer_than_24_distinct_words_is_rejected[whitespace-word]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_fewer_than_24_distinct_words_is_rejected[empty-list]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_fewer_than_24_distinct_words_is_rejected[no-list]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_game_creation.py",
+        "name": "test_req_5_exactly_24_distinct_words_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_19_full_json_flow_over_http",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_19_http_error_mapping",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_isolation.py",
+        "name": "test_req_27_marks_and_bingos_do_not_leak_between_games",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_isolation.py",
+        "name": "test_req_27_players_are_only_visible_in_their_own_game",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_isolation.py",
+        "name": "test_req_27_each_game_uses_the_words_of_its_own_topic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_isolation.py",
+        "name": "test_req_27_closing_one_game_leaves_the_other_open",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_isolation.py",
+        "name": "test_req_24_all_state_lives_in_memory_only",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_isolation.py",
+        "name": "test_req_24_the_package_uses_no_persistence_library",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_7_join_with_code_and_nickname",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_3_join_code_lookup_is_case_insensitive",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_unknown_join_code_is_rejected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_empty_nickname_is_rejected[]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_empty_nickname_is_rejected[   ]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_empty_nickname_is_rejected[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_empty_nickname_is_rejected[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_empty_nickname_is_rejected[0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_duplicate_nickname_is_rejected_case_insensitively",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_8_closed_game_rejects_joins",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_9_game_is_limited_to_200_players",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_10_card_is_5x5_with_24_distinct_words_and_free_centre",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_10_cards_are_randomised_per_player",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_11_centre_is_free_and_cannot_be_marked",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_11_free_centre_counts_for_bingo",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join.py",
+        "name": "test_req_28_players_are_identified_by_code_and_nickname_only",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join_code.py",
+        "name": "test_req_3_join_code_is_short_and_unambiguous",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join_code.py",
+        "name": "test_req_3_join_codes_do_not_repeat_among_open_games",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join_code.py",
+        "name": "test_req_3_generator_avoids_the_codes_that_are_already_in_use",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_join_code.py",
+        "name": "test_req_3_generated_codes_are_accepted_case_insensitively_by_the_service",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_leaderboard.py",
+        "name": "test_req_16_leaderboard_entry_shows_nickname_and_bingo_count",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_leaderboard.py",
+        "name": "test_req_16_players_are_ranked_by_bingo_count",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_leaderboard.py",
+        "name": "test_req_16_ties_are_broken_by_the_earlier_latest_bingo",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_leaderboard.py",
+        "name": "test_req_16_leaderboard_ordering_rule",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_leaderboard.py",
+        "name": "test_req_16_snapshot_exposes_player_count_and_leaderboard",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_12_mark_and_unmark_a_word",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_12_marking_twice_keeps_a_single_mark",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_12_marking_again_does_not_lose_a_bingo",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_13_rejects_extraneous_mark_without_changing_the_card",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_13_rejects_a_word_from_another_players_card",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_13_rejects_marks_from_players_who_did_not_join",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_13_rejects_empty_or_missing_words",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_14_completed_row_is_detected_by_the_server",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_14_incomplete_line_is_not_a_bingo",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_14_completed_column_is_detected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_14_completed_diagonals_are_detected",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_15_bingos_accumulate_for_one_player",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_15_the_same_line_is_only_counted_once",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_mark_word.py",
+        "name": "test_req_17_leaderboard_updates_as_soon_as_the_mark_is_accepted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_package_constraints.py",
+        "name": "test_req_6_no_external_or_llm_services_are_called",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_package_constraints.py",
+        "name": "test_req_25_package_uses_only_the_standard_library",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_scale.py",
+        "name": "test_req_26_200_players_join_one_game_concurrently",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_scale.py",
+        "name": "test_req_26_five_games_run_at_the_same_time",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_scale.py",
+        "name": "test_req_26_concurrent_marks_do_not_double_count_a_bingo",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_4_topics_are_listed_from_the_json_files",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_4_words_are_served_per_topic",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_4_unknown_topic_raises_a_word_list_error",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_4_word_list_service_exposes_topics_and_words",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_4_load_topic_reads_and_validates_json_files",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_5_game_creation_uses_the_local_json_word_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_5_game_creation_rejects_a_short_local_word_list",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_word_lists.py",
+        "name": "test_req_6_words_come_only_from_local_files",
+        "outcome": "passed",
+        "message": ""
+      }
+    ]
+  },
+  "pending_fix": [],
+  "pending_ticket": null,
+  "ticket_count": 1,
+  "run_command": "python -m src.app.main",
+  "injected_bug": null,
+  "smoke": null
+}

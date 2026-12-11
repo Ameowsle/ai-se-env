@@ -1,0 +1,14 @@
+sequenceDiagram
+  actor Host
+  participant GameService
+  participant Game
+
+  Host->>GameService: close_game(join_code, host_token)
+  GameService->>Game: close(host_token)
+  alt wrong host token
+    Game-->>GameService: unauthorized
+    GameService-->>Host: explanatory error
+  else authorized
+    Game-->>GameService: closed
+    GameService-->>Host: closed
+  end

@@ -1,0 +1,29 @@
+sequenceDiagram
+    actor User
+    actor Browser
+    participant RequestHandler
+    participant ExpenseApp
+    participant Database
+
+    User->>Browser: click delete
+    Browser-->>User: ask for confirmation
+    User->>Browser: confirm delete
+    Browser->>RequestHandler: delete_expense(expense_id)
+    RequestHandler->>ExpenseApp: delete_expense(expense_id)
+    ExpenseApp->>Database: delete_expense(expense_id)
+    Database-->>ExpenseApp: deleted_count
+    alt expense exists
+        ExpenseApp-->>RequestHandler: 204 no content
+        RequestHandler-->>Browser: 204 no content
+        Browser->>RequestHandler: list_expenses()
+        RequestHandler->>ExpenseApp: list_expenses()
+        ExpenseApp->>Database: list_expenses()
+        Database-->>ExpenseApp: expenses
+        ExpenseApp-->>RequestHandler: expenses JSON
+        RequestHandler-->>Browser: JSON expenses
+        Browser-->>User: show updated expense list
+    else expense missing
+        ExpenseApp-->>RequestHandler: 404 JSON error
+        RequestHandler-->>Browser: 404 JSON error
+        Browser-->>User: show error message
+    end

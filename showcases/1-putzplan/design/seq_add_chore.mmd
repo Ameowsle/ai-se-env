@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor User
+    participant FlatShareCLI
+    participant StateStore
+    participant FlatShareState
+    participant Chore
+    User->>FlatShareCLI: run(add-chore dishes)
+    FlatShareCLI->>StateStore: load(path)
+    StateStore-->>FlatShareCLI: state
+    FlatShareCLI->>FlatShareState: add_chore(dishes)
+    alt existing inactive chore
+        FlatShareState->>Chore: reactivate()
+        Chore-->>FlatShareState: None
+    end
+    FlatShareState->>FlatShareState: bump_active_set_version()
+    FlatShareState-->>FlatShareCLI: chore
+    FlatShareCLI->>StateStore: save(path, state)
+    StateStore-->>FlatShareCLI: None
+    FlatShareCLI-->>User: exit 0 and confirmation

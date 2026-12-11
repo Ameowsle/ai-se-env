@@ -1,0 +1,143 @@
+<!-- Implements: REQ-1, REQ-4, REQ-16, REQ-17, REQ-18, REQ-21, REQ-22, REQ-23 -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Buzzword Bingo - Host</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; }
+    main { max-width: 42rem; margin: 0 auto; }
+    form, label { display: block; }
+    label { margin: .75rem 0; }
+    select, button { box-sizing: border-box; width: 100%; padding: .75rem; font-size: 1rem; margin-top: .25rem; }
+    button { border: 0; border-radius: .5rem; background: #222; color: #fff; }
+    .error { color: #b00020; min-height: 1.25rem; }
+    .code { font-size: 2rem; letter-spacing: .2rem; font-weight: 700; }
+    .status { display: flex; justify-content: space-between; margin: 1rem 0; }
+    ol { padding-left: 1.5rem; }
+    #close-game { margin-top: 1rem; background: #b00020; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Buzzword Bingo - Host</h1>
+
+  <section id="setup-screen">
+    <form id="create-form">
+      <label>Topic
+        <select id="topic" required></select>
+      </label>
+      <button type="submit">Create game</button>
+    </form>
+    <p id="create-error" class="error"></p>
+  </section>
+
+  <section id="game-screen" hidden>
+    <p>Join code</p>
+    <p id="join-code" class="code"></p>
+    <div class="status">
+      <span>Players: <strong id="player-count">0</strong></span>
+      <span id="closed-label">Open</span>
+    </div>
+    <h2>Leaderboard</h2>
+    <ol id="leaderboard"></ol>
+    <button id="close-game" type="button">Close game</button>
+  </section>
+</main>
+
+<script>
+(() => {
+  const state = { joinCode: "", hostToken: "", timer: null };
+  const $ = (id) => document.getElementById(id);
+
+  async function api(path, options) {
+    const response = await fetch(path, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  }
+
+  function renderLeaderboard(entries) {
+    const list = $("leaderboard");
+    list.innerHTML = "";
+    entries.forEach((entry) => {
+      const item = document.createElement("li");
+      item.textContent = `${entry.nickname} - ${entry.bingo_count}`;
+      list.appendChild(item);
+    });
+  }
+
+  async function refresh() {
+    if (!state.joinCode) return;
+    const snapshot = await api(`/games/${encodeURIComponent(state.joinCode)}/state`);
+    $("player-count").textContent = snapshot.player_count;
+    $("closed-label").textContent = snapshot.closed ? "Closed" : "Open";
+    renderLeaderboard(snapshot.leaderboard);
+  }
+
+  function schedulePoll() {
+    clearTimeout(state.timer);
+    state.timer = setTimeout(async () => {
+      try { await refresh(); } catch (error) { console.error(error); }
+      schedulePoll();
+    }, 1000);
+  }
+
+  async function loadTopics() {
+    try {
+      const data = await api("/topics");
+      const select = $("topic");
+      select.innerHTML = "";
+      data.topics.forEach((topic) => {
+        const option = document.createElement("option");
+        option.value = topic;
+        option.textContent = topic;
+        select.appendChild(option);
+      });
+    } catch (error) {
+      $("create-error").textContent = error.message;
+    }
+  }
+
+  $("create-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    $("create-error").textContent = "";
+    try {
+      const data = await api("/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic: $("topic").value })
+      });
+
+      state.joinCode = data.join_code;
+      state.hostToken = data.host_token;
+      $("join-code").textContent = data.join_code;
+      $("setup-screen").hidden = true;
+      $("game-screen").hidden = false;
+      await refresh();
+      schedulePoll();
+    } catch (error) {
+      $("create-error").textContent = error.message;
+    }
+  });
+
+  $("close-game").addEventListener("click", async () => {
+    try {
+      await api(`/games/${encodeURIComponent(state.joinCode)}/close`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ host_token: state.hostToken })
+      });
+      await refresh();
+    } catch (error) {
+      console.error(error);
+    }
+  });
+
+  loadTopics();
+})();
+</script>
+</body>
+</html>

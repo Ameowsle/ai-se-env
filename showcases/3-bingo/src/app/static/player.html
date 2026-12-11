@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buzzword Bingo - Player</title>
+<style>
+  :root {
+    --bg: #101820;
+    --panel: #16202a;
+    --fg: #f2f3f5;
+    --muted: #9fb0bd;
+    --accent: #35c07a;
+    --marked: #1f6f46;
+    --unmark: #d0873a;
+    --border: #2d3a45;
+    --free: #24313d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0.75rem;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
+  h2 { font-size: 1rem; margin: 1rem 0 0.5rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  #game-info { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9rem; min-height: 1.1em; }
+  form { display: flex; flex-direction: column; gap: 0.5rem; max-width: 24rem; }
+  label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  input {
+    font-size: 1.1rem;
+    padding: 0.6rem 0.7rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: #0c131a;
+    color: var(--fg);
+  }
+  button {
+    font: inherit;
+    font-weight: 600;
+    padding: 0.6rem 0.8rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border);
+    background: var(--accent);
+    color: #06251a;
+    cursor: pointer;
+  }
+  button.secondary { background: #1b2732; color: var(--fg); }
+  button.active { background: var(--unmark); color: #201000; }
+  .error { color: #ff8f7a; min-height: 1.2em; margin: 0.4rem 0 0; font-size: 0.9rem; }
+  .winner { color: var(--accent); font-weight: 700; min-height: 1.2em; margin: 0.4rem 0; }
+  #game-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
+  #player-name { font-weight: 700; }
+  #card {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.25rem;
+    max-width: 34rem;
+  }
+  .cell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    min-height: 4.5rem;
+    padding: 0.3rem 0.2rem;
+    border: 1px solid var(--border);
+    border-radius: 0.4rem;
+    background: var(--panel);
+    font-size: 0.75rem;
+    line-height: 1.1;
+    word-break: break-word;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .cell.marked { background: var(--marked); border-color: var(--accent); }
+  .cell.free { background: var(--free); cursor: default; font-weight: 700; letter-spacing: 0.05em; }
+  #card.unmark-mode .cell:not(.free) { outline: 1px dashed var(--unmark); }
+  .unmark-button {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.1rem;
+    width: 1.3rem;
+    height: 1.3rem;
+    padding: 0;
+    font-size: 0.85rem;
+    line-height: 1;
+    border-radius: 50%;
+    background: var(--unmark);
+    color: #201000;
+  }
+  #leaderboard { margin: 0; padding-left: 1.4rem; }
+  #leaderboard li { margin: 0.2rem 0; }
+  #leaderboard li.winner { color: var(--accent); font-weight: 700; }
+  .bingo-count { font-weight: 700; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Buzzword Bingo</h1>
+<p id="game-info"></p>
+
+<section id="join-panel">
+  <h2>Join a game</h2>
+  <form id="join-form" novalidate>
+    <label for="join-code">Join code</label>
+    <input id="join-code" name="join_code" maxlength="8" autocomplete="off"
+           autocapitalize="characters" spellcheck="false" inputmode="latin" required>
+    <label for="nickname">Nickname</label>
+    <input id="nickname" name="nickname" maxlength="30" autocomplete="off" required>
+    <button type="submit" id="join-button">Join game</button>
+    <p id="join-error" class="error" role="alert"></p>
+  </form>
+</section>
+
+<section id="game-panel" hidden>
+  <div id="game-header">
+    <span id="player-name"></span>
+    <button type="button" id="leave-button" class="secondary">Leave</button>
+  </div>
+  <p id="winner" class="winner" aria-live="polite"></p>
+  <div id="card"></div>
+  <div id="unmark-controls" style="margin-top:0.6rem">
+    <button type="button" id="unmark-toggle" class="secondary" aria-pressed="false">Unmark mode: off</button>
+  </div>
+  <p id="mark-error" class="error" role="alert"></p>
+
+  <section id="leaderboard-panel">
+    <h2>Leaderboard</h2>
+    <ol id="leaderboard"></ol>
+  </section>
+</section>
+
+<script>
+(function () {
+  "use strict";
+
+  var POLL_MS = 1000;
+  var STORAGE_KEY = "bingo.player";
+
+  var state = {
+    joinCode: null,
+    nickname: null,
+    card: null,
+    unmarkMode: false,
+    busy: false,
+    timer: null
+  };
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function api(path, options) {
+    var opts = options || {};
+    var init = {
+      method: opts.method || "GET",
+      headers: { "Accept": "application/json" }
+    };
+    if (opts.body !== undefined) {
+      init.headers["Content-Type"] = "application/json";
+      init.body = JSON.stringify(opts.body);
+    }
+    return fetch(path, init).then(function (response) {
+      return response.text().then(function (text) {
+        var data = {};
+        if (text) {
+          try {
+            data = JSON.parse(text);
+          } catch (err) {
+            data = {};
+          }
+        }
+        if (!response.ok) {
+          var message = data && data.error ? String(data.error)
+                                           : "request failed (" + response.status + ")";
+          throw new Error(message);
+        }
+        return data || {};
+      });
+    });
+  }
+
+  function gamePath(suffix) {
+    return "/games/" + encodeURIComponent(state.joinCode) + suffix;
+  }
+
+  /* ----------------------------------------------------------------
+   * Marking. The client always sends the explicit desired state:
+   * activation of a cell means "marked: true" (never a toggle of the
+   * current/optimistic cell state, so a repeated mark stays a mark),
+   * and only the explicit unmark control sends "marked: false".
+   * ---------------------------------------------------------------- */
+  function postMark(word, marked) {
+    if (!state.joinCode || !state.nickname || state.busy) {
+      return Promise.resolve();
+    }
+    state.busy = true;
+    return api(gamePath("/mark"), {
+      method: "POST",
+      body: {
+        nickname: state.nickname,
+        word: word,
+        marked: marked
+      }
+    }).then(function (data) {
+      if (data && data.card) {
+        state.card = data.card;
+        renderCard();
+      }
+      if (data && data.leaderboard) {
+        renderLeaderboard(data.leaderboard);
+      }
+      setMarkError("");
+    }).catch(function (err) {
+      setMarkError(err && err.message ? err.message : "marking failed");
+    }).then(function () {
+      state.busy = false;
+    });
+  }
+
+  function markWord(word) {
+    return postMark(word, true);
+  }
+
+  function unmarkWord(word) {
+    return postMark(word, false);
+  }
+
+  function setMarkError(message) {
+    var el = byId("mark-error");
+    if (el) {
+      el.textContent = message || "";
+    }
+  }
+
+  /* ----------------------------------------------------------------
+   * Card rendering and gestures
+   * ---------------------------------------------------------------- */
+  function renderCard() {
+    var container = byId("card");
+    if (!container) {
+      return;
+    }
+    container.textContent = "";
+    var card = state.card;
+    if (!card || !card.cells) {
+      return;
+    }
+    card.cells.forEach(function (cell, index) {
+      container.appendChild(buildCell(cell, index));
+    });
+  }
+
+  function buildCell(cell, index) {
+    var element = document.createElement("div");
+    element.className = "cell";
+    element.setAttribute("data-index", String(index));
+    element.setAttribute("data-word", String(cell.word));
+
+    if (cell.marked) {
+      element.classList.add("marked");
+    }
+
+    var label = document.createElement("span");
+    label.className = "cell-word";
+    label.textContent = cell.free ? "FREE" : String(cell.word);
+    element.appendChild(label);
+
+    if (cell.free) {
+      element.classList.add("free");
+      return element;
+    }
+
+    element.setAttribute("role", "button");
+    element.setAttribute("tabindex", "0");
+    element.addEventListener("click", function () {
+      activateCell(index);
+    });
+    element.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
+        event.preventDefault();
+        activateCell(index);
+      }
+    });
+
+    if (cell.marked) {
+      element.appendChild(buildUnmarkButton(cell, index));
+    }
+    return element;
+  }
+
+  function buildUnmarkButton(cell, index) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "unmark-button";
+    button.textContent = "\u00d7";
+    button.title = "Unmark this word";
+    button.setAttribute("aria-label", "Unmark " + String(cell.word));
+    button.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      unmarkCell(index);
+    });
+    return button;
+  }
+
+  function cellAt(index) {
+    var card = state.card;
+    if (!card || !card.cells || !card.cells[index]) {
+      return null;
+    }
+    return card.cells[index];
+  }
+
+  function activateCell(index) {
+    var cell = cellAt(index);
+    if (!cell || cell.free) {
+      return;
+    }
+    if (state.unmarkMode) {
+      unmarkCell(index);
+      return;
+    }
+    markWord(cell.word);
+  }
+
+  function unmarkCell(index) {
+    var cell = cellAt(index);
+    if (!cell || cell.free) {
+      return;
+    }
+    unmarkWord(cell.word);
+  }
+
+  function setUnmarkMode(enabled) {
+    state.unmarkMode = enabled === true;
+    var button = byId("unmark-toggle");
+    if (button) {
+      button.textContent = state.unmarkMode
+        ? "Unmark mode: on - tap a word to clear it"
+        : "Unmark mode: off";
+      button.setAttribute("aria-pressed", state.unmarkMode ? "true" : "false");
+      button.classList.toggle("active", state.unmarkMode);
+    }
+    var container = byId("card");
+    if (container) {
+      container.classList.toggle("unmark-mode", state.unmarkMode);
+    }
+  }
+
+  /* ----------------------------------------------------------------
+   * Leaderboard
+   * ---------------------------------------------------------------- */
+  function renderLeaderboard(entries) {
+    var list = byId("leaderboard");
+    var winner = byId("winner");
+    if (!list) {
+      return;
+    }
+    list.textContent = "";
+    var rows = entries || [];
+    rows.forEach(function (entry, position) {
+      var item = document.createElement("li");
+      var name = document.createElement("span");
+      name.className = "nickname";
+      name.textContent = String(entry.nickname);
+      var count = document.createElement("span");
+      count.className = "bingo-count";
+      var value = Number(entry.bingo_count) || 0;
+      count.textContent = " - " + value + (value === 1 ? " bingo" : " bingos");
+      item.appendChild(name);
+      item.appendChild(count);
+      if (position === 0 && value > 0) {
+        item.classList.add("winner");
+      }
+      list.appendChild(item);
+    });
+
+    if (winner) {
+      var leader = rows.length ? rows[0] : null;
+      if (leader && Number(leader.bingo_count) > 0) {
+        winner.textContent = "Bingo: " + String(leader.nickname) +
+          " (" + Number(leader.bingo_count) + ")";
+      } else {
+        winner.textContent = "";
+      }
+    }
+  }
+
+  /* ----------------------------------------------------------------
+   * Polling - at most one tick per second, each tick reads the card
+   * and the leaderboard so a bingo is visible well within 2 seconds.
+   * ---------------------------------------------------------------- */
+  function refreshCard() {
+    if (!state.joinCode || !state.nickname) {
+      return Promise.resolve();
+    }
+    var path = gamePath("/card") + "?nickname=" + encodeURIComponent(state.nickname);
+    return api(path).then(function (card) {
+      state.card = card;
+      renderCard();
+    }).catch(function () {
+      /* keep the last known card state */
+    });
+  }
+
+  function refreshLeaderboard() {
+    if (!state.joinCode) {
+      return Promise.resolve();
+    }
+    return api(gamePath("/leaderboard")).then(function (data) {
+      renderLeaderboard(data && data.leaderboard ? data.leaderboard : []);
+    }).catch(function () {
+      /* keep the last known leaderboard */
+    });
+  }
+
+  function poll() {
+    refreshCard();
+    refreshLeaderboard();
+  }
+
+  function startPolling() {
+    stopPolling();
+    state.timer = window.setInterval(poll, POLL_MS);
+  }
+
+  function stopPolling() {
+    if (state.timer !== null) {
+      window.clearInterval(state.timer);
+      state.timer = null;
+    }
+  }
+
+  /* ----------------------------------------------------------------
+   * Join / leave
+   * ---------------------------------------------------------------- */
+  function joinGame(event) {
+    if (event) {
+      event.preventDefault();
+    }
+    var codeInput = byId("join-code");
+    var nickInput = byId("nickname");
+    var errorEl = byId("join-error");
+    var joinCode = codeInput ? codeInput.value.trim() : "";
+    var nickname = nickInput ? nickInput.value.trim() : "";
+
+    if (errorEl) {
+      errorEl.textContent = "";
+    }
+    if (!joinCode) {
+      if (errorEl) { errorEl.textContent = "Please enter a join code."; }
+      return;
+    }
+    if (!nickname) {
+      if (errorEl) { errorEl.textContent = "Please enter a nickname."; }
+      return;
+    }
+
+    api("/games/" + encodeURIComponent(joinCode) + "/join", {
+      method: "POST",
+      body: { nickname: nickname }
+    }).then(function (data) {
+      state.joinCode = joinCode.toUpperCase();
+      state.nickname = nickname;
+      state.card = data && data.card ? data.card : null;
+      persist();
+      showGame();
+      renderCard();
+      renderLeaderboard([]);
+      startPolling();
+      poll();
+    }).catch(function (err) {
+      if (errorEl) {
+        errorEl.textContent = err && err.message ? err.message : "could not join the game";
+      }
+    });
+  }
+
+  function showGame() {
+    var joinPanel = byId("join-panel");
+    var gamePanel = byId("game-panel");
+    if (joinPanel) { joinPanel.hidden = true; }
+    if (gamePanel) { gamePanel.hidden = false; }
+    var name = byId("player-name");
+    if (name) { name.textContent = state.nickname || ""; }
+    var info = byId("game-info");
+    if (info) { info.textContent = state.joinCode ? "Game " + state.joinCode : ""; }
+    setMarkError("");
+  }
+
+  function leaveGame() {
+    stopPolling();
+    state.joinCode = null;
+    state.nickname = null;
+    state.card = null;
+    setUnmarkMode(false);
+    clearStorage();
+    var joinPanel = byId("join-panel");
+    var gamePanel = byId("game-panel");
+    if (joinPanel) { joinPanel.hidden = false; }
+    if (gamePanel) { gamePanel.hidden = true; }
+    var info = byId("game-info");
+    if (info) { info.textContent = ""; }
+    renderLeaderboard([]);
+    setMarkError("");
+    var card = byId("card");
+    if (card) { card.textContent = ""; }
+  }
+
+  function persist() {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        joinCode: state.joinCode,
+        nickname: state.nickname
+      }));
+    } catch (err) {
+      /* storage is optional */
+    }
+  }
+
+  function clearStorage() {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch (err) {
+      /* storage is optional */
+    }
+  }
+
+  function restore() {
+    var raw = null;
+    try {
+      raw = window.localStorage.getItem(STORAGE_KEY);
+    } catch (err) {
+      return false;
+    }
+    if (!raw) {
+      return false;
+    }
+    try {
+      var saved = JSON.parse(raw);
+      if (!saved || !saved.joinCode || !saved.nickname) {
+        return false;
+      }
+      state.joinCode = String(saved.joinCode).toUpperCase();
+      state.nickname = String(saved.nickname);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function init() {
+    var form = byId("join-form");
+    if (form) {
+      form.addEventListener("submit", joinGame);
+    }
+    var leave = byId("leave-button");
+    if (leave) {
+      leave.addEventListener("click", leaveGame);
+    }
+    var toggle = byId("unmark-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", function () {
+        setUnmarkMode(!state.unmarkMode);
+      });
+    }
+    setUnmarkMode(false);
+
+    if (restore()) {
+      showGame();
+      startPolling();
+      refreshLeaderboard();
+      refreshCard().then(function () {
+        if (!state.card) {
+          leaveGame();
+        }
+      });
+    }
+  }
+
+  /* Small hook so the view can be exercised from automated tests. */
+  window.playerView = {
+    activate: function (index) { activateCell(index); },
+    unmark: function (index) { unmarkCell(index); },
+    setUnmarkMode: function (enabled) { setUnmarkMode(enabled); },
+    state: function () {
+      return {
+        joinCode: state.joinCode,
+        nickname: state.nickname,
+        card: state.card,
+        unmarkMode: state.unmarkMode
+      };
+    }
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>

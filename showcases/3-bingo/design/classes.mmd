@@ -1,0 +1,69 @@
+classDiagram
+  class GameService {
+    +get_topics()
+    +create_game(topic)
+    +join_game(join_code, nickname)
+    +get_card(join_code, nickname)
+    +mark_word(join_code, nickname, word, marked)
+    +get_leaderboard(join_code)
+    +get_game_state(join_code)
+    +close_game(join_code, host_token)
+  }
+  class Game {
+    +initialize(join_code, host_token, topic, words)
+    +add_player(nickname)
+    +mark_word(nickname, word, marked, now)
+    +get_card(nickname)
+    +leaderboard()
+    +snapshot()
+    +close(host_token)
+  }
+  class GamePlayer {
+    +record_bingos(new_bingos)
+    +bingo_count()
+    +latest_bingo_time()
+  }
+  class BingoCard {
+    +create(words)
+    +mark(word)
+    +unmark(word)
+    +evaluate_bingos(now)
+    +contains(word)
+    +to_dict()
+  }
+  class Bingo {
+    +line_type
+    +line_index
+    +completed_at
+    +reset_marks()
+  }
+  class Leaderboard {
+    +update(players)
+    +entries()
+  }
+  class LeaderboardEntry {
+    +nickname
+    +bingo_count
+    +latest_bingo_at
+  }
+  class JoinCodeGenerator {
+    +generate(open_codes)
+  }
+  class HostTokenGenerator {
+    +generate()
+  }
+  class WordListClient {
+    +get_topics()
+    +fetch_words(topic)
+  }
+  note for BingoCard "mark(word) is idempotent - a marked word stays marked until unmark(word) is called explicitly"
+  note for Game "mark_word takes the desired state from the client and never toggles the stored cell"
+  GameService ..> WordListClient : uses
+  GameService ..> JoinCodeGenerator : uses
+  GameService ..> HostTokenGenerator : uses
+  GameService *-- Game : manages
+  Game *-- GamePlayer : has
+  GamePlayer *-- BingoCard : owns
+  GamePlayer *-- Bingo : records
+  Game *-- Leaderboard : maintains
+  Leaderboard *-- LeaderboardEntry : contains

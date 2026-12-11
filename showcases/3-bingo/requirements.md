@@ -1,0 +1,32 @@
+# Requirements
+
+- **REQ-1** (functional, must): The system shall let a host create a game for a lecture by selecting one topic from the available word lists, without creating an account or logging in.
+- **REQ-2** (functional, must): On successful game creation the game service shall return a join code that is unique among all open games and a host token that authorises host-only actions on that game.
+- **REQ-3** (functional, should): The join code shall be short (no more than 8 characters), case-insensitive, and drawn from an unambiguous character set that excludes visually confusable characters such as 0/O and 1/I.
+- **REQ-4** (functional, must): The word-list service shall serve the buzzword lists per topic from JSON files and shall expose an endpoint that lists the available topics.
+- **REQ-5** (functional, must): The game service shall fetch the word list for the selected topic from the word-list service at game creation and shall reject creation with an error message if the list is unavailable or contains fewer than 24 distinct non-empty words.
+- **REQ-6** (non_functional, must): The system shall obtain buzzwords only from local JSON word-list files and shall not call external, third-party or LLM-based services.
+- **REQ-7** (functional, must): A player shall join a game by entering the join code and a nickname, without creating an account.
+- **REQ-8** (functional, must): The game service shall reject a join request whose join code is unknown or belongs to a closed game, whose nickname is empty, or whose nickname duplicates (case-insensitively) the nickname of a player already in that game, returning an explanatory error and creating no player state.
+- **REQ-9** (functional, must): The game service shall reject further join requests for a game that already has 200 players, returning an explanatory error.
+- **REQ-10** (functional, must): On joining, a player shall be assigned a randomly generated 5x5 card containing 24 distinct words drawn from the topic's word list plus a free centre cell, independently randomised per player.
+- **REQ-11** (functional, must): The centre cell of every card shall be a free field that counts as marked for bingo evaluation and cannot be marked or unmarked by the player.
+- **REQ-12** (functional, must): A player shall be able to mark and unmark words on their own card; marking a word that is already marked shall leave it marked (marking is idempotent), and a marked word shall be cleared only by an explicit unmark action.
+- **REQ-13** (functional, must): The game service shall accept a mark or unmark only for a word that appears on the requesting player's card in a game that player has joined, and shall reject all other mark requests with an error without changing any card state.
+- **REQ-14** (functional, must): After each accepted mark the game service shall itself evaluate whether the player's card has a completed row, column or diagonal, and shall not rely on any bingo claim supplied by the client.
+- **REQ-15** (functional, must): Each completed row, column or diagonal shall be recorded as a bingo for that player, with cumulative counting so that one player can hold several bingos in the same game.
+- **REQ-16** (functional, must): Each game shall maintain a leaderboard of players ranked by number of bingos (ties broken by the earlier time of the latest bingo), showing at least nickname and bingo count.
+- **REQ-17** (non_functional, must): When a player achieves a bingo, every player's view and the host view of that game shall show the updated winner and leaderboard no later than 2 seconds after the mark was accepted by the server.
+- **REQ-18** (non_functional, must): The web front end shall poll the game service at most once per second per client.
+- **REQ-19** (functional, must): The game service shall expose an HTTP JSON API that the web front end uses for creating games, joining, reading card state, marking words and reading the leaderboard.
+- **REQ-20** (functional, must): The web front end shall provide a player view, implemented in HTML and JavaScript, that runs in a mobile phone browser without installing an app and shows the join form, the player's 5x5 card with mark state, and the game leaderboard.
+- **REQ-21** (functional, must): The web front end shall provide a host view, implemented in HTML and JavaScript, that creates a game with a chosen topic, displays the join code, the current player count and the leaderboard, and refreshes at least every second.
+- **REQ-22** (functional, must): All host-only actions, including closing a game, shall be rejected by the game service unless the request carries the host token issued when that game was created.
+- **REQ-23** (functional, should): The host shall be able to close a game, after which the game service rejects new joins for that code while the leaderboard of that game remains readable.
+- **REQ-24** (non_functional, must): The game service shall keep all game, player and bingo state in memory only, with no database or other persistence, so that all games are lost when the process restarts.
+- **REQ-25** (non_functional, must): The game service shall be implemented in Python using only the Python standard library, with no third-party packages or external runtime dependencies.
+- **REQ-26** (non_functional, must): A single instance of the game service shall handle at least 200 concurrent players in one game and at least five games running at the same time while serving 1 Hz polling from all connected clients.
+- **REQ-27** (functional, must): Games shall be isolated from one another: player cards, marks, bingos and leaderboards of one game shall never be readable or modifiable through another game's join code.
+- **REQ-28** (non_functional, must): The system shall not require user accounts, passwords or any authentication for players; players are identified solely by join code plus nickname, and hosts solely by the host token.
+- **REQ-29** (functional, must): When a player activates a cell in the player view, the front end shall send the explicit desired mark state (marked=true) and shall not compute the value by toggling the cell's current or optimistic local state, so that repeated activation of an already marked cell issues no unmark and leaves the cell marked.
+- **REQ-30** (functional, must): The player view shall offer unmarking only through a distinct explicit unmark gesture or control that sends marked=false, separate from the activation gesture used to mark a word.

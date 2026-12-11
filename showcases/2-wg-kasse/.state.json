@@ -1,0 +1,1558 @@
+{
+  "phase": "P7 Maintenance",
+  "approved": [
+    "P1 Requirements",
+    "P2 Design",
+    "P3 Refinement",
+    "P4 Code",
+    "P5 Testing",
+    "P6 Deployment"
+  ],
+  "chat": [
+    {
+      "role": "user",
+      "content": "We want a small web app for our flat share to track shared expenses: who paid what, who owes whom, and how to settle up.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "I've asked five questions covering access/auth, splitting rules, settlement behaviour, persistence/platform, and v1 scope, since each of these materially changes the design. Once you answer, I'll produce the full numbered, testable requirements list.\n\n**Questions:**\n1. Who can use the app and how do they get in: a fixed set of flatmates with individual accounts (email/password or magic link), or a single shared household space with a simple shared password/link and no per-person login?\n2. How should an expense be split: equal split among all flatmates, equal split among a chosen subset, or arbitrary amounts/percentages/weights per person per expense?\n3. What should \"settle up\" produce: a simplified minimal set of transfers between flatmates, or just the raw pairwise balances (who owes whom how much), and should the app record/confirm that a settlement payment was actually made?\n4. Where does the data live and how durable must it be: a server-side database that persists indefinitely (self-hosted or cloud), and is offline use or an installable mobile experience needed?\n5. Which additional capabilities matter for v1: multiple currencies, expense categories, receipt image uploads, recurring expenses, editing/deleting past expenses, and expense history filtered by date or person?",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "user",
+      "content": "1. Four to six flatmates and no login: everyone picks their name on the page. 2. An expense has a payer, an amount in CHF, a description, a date and the flatmates who share it, split equally. 3. The balance page shows for each flatmate how much they owe or get back, and a settle-up suggests the fewest transfers that clear all debts. 4. Data lives in a SQLite database file; the app runs locally. 5. Components: a web front end (plain HTML and JavaScript), a JSON HTTP API in Python with the standard library only (http.server), and the database. Expenses can be deleted but not edited.",
+      "agent": "",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "Your five answers resolve the access, splitting, settlement, persistence, and scope questions, so I've produced the full numbered requirements list (REQ-1 to REQ-32) together with explicit assumptions about the fixed roster, Rappen-based rounding, and the greedy settle-up algorithm. If you want settlement payments recorded, an editable expense history, or a configurable roster in v1, tell me and I'll revise the list.\n\n**Assumptions:**\n- The flatmate roster is fixed at setup and seeded directly into the SQLite database (e.g. by an initialisation script or SQL file); changing it requires editing that seed data, not the UI.\n- Amounts are entered and displayed in CHF with up to two decimals; they are converted to integer Rappen at the API boundary.\n- Payer and sharers must be existing flatmates, but the payer need not be one of the sharers.\n- 'Fewest transfers' is implemented by the standard greedy largest-debtor/largest-creditor matching, which yields at most n-1 transfers rather than a provably minimal transfer count (that problem is NP-hard); this is accepted for a 4-6 person household.\n- Settlement payments are not recorded or confirmed in v1; settle-up is advisory only, and deleting an expense is the only way to correct the ledger.\n- Dates are stored as ISO-8601 calendar dates (YYYY-MM-DD) without time or timezone.",
+      "agent": "RequirementsAgent",
+      "phase": "P1 Requirements"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P1 Requirements approved. Now: P2 Design.",
+      "agent": "Orchestrator",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Create the design from the approved requirements.",
+      "agent": "",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "Created the complete UML design from the approved requirements.\n\n**Changed diagrams:** design/classes.mmd, design/components.mmd, design/seq_create_expense.mmd, design/seq_delete_expense.mmd, design/seq_select_current_user.mmd, design/seq_view_balances.mmd, design/seq_view_expenses.mmd, design/seq_view_settle_up_suggestions.mmd, design/use_cases.mmd\n\n**Rationale:**\n\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Why is the balance computed where it is? What would change if we stored balances instead of computing them?",
+      "agent": "",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "**Why the balance is computed where it is**\n\nBalances are derived on read, not stored. ExpenseApp calls Database for the roster and the expense list, then hands both to BalanceCalculator.calculate_balances(flatmates, expenses), which returns Balance objects. Settle-up is a second pure step, suggest_transfers(balances), on the same objects. Nothing in the design ever asks the database for a balance.\n\nThe reasons, tied to the requirements:\n\n- The expenses table is the single source of truth. A balance is a function of the expense rows plus the roster, so keeping a second copy creates a state that can disagree with itself.\n- REQ-21 says deleting an expense must immediately change every balance. With derivation this is free: the deleted row is gone, the next read recomputes. With storage it becomes an extra write path that can be forgotten.\n- REQ-29 asks that two rapid creations never yield an inconsistent balance. Reading and computing keeps the only write critical section on insert_expense and delete_expense. No second table to keep in step.\n- REQ-25 (data survives restart) holds trivially: the durable state is expenses, and balances are recomputed after restart from identical rows.\n- REQ-31 (respond within 1 second at up to 1000 expenses) is met by a scan of 1000 rows in pure Python. There is no need to buy speed with denormalization.\n- Keeping BalanceCalculator free of database access also keeps it unit-testable with plain lists, and it is the class the REQ-10 rounding and REQ-23 matching rules live in.\n\n**What would change if balances were stored**\n\nMaterializing balances means adding a balances table (flatmate_id, net_rappen) and moving the arithmetic from read time to write time:\n\n- Database gains get_balances(), save_balances(balances) or apply_balance_delta(...), and would need a single transaction covering the expense row plus the balance rows, which widens the lock required by REQ-29.\n- ExpenseApp.create_expense would have to apply +amount_rappen to the payer and -share to each sharer, and delete_expense would have to reverse exactly those deltas. Both must stay inside one transaction, otherwise a crash between the two writes leaves the balances wrong.\n- Deletion becomes the risky path: reversing a delete requires either the original shares (so Expense.shares must be persisted, or the expense row must be re-read and re-split before removal) or a full recompute, which defeats the purpose of storing.\n- REQ-21 stops being an emergent property and becomes an invariant that must be tested. A bug here silently corrupts REQ-19 and REQ-22, and the corruption survives restart, which touches REQ-25 in the bad direction.\n- BalanceCalculator.calculate_balances loses its role as the calculator and becomes a projection over stored rows; the REQ-19 and REQ-21 realization moves to ExpenseApp and Database. Balance and Transfer stay as they are, and suggest_transfers is unchanged because it already works from a balance list.\n- Sequence diagrams seq_create_expense, seq_delete_expense, seq_view_balances and seq_view_settle_up_suggestions all change: the view paths lose the BalanceCalculator call, the write paths gain a balance write between Database and ExpenseApp.\n- The benefit is only a constant-factor saving on reads, which REQ-31 does not require. The cost is a second source of truth that must be repaired by hand on every write and audit for drift.\n\nMy recommendation is to keep derivation as designed. If you want it, the middle ground is a cache in ExpenseApp invalidated on any write, which keeps the database as the sole truth and still avoids recomputation on repeated reads. Say the word and I will apply either the stored-balance variant or the cache variant and update the affected diagrams and elements.\n\n_Design unchanged._",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "The design covers the main flows, but several must-requirements are underspecified: remainder ordering for split shares, delete/500 JSON response behavior, CHF-to-Rappen conversion, and serialized database writes. Fix these before implementation.\n\n1. **high** SplitCalculator.split(amount_rappen, sharer_ids): REQ-10 requires the leftover Rappen to go to the earliest sharers in a flattened sharer ordering, but the signature takes sharer_ids without an ordering contract or return shape. Deterministic remainder distribution is not specified. → Define an explicit ordered sharer list (e.g. by flatmate id or roster order), document the flattening rule, and return a map sharer_id -> share_rappen with the remainder applied to the first N sharers.\n2. **high** seq_delete_expense.mmd / RequestHandler.delete_expense: The successful delete path returns 204 No Content, which cannot carry a JSON body and conflicts with REQ-26 requiring JSON responses with application/json. → Return 200 with a small JSON body (e.g. {\"deleted\": id}) and application/json, or explicitly justify 204 as an exception to REQ-26.\n3. **high** RequestHandler.do_GET/do_POST/do_DELETE: No generic exception handling is shown. An unexpected error can propagate and drop the connection, violating REQ-26's requirement for HTTP 500 with a JSON error message. → Wrap endpoint dispatch in try/except and call send_json(500, {\"error\": ...}) on unexpected exceptions.\n4. **medium** Server / Database: REQ-29 requires serialized database writes, but neither the Server threading model nor the Database class specifies how concurrent expense creations are serialized. → Use a single-threaded HTTPServer or add a Database write lock, and make that decision visible in the class diagram or sequence.\n5. **medium** ExpenseApp.create_expense(request) / front end: The design stores amount_rappen but never shows where user-entered CHF is parsed and validated into integer Rappen. REQ-7 and REQ-9 require an explicit conversion and handling of invalid decimal precision. → Add an explicit parse_money_to_rappen step with validation for more than two decimals, and pass only integer Rappen into SplitCalculator.\n6. **medium** Balance / Transfer.to_dict(): REQ-20 and REQ-22 require CHF output and a labelled owing/getting-back direction, but Balance and Transfer only model _rappen fields and no label or formatted CHF field. → Specify the to_dict output contract: include net_rappen plus formatted CHF and direction/label, or state clearly that the front end derives these fields.\n7. **medium** seq_create_expense validation: The validation note lists payer and sharers but does not state that the payer may be a non-sharer. An implementation could accidentally require payer_id to appear in sharer_ids, violating REQ-11. → Document that payer_id may or may not be in sharer_ids; only existence of the payer and all sharers is required.\n8. **low** ExpenseApp.list_expenses() / Database.list_expenses(): The sequence claims expenses are returned sorted by date descending, but no method or parameter shows where sorting occurs; Database.list_expenses has no ordering contract. → Either define Database.list_expenses() as ORDER BY date DESC, id DESC, or add an ExpenseApp sort step and specify the tie-break.\n9. **low** Database.get_expense(expense_id): get_expense is in the class diagram but unused in any sequence, making its responsibility and necessity unclear. → Remove it or use it where a single expense lookup is genuinely needed.\n\nAccept a finding to apply it to the design, or dismiss it.",
+      "agent": "DesignReviewer",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "user",
+      "content": "Accepted review finding 1: SplitCalculator.split(amount_rappen, sharer_ids): Define an explicit ordered sharer list (e.g. by flatmate id or roster order), document the flattening rule, and return a map sharer_id -> share_rappen with the remainder applied to the first N sharers.",
+      "agent": "Review decision",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "I tightened the split contract as requested: order_sharers makes the flattened sharer ordering explicit and split now returns a sharer_id to share_rappen map with the remainder rule documented in a class note. The create-expense sequence calls the two steps in order, so the remainder always lands on the earliest sharers deterministically.\n\n**Changed diagrams:** design/classes.mmd, design/seq_create_expense.mmd\n\n**Changes:**\n- design/classes.mmd: SplitCalculator.split now takes ordered_sharer_ids and returns a map sharer_id to share_rappen instead of an unspecified list\n- design/classes.mmd: added SplitCalculator.order_sharers(sharer_ids) as the explicit flattened ordering (ascending flatmate id = roster order)\n- design/classes.mmd: added a note on SplitCalculator documenting the integer division and the 1 Rappen remainder applied to the first R sharers so the shares sum to the amount\n- design/seq_create_expense.mmd: the flow now calls order_sharers(sharer_ids) first and then split(amount_rappen, ordered_sharer_ids), with a note on the remainder rule\n\n**Rationale:**\n- REQ-10 speaks of an ordering, so the ordering became an explicit operation, order_sharers, instead of an implicit assumption inside split.\n- Sorting by flatmate id is deterministic, stable across restarts and matches the roster order the UI shows, so a user can predict which sharer gets the extra Rappen.\n- split now documents its contract as a map sharer_id to share_rappen, which makes the sum-equals-amount guarantee checkable and keeps the caller from depending on list position.\n- Calculation stays pure and derived on read (no stored balances), so REQ-21 and REQ-25 keep holding without extra write paths.\n- No other diagram or element changes, because the class name, the collaborators and the API shape are untouched.\n\n✅ Design check passed.",
+      "agent": "DesignAgent",
+      "phase": "P2 Design"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P2 Design approved. Now: P3 Refinement.",
+      "agent": "Orchestrator",
+      "phase": "P3 Refinement"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P3 Refinement approved. Now: P4 Code.",
+      "agent": "Orchestrator",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "user",
+      "content": "Generate the code from the approved design.",
+      "agent": "",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "assistant",
+      "content": "Implemented the whole v1 app with the standard library only.\n\nWhat was built\n- `Server` (src/app/server.py) starts a ThreadingHTTPServer bound to 127.0.0.1:8000, creates/opens the SQLite file, and shuts down cleanly on Ctrl+C. `Server.main()` is the entry point called from src/app/main.py.\n- `RequestHandler` (src/app/request_handler.py) serves both the static front end and the JSON API on the same port:\n  GET /api/flatmates, GET /api/expenses, POST /api/expenses, DELETE /api/expenses/{id} (204 or 404), GET /api/balances, GET /api/settle-up. Errors are JSON with 400/404/500 and never drop the connection; there is no authentication or session handling.\n- `ExpenseApp` (src/app/expense_app.py) validates every field of an expense (existing payer, positive amount, non-empty description, YYYY-MM-DD date, non-empty known sharers; payer may or may not be a sharer), splits the amount via SplitCalculator, persists via Database, and raises ValidationError/NotFoundError for the handler to translate.\n- `Database` (src/app/database.py) uses one SQLite connection guarded by an RLock so concurrent writes are serialized; it pre-populates a 5-person roster once, stores amounts as integer Rappen, orders expenses by date descending, cascades share rows on delete, and keeps all data across restarts.\n- `SplitCalculator` orders sharers ascending by flatmate id and gives the 1-Rappen remainder to the earliest sharers so shares always sum exactly to the amount. `BalanceCalculator` computes paid minus owed per flatmate, and its settle-up loop matches the largest debt against the largest credit, producing at most non-zero-flatmates minus one transfers whose total equals the sum of positive balances.\n- Front end (src/app/static/index.html, app.js, style.css): plain HTML/CSS/JS with no build step. It loads the roster, lets you pick \"I am\" (which becomes the default payer), creates expenses (amount parsed from CHF text into Rappen without floats), lists expenses newest first with a confirmation-protected delete, and has Balances and Settle up tabs that render CHF with two decimals and owing / getting-back labels.\n\nRun it from the project root with `python3 src/app/main.py` and open http://127.0.0.1:8000/. The database file `expenses.db` is created in the project root (override with EXPENSE_DB, and the port with PORT).\n\n**Files:** src/app/__init__.py, src/app/errors.py, src/app/models.py, src/app/calculators.py, src/app/database.py, src/app/expense_app.py, src/app/request_handler.py, src/app/server.py, src/app/main.py, src/app/static/index.html, src/app/static/app.js, src/app/static/style.css\n\n✅ Code check passed: the code parses and every file is linked and follows the class diagram.\n\nRun: `python3 src/app/main.py`",
+      "agent": "CoderAgent",
+      "phase": "P4 Code"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P4 Code approved. Now: P5 Testing.",
+      "agent": "Orchestrator",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "user",
+      "content": "Generate tests for every functional requirement and the main sequence diagrams.",
+      "agent": "",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Added seven test files derived from the approved requirements and the sequence diagrams: SplitCalculator (REQ-8/9/10 incl. remainder ordering and sum invariants), BalanceCalculator (REQ-19/20 net balances, REQ-22/23/24 settle-up invariants and transfer bound), Database (REQ-4 roster pre-population, REQ-5 no mutation, REQ-13/14 persistence and ordering, REQ-16 delete, REQ-25 restart survival via close/reopen), ExpenseApp (REQ-7 validation of every field, REQ-8/9/10 split, REQ-11 payer sharer/non-sharer, REQ-12 all invalid payloads raise 400 and persist nothing, REQ-13 unique ids, REQ-14/15 listing, REQ-16 delete and absence of an edit API, REQ-18 404, REQ-21 balances after delete, REQ-29 20 concurrent creates, REQ-32 no currency/category fields), models (CHF formatting with two decimals, payload shapes), an in-process HTTP suite (REQ-3 no cookies, REQ-5 no roster mutation endpoints, REQ-12 400 JSON + not stored, REQ-13 201, REQ-14 list, REQ-16/18 delete 204/404, REQ-26 content type and JSON 500 on unexpected errors, REQ-28 localhost binding) and a packaging test (REQ-27 stdlib-only imports). Front-end-only requirements (REQ-1 FE part, REQ-2 single start command, REQ-6 default payer UI, REQ-17 delete confirmation, REQ-30 browser compatibility, REQ-31 UI latency) are not asserted here because no static front-end assets or main entry behaviour are provided for unit testing; they must be verified manually or with browser tests once src/app/static exists.\n\n✅ Tests: 179 passed, 0 failed, 0 errors.\n\nRequirements without tests: REQ-1, REQ-2, REQ-6, REQ-17, REQ-30, REQ-31",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "No failing tests to analyse.",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "No fix pending.",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "🐞 Injected a bug in `src/app/calculators.py` line 28:\n`share = base_share + (1 if index < remainder else 0)` → `share = base_share + (1 if index >= remainder else 0)`\n\n❌ Tests: 105 passed, 74 failed, 0 errors.\n\nFailing: test_req_8_expense_is_split_equally_among_sharers, test_req_8_duplicate_sharers_are_not_double_counted, test_req_10_remainder_is_distributed_to_earliest_sharers, test_req_9_amounts_are_stored_as_integer_rappen, test_req_11_payer_may_be_a_non_sharer, test_req_21_deleting_an_expense_updates_every_balance and 68 more\n\nRequirements without tests: REQ-1, REQ-2, REQ-6, REQ-17, REQ-30, REQ-31\n\nThe tests catch it: test_req_8_expense_is_split_equally_among_sharers, test_req_8_duplicate_sharers_are_not_double_counted, test_req_10_remainder_is_distributed_to_earliest_sharers, test_req_9_amounts_are_stored_as_integer_rappen, test_req_11_payer_may_be_a_non_sharer fail. Analyse the failures to let the TestAnalyst find the cause, or undo the bug.",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Cause (code):** In src/app/calculators.py, SplitCalculator.split() (line with `share = base_share + (1 if index >= remainder else 0)`) has the remainder condition inverted: it gives the extra Rappen to the LAST sharers and, worse, when remainder == 0 it gives EVERY sharer an extra Rappen (e.g. 900/3 -> {1:301,2:301,3:301}, sum 903). REQ-10 requires the remainder Rappen to go to the earliest sharers and the shares to sum exactly to the amount.\n\nThe remainder distribution in SplitCalculator.split() is inverted: use `index < remainder` so the extra Rappen go to the earliest sharers (and no one gets a bonus when the amount divides evenly). With that one-character condition flip, 900/3 gives {1:300,2:300,3:300}, 1000/3 gives {1:334,2:333,3:333}, and every share sum equals the amount again.\n\nProposed changes: src/app/calculators.py. Apply the fix to re-run the tests.",
+      "agent": "TestAnalyst",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "Fix applied. ✅ Tests: 179 passed, 0 failed, 0 errors.\n\nRequirements without tests: REQ-1, REQ-2, REQ-6, REQ-17, REQ-30, REQ-31",
+      "agent": "TestRunner",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "No injected bug to undo.",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "**Injected bugs: 8 of 10 caught by the generated tests**\n\nNot caught:\n- `src/app/calculators.py:58  if not debtors or not creditors:  →  if not debtors and not creditors:`\n- `src/app/request_handler.py:139  if candidate != static_root and static_root not in candidate.parents:  →  if candidate == static_root and static_root not in candidate.parents:`\n\nThe whole report is in the Tests tab (tests/mutation-report.md).",
+      "agent": "BugInjector",
+      "phase": "P5 Testing"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P5 Testing approved. Now: P6 Deployment.",
+      "agent": "Orchestrator",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "user",
+      "content": "Generate the deployment artefacts: a Dockerfile, a docker-compose file if there is more than one component, and a run script.",
+      "agent": "",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "Created deploy/Dockerfile (python:3.12-slim, COPIES only src/, CMD runs the server, no requirements file since the app is stdlib-only), deploy/docker-compose.yml (single service, context: .., dockerfile: deploy/Dockerfile, host networking because the server binds 127.0.0.1, named volume for the SQLite file) and deploy/run.sh (bash, runs from the project root, sets PYTHONPATH=src, forwards \"$@\" to python3 src/app/main.py, PORT/EXPENSE_DB configurable via environment).\n\n**How to run:**\nThe app is a single deployable component: one Python 3 process (standard library only, no pip install) that serves the plain HTML/JS front end, the JSON API and the SQLite file on http://127.0.0.1:8000/.\n\nOption 1 - plain Python (recommended, no Docker needed):\n  chmod +x deploy/run.sh\n  ./deploy/run.sh\nThen open http://127.0.0.1:8000/ in your browser. Stop it with Ctrl+C. The script runs from the project root, sets PYTHONPATH=src and executes `python3 src/app/main.py \"$@\"` (extra arguments are forwarded). Configuration via environment variables: PORT (default 8000) and EXPENSE_DB (default <project root>/expenses.db). The SQLite file is created and pre-populated with the flatmate roster on first start and is re-used on every restart, so expenses and balances survive a restart.\n\nOption 2 - Docker:\n  docker compose -f deploy/docker-compose.yml up --build\nOpen http://127.0.0.1:8000/. The compose file builds from the project root (context: .., dockerfile: deploy/Dockerfile) and mounts the named volume `app-data` at /app/data, where the SQLite file (/app/data/expenses.db via EXPENSE_DB) lives so data survives container restarts. Because the server intentionally binds to 127.0.0.1 only (REQ-28), the service uses host networking instead of port mapping. Stop it with `docker compose -f deploy/docker-compose.yml down` (add -v to also drop the data volume).\n\nNo login is required; select your name in the front end, add expenses (payer, CHF amount, description, date, sharers), delete them with confirmation, and open the balances and settle-up views. There are no third-party dependencies, so there is no requirements.txt and no network access to anything external.\n\n✅ Deployment check passed. Start the app to see it run.",
+      "agent": "DeployerAgent",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ `deploy/run.sh` still running after 20 s (a server or a long setup), then stopped.\n\n```\n(no output)\n```",
+      "agent": "DeployCheck",
+      "phase": "P6 Deployment"
+    },
+    {
+      "role": "assistant",
+      "content": "✅ P6 Deployment approved. Now: P7 Maintenance.",
+      "agent": "Orchestrator",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "user",
+      "content": "Design change: move the settle-up computation into its own class SettlementCalculator with a method suggest_transfers(balances) that returns the fewest transfers; the class that computes the balances delegates to it. Update the class and sequence diagrams, the code and the tests.",
+      "agent": "",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "TICKET-1: Pure refactoring/design change: extract the settle-up algorithm out of BalanceCalculator into a new SettlementCalculator class (suggest_transfers(balances)); BalanceCalculator keeps computing balances and delegates the transfer suggestion to SettlementCalculator. Behaviour and all requirement-level guarantees (REQ-22/23/24) are unchanged, so requirements stay as they are; the class diagram, the settle-up sequence diagram, the design-element traceability, the code in src/app/calculators.py (+ wiring in src/app/expense_app.py) and the settle-up tests must be realigned.\n\n- **design** design/classes.mmd, design/seq_view_settle_up_suggestions.mmd, CLS-SettlementCalculator, CLS-BalanceCalculator: Add a new class CLS-SettlementCalculator with the operation suggest_transfers(balances) (returns the minimal list of Transfer, delegates nothing) and its explanatory note (repeatedly match largest debt against largest credit, transfer the smaller amount, at most non-zero-balance-count minus one transfers, sum equals sum of positive balances); remove suggest_transfers from CLS-BalanceCalculator and record there that BalanceCalculator keeps calculate_balances(flatmates, expenses) and delegates the transfer suggestion to SettlementCalculator. Add the SettlementCalculator participant and the ExpenseApp->SettlementCalculator and BalanceCalculator/SettlementCalculator->SettlementCalculator calls to design/seq_view_settle_up_suggestions.mmd (calculate_balances first, then suggest_transfers on the new class). Update the design-element traceability: CLS-SettlementCalculator realizes REQ-22, REQ-23, REQ-24; CLS-BalanceCalculator now realizes only REQ-19, REQ-20, REQ-21. No change to the requirements, since REQ-22/23/24 describe behaviour that is preserved verbatim.\n- **code** src/app/calculators.py, src/app/expense_app.py: In src/app/calculators.py move the body of BalanceCalculator.suggest_transfers unchanged into a new class SettlementCalculator.suggest_transfers(balances); keep the Transfer import there. Reduce BalanceCalculator.suggest_transfers to a thin delegation (e.g. return self._settlement_calculator.suggest_transfers(balances)) and let BalanceCalculator accept an optional SettlementCalculator in its constructor (defaulting to a new one) so existing callers keep working. In src/app/expense_app.py construct the SettlementCalculator once and wire it into the BalanceCalculator (get_settle_up may keep calling the delegating BalanceCalculator.suggest_transfers or call the SettlementCalculator directly, but only one of the two ways). No change to models.py, database.py or request_handler.py; the HTTP API responses are unchanged.\n- **tests** tests/test_settlement_calculator.py, tests/test_balance_calculator.py, tests/test_expense_app.py: Add a new tests/test_settlement_calculator.py that drives SettlementCalculator directly and carries the settle-up expectations: test_req_23_largest_debt_is_matched_with_largest_credit, test_req_23_at_most_nonzero_minus_one_transfers, test_req_23_single_debtor_pays_every_creditor, test_req_24_all_balances_zero_means_no_transfers, test_req_24_transfer_sum_equals_sum_of_positive_balances, test_req_24_zero_balance_flatmates_never_appear, test_req_22_transfers_bring_every_balance_to_zero. Move the corresponding REQ-22/23/24 tests out of tests/test_balance_calculator.py, leaving there the REQ-19/20 balance tests plus one delegation test proving BalanceCalculator.suggest_transfers forwards to an injected SettlementCalculator (e.g. with a spy). Keep tests/test_expense_app.py::test_req_21_deleting_an_expense_updates_every_balance and add/adjust an end-to-end settle-up test so the ExpenseApp wiring of the new class is covered.\n\nRequirements (REQ-22, REQ-23, REQ-24) are untouched: the change only relocates an existing algorithm, so no requirement text or use-case (UC-6) change is needed. Work order: (1) design — add CLS-SettlementCalculator to design/classes.mmd, strip suggest_transfers from CLS-BalanceCalculator and note the delegation, update design/seq_view_settle_up_suggestions.mmd to show the new participant, and re-map REQ-22/23/24 from CLS-BalanceCalculator to CLS-SettlementCalculator; (2) code — new SettlementCalculator in src/app/calculators.py with the loop moved verbatim, BalanceCalculator delegating to it, and src/app/expense_app.py constructing/wiring it (get_balances, list_expenses, DB and HTTP layers are unaffected); (3) tests — new tests/test_settlement_calculator.py targeting the new class (REQ-22/23/24 assertions moved there), a delegation test left in tests/test_balance_calculator.py, and the settle-up path re-verified through ExpenseApp. No deployment change: still standard library only, no new files outside the package, no config or start-command change.\n\nApply the ticket to propagate the changes.",
+      "agent": "MaintenanceAgent",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "TICKET-1 propagated:\n\n✔ design updated (DesignAgent)\n\n✔ code updated (CoderAgent)\n\n✔ tests updated (TestRunner)\n\n✅ Tests: 211 passed, 0 failed, 0 errors.\n\nRequirements without tests: REQ-1, REQ-2, REQ-6, REQ-17, REQ-30, REQ-31\n\nDesign and code are in sync.\n\n**Files changed:** design/classes.mmd, design/index.json, design/rationale.md, design/seq_view_settle_up_suggestions.mmd, src/app/calculators.py, src/app/expense_app.py, tests/test_balance_calculator.py, tests/test_expense_app.py, tests/test_settlement_calculator.py",
+      "agent": "Orchestrator",
+      "phase": "P7 Maintenance"
+    },
+    {
+      "role": "assistant",
+      "content": "Design and code are in sync.",
+      "agent": "DriftCheck",
+      "phase": "P7 Maintenance"
+    }
+  ],
+  "design_problems": [],
+  "review": [
+    {
+      "severity": "high",
+      "element": "seq_delete_expense.mmd / RequestHandler.delete_expense",
+      "problem": "The successful delete path returns 204 No Content, which cannot carry a JSON body and conflicts with REQ-26 requiring JSON responses with application/json.",
+      "suggestion": "Return 200 with a small JSON body (e.g. {\"deleted\": id}) and application/json, or explicitly justify 204 as an exception to REQ-26."
+    },
+    {
+      "severity": "high",
+      "element": "RequestHandler.do_GET/do_POST/do_DELETE",
+      "problem": "No generic exception handling is shown. An unexpected error can propagate and drop the connection, violating REQ-26's requirement for HTTP 500 with a JSON error message.",
+      "suggestion": "Wrap endpoint dispatch in try/except and call send_json(500, {\"error\": ...}) on unexpected exceptions."
+    },
+    {
+      "severity": "medium",
+      "element": "Server / Database",
+      "problem": "REQ-29 requires serialized database writes, but neither the Server threading model nor the Database class specifies how concurrent expense creations are serialized.",
+      "suggestion": "Use a single-threaded HTTPServer or add a Database write lock, and make that decision visible in the class diagram or sequence."
+    },
+    {
+      "severity": "medium",
+      "element": "ExpenseApp.create_expense(request) / front end",
+      "problem": "The design stores amount_rappen but never shows where user-entered CHF is parsed and validated into integer Rappen. REQ-7 and REQ-9 require an explicit conversion and handling of invalid decimal precision.",
+      "suggestion": "Add an explicit parse_money_to_rappen step with validation for more than two decimals, and pass only integer Rappen into SplitCalculator."
+    },
+    {
+      "severity": "medium",
+      "element": "Balance / Transfer.to_dict()",
+      "problem": "REQ-20 and REQ-22 require CHF output and a labelled owing/getting-back direction, but Balance and Transfer only model _rappen fields and no label or formatted CHF field.",
+      "suggestion": "Specify the to_dict output contract: include net_rappen plus formatted CHF and direction/label, or state clearly that the front end derives these fields."
+    },
+    {
+      "severity": "medium",
+      "element": "seq_create_expense validation",
+      "problem": "The validation note lists payer and sharers but does not state that the payer may be a non-sharer. An implementation could accidentally require payer_id to appear in sharer_ids, violating REQ-11.",
+      "suggestion": "Document that payer_id may or may not be in sharer_ids; only existence of the payer and all sharers is required."
+    },
+    {
+      "severity": "low",
+      "element": "ExpenseApp.list_expenses() / Database.list_expenses()",
+      "problem": "The sequence claims expenses are returned sorted by date descending, but no method or parameter shows where sorting occurs; Database.list_expenses has no ordering contract.",
+      "suggestion": "Either define Database.list_expenses() as ORDER BY date DESC, id DESC, or add an ExpenseApp sort step and specify the tie-break."
+    },
+    {
+      "severity": "low",
+      "element": "Database.get_expense(expense_id)",
+      "problem": "get_expense is in the class diagram but unused in any sequence, making its responsibility and necessity unclear.",
+      "suggestion": "Remove it or use it where a single expense lookup is genuinely needed."
+    }
+  ],
+  "test_report": {
+    "passed": 211,
+    "failed": 0,
+    "errors": 0,
+    "output": "........................................................................ [ 34%]\n........................................................................ [ 68%]\n...................................................................      [100%]\n211 passed\n",
+    "cases": [
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_19_net_balance_is_paid_minus_share",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_19_balances_accumulate_over_several_expenses",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_19_no_expenses_means_zero_balances",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_11_payer_may_be_a_non_sharer_of_the_expense",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_20_sign_of_net_rappen_indicates_owing_or_getting_back",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_22_balance_calculator_delegates_transfer_suggestion_to_settlement_calculator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_22_balance_calculator_defaults_to_a_settlement_calculator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_balance_calculator.py",
+        "name": "test_req_22_delegated_transfers_still_settle_all_balances",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_4_creates_database_file_with_prepopulated_roster",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_4_flatmates_are_exposed_with_id_and_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_5_database_has_no_flatmate_mutation_operations",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_13_insert_expense_returns_unique_id_and_persists_all_fields",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_14_list_expenses_returns_all_expenses_most_recent_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_16_delete_expense_removes_it_and_its_shares",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_16_delete_only_removes_the_requested_expense",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_database.py",
+        "name": "test_req_25_expenses_and_roster_survive_a_restart",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_7_create_expense_stores_payer_amount_description_date_and_sharers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_7_amount_may_be_given_in_chf",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_7_payer_can_be_given_as_roster_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_8_expense_is_split_equally_among_sharers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_8_duplicate_sharers_are_not_double_counted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_10_remainder_is_distributed_to_earliest_sharers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_9_amounts_are_stored_as_integer_rappen",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_11_payer_may_be_a_non_sharer",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_11_payer_may_be_a_sharer",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_invalid_request_is_rejected_with_a_validation_error[overrides18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_missing_fields_are_rejected[payer_id]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_missing_fields_are_rejected[amount_rappen]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_missing_fields_are_rejected[description]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_missing_fields_are_rejected[date]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_missing_fields_are_rejected[sharers]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_non_object_body_is_rejected[body0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_non_object_body_is_rejected[text]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_non_object_body_is_rejected[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_12_non_object_body_is_rejected[None]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_13_created_expense_is_returned_with_a_unique_id",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_14_stored_expenses_expose_all_required_fields",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_15_expenses_are_listed_most_recent_first",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_16_stored_expense_can_be_deleted",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_16_no_api_to_modify_an_existing_expense",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_5_no_api_to_add_rename_or_remove_flatmates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_18_delete_of_unknown_expense_raises_not_found",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_21_deleting_an_expense_updates_every_balance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_21_settle_up_is_recomputed_without_the_deleted_expense",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_22_settle_up_suggestions_settle_every_balance_end_to_end",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_24_settle_up_ignores_flatmates_with_a_zero_balance",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_22_settle_up_is_delegated_to_the_settlement_calculator",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_29_concurrent_creates_are_all_stored_and_balances_stay_consistent",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_expense_app.py",
+        "name": "test_req_32_expense_payload_has_no_currency_category_or_recurrence_fields",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_4_flatmates_endpoint_returns_id_and_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_3_no_authentication_is_required",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_13_create_expense_returns_201_with_id",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_14_expenses_endpoint_lists_stored_expenses",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_12_invalid_expense_returns_400_json_and_is_not_stored[payload8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_16_delete_existing_expense_returns_204_and_removes_it",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_18_delete_unknown_expense_returns_404_json",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_5_no_endpoint_to_add_or_remove_flatmates",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_26_all_get_endpoints_answer_with_json",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_26_unknown_endpoint_returns_404_json",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_26_unexpected_server_error_returns_500_json",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_http_api.py",
+        "name": "test_req_28_server_binds_to_localhost_only",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_4_flatmate_to_dict_exposes_id_and_name",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[0-0.00]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[5-0.05]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[99-0.99]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[100-1.00]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[12345-123.45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[-1--0.01]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[-1250--12.50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_9_amounts_are_formatted_as_chf_with_two_decimals[-100000--1000.00]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_13_expense_to_dict_includes_id_and_all_required_fields",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_20_balance_payload_reports_rappen_and_chf",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_22_transfer_payload_reports_from_to_and_amount",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_models.py",
+        "name": "test_req_32_expense_payload_has_no_currency_or_category_fields",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_transfers_bring_every_balance_to_zero[net_values7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_22_suggest_transfers_does_not_mutate_the_given_balances",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_at_most_nonzero_minus_one_transfers[net_values7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_largest_debt_is_matched_with_largest_credit",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_transfer_amount_is_the_smaller_of_the_two_balances",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_single_debtor_pays_every_creditor",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_23_two_debtors_and_one_creditor_need_two_transfers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_transfer_sum_equals_sum_of_positive_balances[net_values7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmates_never_appear[net_values7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_zero_balance_flatmate_case_with_known_suggestion",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_all_balances_zero_means_no_transfers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_settlement_calculator.py",
+        "name": "test_req_24_no_balances_at_all_means_no_transfers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_8_split_equally_among_exactly_the_selected_sharers",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_8_only_selected_sharers_receive_a_share",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_9_shares_are_integers_in_rappen",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_remainder_rappen_goes_to_the_earliest_sharers[1000-sharer_ids0-expected0]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_remainder_rappen_goes_to_the_earliest_sharers[10-sharer_ids1-expected1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_remainder_rappen_goes_to_the_earliest_sharers[100-sharer_ids2-expected2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_remainder_rappen_goes_to_the_earliest_sharers[7-sharer_ids3-expected3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_remainder_rappen_goes_to_the_earliest_sharers[1-sharer_ids4-expected4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_ordering_is_ascending_by_flatmate_id_and_deduplicated",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[1]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[2]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[3]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[4]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[5]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[6]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[7]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[8]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[9]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[10]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[11]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[12]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[13]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[14]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[15]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[16]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[17]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[18]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[19]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[20]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[21]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[22]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[23]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[24]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[25]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[26]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[27]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[28]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[29]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[30]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[31]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[32]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[33]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[34]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[35]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[36]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[37]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[38]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[39]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[40]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[41]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[42]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[43]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[44]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[45]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[46]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[47]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[48]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[49]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[50]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[51]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[52]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[53]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[54]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[55]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[56]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[57]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[58]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_10_shares_always_sum_to_the_amount[59]",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_split_calculator.py",
+        "name": "test_req_8_split_requires_at_least_one_sharer",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_stdlib_only.py",
+        "name": "test_req_27_app_imports_only_standard_library_modules",
+        "outcome": "passed",
+        "message": ""
+      },
+      {
+        "file": "tests/test_stdlib_only.py",
+        "name": "test_req_27_all_modules_are_importable_with_the_standard_library_only",
+        "outcome": "passed",
+        "message": ""
+      }
+    ]
+  },
+  "pending_fix": [],
+  "pending_ticket": null,
+  "ticket_count": 1,
+  "run_command": "python3 src/app/main.py",
+  "injected_bug": null,
+  "smoke": {
+    "ok": true,
+    "summary": "still running after 20 s (a server or a long setup), then stopped",
+    "output": ""
+  }
+}

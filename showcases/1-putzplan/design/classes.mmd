@@ -1,0 +1,88 @@
+classDiagram
+    class FlatShareCLI {
+        +run(argv)
+        +render_assignments(assignments)
+    }
+    class StateStore {
+        +load(path)
+        +save(path, state)
+    }
+    class FlatShareState {
+        +active_set_version
+        +swaps
+        +add_housemate(name)
+        +remove_housemate(name)
+        +add_chore(name)
+        +remove_chore(name)
+        +assignments_for(week_label)
+        +generate_assignments(week_label)
+        +record_skip(housemate_name, chore_name, week_label)
+        +swap_chores(housemate_a, housemate_b, week_label)
+        +validate_swap(housemate_a, housemate_b, week_label)
+        +swap_for_housemate(week_label, housemate_name)
+        +active_housemates()
+        +active_chores()
+        +history_for_active_set()
+        +bump_active_set_version()
+    }
+    class Housemate {
+        +name
+        +active
+        +deactivate()
+        +reactivate()
+    }
+    class Chore {
+        +name
+        +active
+        +deactivate()
+        +reactivate()
+    }
+    class Assignment {
+        +week_label
+        +housemate_name
+        +chore_name
+        +active_set_version
+        +reassign(new_housemate_name)
+    }
+    class SkipRecord {
+        +week_label
+        +housemate_name
+        +chore_name
+        +reassign(new_housemate_name)
+    }
+    class SwapRecord {
+        +week_label
+        +housemate_a
+        +housemate_b
+        +create(week_label, housemate_a, housemate_b)
+    }
+    class AssignmentGenerator {
+        +generate(active_housemates, active_chores, history, week_label, active_set_version)
+    }
+    class HallOfShameReport {
+        +build(state)
+        +render(rows)
+    }
+    class WeekLabel {
+        +parse(text)
+        +current()
+        +as_string()
+    }
+    class FlatShareError
+    FlatShareCLI --> StateStore
+    FlatShareCLI --> FlatShareState
+    FlatShareCLI --> WeekLabel
+    FlatShareCLI --> HallOfShameReport
+    StateStore --> FlatShareState
+    FlatShareState *-- Housemate
+    FlatShareState *-- Chore
+    FlatShareState *-- Assignment
+    FlatShareState *-- SkipRecord
+    FlatShareState *-- SwapRecord
+    FlatShareState --> AssignmentGenerator
+    FlatShareState --> WeekLabel
+    HallOfShameReport --> FlatShareState
+    note for StateStore "sole file I/O boundary - reads and atomically writes the JSON data file, so rotation and rules are tested without files"
+    note for FlatShareState "active_set_version is bumped on every add, remove or reactivate of a housemate or chore, but never by a swap"
+    note for SwapRecord "a swap rewrites assignment owners for one week and moves skip records with their chores"
+    note for AssignmentGenerator "history holds only the assignments stamped with the current active_set_version, using post-swap owners"

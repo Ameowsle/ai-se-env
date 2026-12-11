@@ -1,0 +1,91 @@
+classDiagram
+    class Server {
+        +main()
+        +run()
+    }
+    class RequestHandler {
+        +do_GET()
+        +do_POST()
+        +do_DELETE()
+        +get_flatmates()
+        +list_expenses()
+        +create_expense(request)
+        +delete_expense(expense_id)
+        +get_balances()
+        +get_settle_up()
+        +send_json(status, payload)
+        +read_json_body()
+        +serve_static(path)
+    }
+    class ExpenseApp {
+        +get_flatmates()
+        +list_expenses()
+        +create_expense(request)
+        +delete_expense(expense_id)
+        +get_balances()
+        +get_settle_up()
+    }
+    class Database {
+        +initialize()
+        +list_flatmates()
+        +insert_expense(expense)
+        +list_expenses()
+        +get_expense(expense_id)
+        +delete_expense(expense_id)
+        +close()
+    }
+    class SplitCalculator {
+        +order_sharers(sharer_ids) list
+        +split(amount_rappen, ordered_sharer_ids) dict
+    }
+    note for SplitCalculator "order_sharers returns the sharer ids sorted ascending by flatmate id, which is the flattened sharer ordering and matches the roster order. split returns a map sharer_id to share_rappen. The base share is amount_rappen integer-divided by n, where n is the number of ordered sharers. The remainder R equals amount_rappen mod n and is given 1 Rappen each to the first R sharers of the ordered list. The returned shares always sum to amount_rappen exactly."
+    class BalanceCalculator {
+        +calculate_balances(flatmates, expenses)
+        +suggest_transfers(balances)
+    }
+    note for BalanceCalculator "calculate_balances sums, per flatmate, the expenses they paid minus the shares assigned to them and returns one Balance per flatmate. suggest_transfers is a thin delegation to SettlementCalculator that is kept so existing callers keep working. The transfer suggestion itself is computed by SettlementCalculator only."
+    class SettlementCalculator {
+        +suggest_transfers(balances)
+    }
+    note for SettlementCalculator "suggest_transfers takes the computed balances and returns the minimal list of Transfer objects that brings every net balance to zero. It repeatedly matches the flatmate with the largest debt against the flatmate with the largest credit and transfers the smaller of the two amounts, until all balances are zero. It produces no more than the number of flatmates with a non-zero balance minus one transfers, the sum of the transfer amounts equals the sum of all positive balances, and flatmates with a zero balance never appear in a transfer."
+    class Flatmate {
+        +id
+        +name
+        +to_dict()
+    }
+    class Expense {
+        +id
+        +payer_id
+        +amount_rappen
+        +description
+        +date
+        +shares
+        +to_dict()
+    }
+    class Balance {
+        +flatmate_id
+        +name
+        +net_rappen
+        +to_dict()
+    }
+    class Transfer {
+        +from_id
+        +to_id
+        +amount_rappen
+        +to_dict()
+    }
+    Server --> RequestHandler : starts
+    RequestHandler --> ExpenseApp : delegates API
+    ExpenseApp --> Database : persists
+    ExpenseApp --> SplitCalculator : uses
+    ExpenseApp --> BalanceCalculator : uses
+    ExpenseApp --> SettlementCalculator : uses
+    BalanceCalculator ..> SettlementCalculator : delegates transfer suggestion
+    ExpenseApp ..> Flatmate : returns
+    ExpenseApp ..> Expense : returns
+    ExpenseApp ..> Balance : returns
+    ExpenseApp ..> Transfer : returns
+    Database ..> Flatmate : reads
+    Database ..> Expense : stores
+    BalanceCalculator ..> Balance : produces
+    SettlementCalculator ..> Transfer : produces

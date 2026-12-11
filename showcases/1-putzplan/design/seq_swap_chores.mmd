@@ -1,0 +1,52 @@
+sequenceDiagram
+    actor User
+    participant FlatShareCLI
+    participant StateStore
+    participant FlatShareState
+    participant WeekLabel
+    participant Assignment
+    participant SkipRecord
+    participant SwapRecord
+    User->>FlatShareCLI: run(swap Alice Bob 2024-W01)
+    FlatShareCLI->>StateStore: load(path)
+    StateStore-->>FlatShareCLI: state
+    alt explicit week supplied
+        FlatShareCLI->>WeekLabel: parse(2024-W01)
+        WeekLabel-->>FlatShareCLI: week
+    else no week supplied
+        FlatShareCLI->>WeekLabel: current()
+        WeekLabel-->>FlatShareCLI: week
+    end
+    FlatShareCLI->>FlatShareState: swap_chores(Alice, Bob, week.as_string())
+    FlatShareState->>FlatShareState: validate_swap(Alice, Bob, week.as_string())
+    Note over FlatShareState: distinct active names, existing week, at least one assignment each, no prior swap this week, moved skips stay unique
+    alt swap is valid
+        Note over FlatShareState: exchange owners from the pre-swap assignment set
+        loop for each assignment of Alice
+            FlatShareState->>Assignment: reassign(Bob)
+            Assignment-->>FlatShareState: None
+        end
+        loop for each assignment of Bob
+            FlatShareState->>Assignment: reassign(Alice)
+            Assignment-->>FlatShareState: None
+        end
+        Note over FlatShareState: move skip records with their chores from the pre-swap owner set
+        loop for each skip of Alice
+            FlatShareState->>SkipRecord: reassign(Bob)
+            SkipRecord-->>FlatShareState: None
+        end
+        loop for each skip of Bob
+            FlatShareState->>SkipRecord: reassign(Alice)
+            SkipRecord-->>FlatShareState: None
+        end
+        FlatShareState->>SwapRecord: create(week.as_string(), Alice, Bob)
+        SwapRecord-->>FlatShareState: swap
+        FlatShareState-->>FlatShareCLI: week_assignments
+        FlatShareCLI->>StateStore: save(path, state)
+        StateStore-->>FlatShareCLI: None
+        FlatShareCLI->>FlatShareCLI: render_assignments(week_assignments)
+        FlatShareCLI-->>User: sorted weekly table with new owners
+    else invalid swap
+        FlatShareState-->>FlatShareCLI: error
+        FlatShareCLI-->>User: plain-text error and non-zero exit
+    end

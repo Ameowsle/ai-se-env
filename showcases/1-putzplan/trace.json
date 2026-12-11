@@ -1,0 +1,2836 @@
+{
+  "nodes": {
+    "REQ-1": {
+      "id": "REQ-1",
+      "kind": "requirement",
+      "label": "The system shall be a local command-line application that runs without a graphical user interface and produces plain-text output."
+    },
+    "REQ-2": {
+      "id": "REQ-2",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command to add a housemate by name; housemate names shall be non-empty after trimming and unique case-insensitively among active housemates."
+    },
+    "REQ-3": {
+      "id": "REQ-3",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command to remove an active housemate; removal shall mark the housemate inactive, exclude the housemate from weeks generated after removal, and preserve the housemate's assignment and skip history."
+    },
+    "REQ-4": {
+      "id": "REQ-4",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command to add a chore by name; chore names shall be non-empty after trimming and unique case-insensitively among active chores."
+    },
+    "REQ-5": {
+      "id": "REQ-5",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command to remove an active chore; removal shall mark the chore inactive, exclude the chore from weeks generated after removal, and preserve the chore's assignment and skip history."
+    },
+    "REQ-6": {
+      "id": "REQ-6",
+      "kind": "requirement",
+      "label": "The system shall reactivate an inactive housemate or chore when an add command uses that entity's existing name, preserving all prior history for that entity."
+    },
+    "REQ-7": {
+      "id": "REQ-7",
+      "kind": "requirement",
+      "label": "The system shall store all state, including active and inactive housemates, active and inactive chores, weekly assignments, skip records, and swap records, in a single local JSON file; a data file without swap records shall be treated as having an empty swap history."
+    },
+    "REQ-8": {
+      "id": "REQ-8",
+      "kind": "requirement",
+      "label": "The system shall load existing state from the JSON data file on startup and create the data file if it does not exist."
+    },
+    "REQ-9": {
+      "id": "REQ-9",
+      "kind": "requirement",
+      "label": "The system shall assign every active chore exactly once in each generated week's assignment."
+    },
+    "REQ-10": {
+      "id": "REQ-10",
+      "kind": "requirement",
+      "label": "The system shall assign weekly chores only to active housemates."
+    },
+    "REQ-11": {
+      "id": "REQ-11",
+      "kind": "requirement",
+      "label": "The system shall reject a weekly-assignment request when there are no active housemates or no active chores, reporting an error and leaving state unchanged."
+    },
+    "REQ-12": {
+      "id": "REQ-12",
+      "kind": "requirement",
+      "label": "For any period in which the active housemate and active chore sets do not change, the system shall rotate each active chore so that over any N consecutive generated weeks, where N is the number of active housemates, each active housemate is assigned that chore exactly once, starting with the first generated week after the most recent change to either set."
+    },
+    "REQ-13": {
+      "id": "REQ-13",
+      "kind": "requirement",
+      "label": "Within each generated week, the number of active chores assigned to any active housemate shall differ from the number assigned to any other active housemate by at most one."
+    },
+    "REQ-14": {
+      "id": "REQ-14",
+      "kind": "requirement",
+      "label": "Assignment generation shall be deterministic: the same state, week label, and assignment history shall produce the same assignments without random selection."
+    },
+    "REQ-15": {
+      "id": "REQ-15",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command to generate assignments for the current ISO week by default or for an explicitly supplied ISO week label in YYYY-Www format."
+    },
+    "REQ-16": {
+      "id": "REQ-16",
+      "kind": "requirement",
+      "label": "The system shall interpret weeks as ISO-8601 weeks that begin on Monday and end on Sunday."
+    },
+    "REQ-17": {
+      "id": "REQ-17",
+      "kind": "requirement",
+      "label": "If assignments already exist for the requested week, the system shall return those existing assignments without modifying them."
+    },
+    "REQ-18": {
+      "id": "REQ-18",
+      "kind": "requirement",
+      "label": "Changes to the active housemate or chore sets shall affect only weeks generated after the change; existing week assignments shall remain unchanged."
+    },
+    "REQ-19": {
+      "id": "REQ-19",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command to record a skipped task by specifying the housemate, chore, and ISO week, using the current ISO week when no week is supplied."
+    },
+    "REQ-20": {
+      "id": "REQ-20",
+      "kind": "requirement",
+      "label": "The system shall reject a skip record when the specified housemate was not assigned the specified chore in the specified week."
+    },
+    "REQ-21": {
+      "id": "REQ-21",
+      "kind": "requirement",
+      "label": "The system shall reject a second skip record for the same housemate, chore, and ISO week."
+    },
+    "REQ-22": {
+      "id": "REQ-22",
+      "kind": "requirement",
+      "label": "The system shall record skips independently per chore assignment, so a housemate assigned multiple chores in one week may have one or more skips recorded for that week."
+    },
+    "REQ-23": {
+      "id": "REQ-23",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command that displays the hall of shame as a plain-text table containing every housemate with at least one recorded skip and their total all-time skip count, sorted by descending skip count and then by housemate name."
+    },
+    "REQ-24": {
+      "id": "REQ-24",
+      "kind": "requirement",
+      "label": "The hall of shame shall include inactive housemates that have at least one recorded skip."
+    },
+    "REQ-25": {
+      "id": "REQ-25",
+      "kind": "requirement",
+      "label": "Recorded skips shall not alter future chore assignments; the hall of shame shall be display-only."
+    },
+    "REQ-26": {
+      "id": "REQ-26",
+      "kind": "requirement",
+      "label": "The system shall retain all assignment, skip, and swap history in the JSON file even after the related housemate or chore is removed."
+    },
+    "REQ-27": {
+      "id": "REQ-27",
+      "kind": "requirement",
+      "label": "The system shall display generated or existing weekly assignments as a plain-text table with at least Housemate and Chore columns and one row per assignment, sorted by housemate name and then chore name."
+    },
+    "REQ-28": {
+      "id": "REQ-28",
+      "kind": "requirement",
+      "label": "The system shall use a local JSON file named flatshare.json in the current working directory by default and shall allow an alternate data-file path to be supplied through a CLI option."
+    },
+    "REQ-29": {
+      "id": "REQ-29",
+      "kind": "requirement",
+      "label": "The system shall write the JSON data file atomically so that an interrupted write does not leave a partially written or corrupted data file."
+    },
+    "REQ-30": {
+      "id": "REQ-30",
+      "kind": "requirement",
+      "label": "If the data file is unreadable or contains invalid JSON, the system shall exit with a non-zero status, report an error, and not overwrite the file."
+    },
+    "REQ-31": {
+      "id": "REQ-31",
+      "kind": "requirement",
+      "label": "For any validation failure, including unknown entity, invalid week, duplicate active name, missing assignment, duplicate skip, swap names that are not distinct, swap involving an unknown or inactive housemate, swap target week with no assignments, swap where either housemate has no assignment in the target week, or duplicate swap participation by either housemate in the target week, the system shall exit with a non-zero status, report a plain-text error, and leave state unchanged."
+    },
+    "REQ-32": {
+      "id": "REQ-32",
+      "kind": "requirement",
+      "label": "The system shall operate entirely locally and shall make no network connections."
+    },
+    "REQ-33": {
+      "id": "REQ-33",
+      "kind": "requirement",
+      "label": "The system shall compute fairness balancing using only active housemates, so that an inactive housemate occupies no rotation slot for any chore and does not count toward the per-week load balancing for weeks generated after removal."
+    },
+    "REQ-34": {
+      "id": "REQ-34",
+      "kind": "requirement",
+      "label": "When an inactive housemate is reactivated, the system shall include that housemate in fairness balancing for weeks generated after reactivation without carrying over any rotation credit or penalty from before deactivation."
+    },
+    "TICKET-1": {
+      "id": "TICKET-1",
+      "kind": "ticket",
+      "label": "New requirement: a flatmate can swap their chore with anothe"
+    },
+    "REQ-35": {
+      "id": "REQ-35",
+      "kind": "requirement",
+      "label": "The system shall provide a CLI command `swap NAME NAME [WEEK]` that exchanges all chores assigned to the two named active housemates in the target week, where WEEK defaults to the current ISO week and, when explicitly supplied, is an ISO week label in YYYY-Www format."
+    },
+    "REQ-36": {
+      "id": "REQ-36",
+      "kind": "requirement",
+      "label": "The system shall reject a swap unless both supplied names identify distinct active housemates, the target week already contains assignments, and each named housemate has at least one assignment in that week."
+    },
+    "REQ-37": {
+      "id": "REQ-37",
+      "kind": "requirement",
+      "label": "The system shall allow each housemate to participate in at most one swap per ISO week and shall persist each successful swap as a swap record that identifies the week and both participating housemates."
+    },
+    "REQ-38": {
+      "id": "REQ-38",
+      "kind": "requirement",
+      "label": "For a valid swap, the system shall exchange all assignment rows between the two housemates in the target week, leave the week label, chore set, active-set version, and assignments in other weeks unchanged, and display the exchanged assignments under their new owners in the sorted weekly assignment table."
+    },
+    "REQ-39": {
+      "id": "REQ-39",
+      "kind": "requirement",
+      "label": "When a swapped assignment has a skip record for the target week, the system shall move that skip record to the new housemate for the same chore and week, count the moved skip under the new housemate in the hall of shame, and enforce duplicate-skip rules for the resulting housemate, chore, and week."
+    },
+    "REQ-40": {
+      "id": "REQ-40",
+      "kind": "requirement",
+      "label": "The system shall use post-swap assignment owners as historical assignments for fairness and rotation in weeks generated after the swap, so a swap affects subsequent fairness and rotation without altering assignments in other weeks."
+    },
+    "DIAG-use_cases": {
+      "id": "DIAG-use_cases",
+      "kind": "diagram",
+      "label": "Use cases"
+    },
+    "DIAG-classes": {
+      "id": "DIAG-classes",
+      "kind": "diagram",
+      "label": "Class diagram"
+    },
+    "DIAG-seq_add_housemate": {
+      "id": "DIAG-seq_add_housemate",
+      "kind": "diagram",
+      "label": "Add housemate"
+    },
+    "DIAG-seq_remove_housemate": {
+      "id": "DIAG-seq_remove_housemate",
+      "kind": "diagram",
+      "label": "Remove housemate"
+    },
+    "DIAG-seq_add_chore": {
+      "id": "DIAG-seq_add_chore",
+      "kind": "diagram",
+      "label": "Add chore"
+    },
+    "DIAG-seq_remove_chore": {
+      "id": "DIAG-seq_remove_chore",
+      "kind": "diagram",
+      "label": "Remove chore"
+    },
+    "DIAG-seq_generate_assignments": {
+      "id": "DIAG-seq_generate_assignments",
+      "kind": "diagram",
+      "label": "Generate weekly assignments"
+    },
+    "DIAG-seq_record_skip": {
+      "id": "DIAG-seq_record_skip",
+      "kind": "diagram",
+      "label": "Record skipped task"
+    },
+    "DIAG-seq_show_hall_of_shame": {
+      "id": "DIAG-seq_show_hall_of_shame",
+      "kind": "diagram",
+      "label": "Show hall of shame"
+    },
+    "DIAG-seq_start_application": {
+      "id": "DIAG-seq_start_application",
+      "kind": "diagram",
+      "label": "Start application and load data"
+    },
+    "DIAG-components": {
+      "id": "DIAG-components",
+      "kind": "diagram",
+      "label": "Components"
+    },
+    "DIAG-seq_swap_chores": {
+      "id": "DIAG-seq_swap_chores",
+      "kind": "diagram",
+      "label": "Swap weekly chores"
+    },
+    "UC-1": {
+      "id": "UC-1",
+      "kind": "use_case",
+      "label": "Add housemate"
+    },
+    "UC-2": {
+      "id": "UC-2",
+      "kind": "use_case",
+      "label": "Remove housemate"
+    },
+    "UC-3": {
+      "id": "UC-3",
+      "kind": "use_case",
+      "label": "Add chore"
+    },
+    "UC-4": {
+      "id": "UC-4",
+      "kind": "use_case",
+      "label": "Remove chore"
+    },
+    "UC-5": {
+      "id": "UC-5",
+      "kind": "use_case",
+      "label": "Generate weekly assignments"
+    },
+    "UC-6": {
+      "id": "UC-6",
+      "kind": "use_case",
+      "label": "Record skipped task"
+    },
+    "UC-7": {
+      "id": "UC-7",
+      "kind": "use_case",
+      "label": "Show hall of shame"
+    },
+    "UC-8": {
+      "id": "UC-8",
+      "kind": "use_case",
+      "label": "Start application and load data"
+    },
+    "UC-9": {
+      "id": "UC-9",
+      "kind": "use_case",
+      "label": "Swap weekly chores"
+    },
+    "CLS-FlatShareCLI": {
+      "id": "CLS-FlatShareCLI",
+      "kind": "class",
+      "label": "FlatShareCLI"
+    },
+    "CLS-StateStore": {
+      "id": "CLS-StateStore",
+      "kind": "class",
+      "label": "StateStore"
+    },
+    "CLS-FlatShareState": {
+      "id": "CLS-FlatShareState",
+      "kind": "class",
+      "label": "FlatShareState"
+    },
+    "CLS-Housemate": {
+      "id": "CLS-Housemate",
+      "kind": "class",
+      "label": "Housemate"
+    },
+    "CLS-Chore": {
+      "id": "CLS-Chore",
+      "kind": "class",
+      "label": "Chore"
+    },
+    "CLS-Assignment": {
+      "id": "CLS-Assignment",
+      "kind": "class",
+      "label": "Assignment"
+    },
+    "CLS-SkipRecord": {
+      "id": "CLS-SkipRecord",
+      "kind": "class",
+      "label": "SkipRecord"
+    },
+    "CLS-SwapRecord": {
+      "id": "CLS-SwapRecord",
+      "kind": "class",
+      "label": "SwapRecord"
+    },
+    "CLS-AssignmentGenerator": {
+      "id": "CLS-AssignmentGenerator",
+      "kind": "class",
+      "label": "AssignmentGenerator"
+    },
+    "CLS-HallOfShameReport": {
+      "id": "CLS-HallOfShameReport",
+      "kind": "class",
+      "label": "HallOfShameReport"
+    },
+    "CLS-WeekLabel": {
+      "id": "CLS-WeekLabel",
+      "kind": "class",
+      "label": "WeekLabel"
+    },
+    "CLS-FlatShareError": {
+      "id": "CLS-FlatShareError",
+      "kind": "class",
+      "label": "FlatShareError"
+    },
+    "src/app/__init__.py": {
+      "id": "src/app/__init__.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/cli.py": {
+      "id": "src/app/cli.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/errors.py": {
+      "id": "src/app/errors.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/generator.py": {
+      "id": "src/app/generator.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/main.py": {
+      "id": "src/app/main.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/models.py": {
+      "id": "src/app/models.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/report.py": {
+      "id": "src/app/report.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/state.py": {
+      "id": "src/app/state.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/store.py": {
+      "id": "src/app/store.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/week_label.py": {
+      "id": "src/app/week_label.py",
+      "kind": "file",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_1_cli_is_plain_text_and_needs_no_gui": {
+      "id": "tests/test_cli.py::test_req_1_cli_is_plain_text_and_needs_no_gui",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_2_add_housemate_cli": {
+      "id": "tests/test_cli.py::test_req_2_add_housemate_cli",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_3_remove_housemate_cli_preserves_history_and_excludes_future_weeks": {
+      "id": "tests/test_cli.py::test_req_3_remove_housemate_cli_preserves_history_and_excludes_future_weeks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_4_add_chore_cli": {
+      "id": "tests/test_cli.py::test_req_4_add_chore_cli",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_5_remove_chore_cli_preserves_history_and_excludes_future_weeks": {
+      "id": "tests/test_cli.py::test_req_5_remove_chore_cli_preserves_history_and_excludes_future_weeks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_6_reactivating_housemate_via_add_preserves_history": {
+      "id": "tests/test_cli.py::test_req_6_reactivating_housemate_via_add_preserves_history",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_6_reactivating_chore_via_add_preserves_history": {
+      "id": "tests/test_cli.py::test_req_6_reactivating_chore_via_add_preserves_history",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_8_cli_creates_data_file_on_startup_when_missing": {
+      "id": "tests/test_cli.py::test_req_8_cli_creates_data_file_on_startup_when_missing",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_15_generate_explicit_and_current_iso_week": {
+      "id": "tests/test_cli.py::test_req_15_generate_explicit_and_current_iso_week",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_17_existing_week_is_returned_unchanged": {
+      "id": "tests/test_cli.py::test_req_17_existing_week_is_returned_unchanged",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_18_active_set_change_does_not_change_existing_week": {
+      "id": "tests/test_cli.py::test_req_18_active_set_change_does_not_change_existing_week",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_19_skip_cli_explicit_and_default_current_week": {
+      "id": "tests/test_cli.py::test_req_19_skip_cli_explicit_and_default_current_week",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_20_skip_without_matching_assignment_is_rejected": {
+      "id": "tests/test_cli.py::test_req_20_skip_without_matching_assignment_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_21_duplicate_skip_is_rejected": {
+      "id": "tests/test_cli.py::test_req_21_duplicate_skip_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_22_multiple_chore_skips_for_same_housemate_and_week": {
+      "id": "tests/test_cli.py::test_req_22_multiple_chore_skips_for_same_housemate_and_week",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_23_hall_of_shame_cli_plain_text_sorted_table": {
+      "id": "tests/test_cli.py::test_req_23_hall_of_shame_cli_plain_text_sorted_table",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_24_hall_of_shame_includes_inactive_housemates": {
+      "id": "tests/test_cli.py::test_req_24_hall_of_shame_includes_inactive_housemates",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_25_hall_of_shame_is_display_only_and_does_not_save": {
+      "id": "tests/test_cli.py::test_req_25_hall_of_shame_is_display_only_and_does_not_save",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_27_assignments_table_is_sorted_with_required_columns": {
+      "id": "tests/test_cli.py::test_req_27_assignments_table_is_sorted_with_required_columns",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_28_default_data_file_is_flatshare_json_in_cwd": {
+      "id": "tests/test_cli.py::test_req_28_default_data_file_is_flatshare_json_in_cwd",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_28_alternate_data_file_path_is_used": {
+      "id": "tests/test_cli.py::test_req_28_alternate_data_file_path_is_used",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_30_cli_reports_invalid_json_and_does_not_overwrite": {
+      "id": "tests/test_cli.py::test_req_30_cli_reports_invalid_json_and_does_not_overwrite",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_30_cli_reports_unreadable_data_file": {
+      "id": "tests/test_cli.py::test_req_30_cli_reports_unreadable_data_file",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_31_unknown_entity_exits_nonzero_and_preserves_state": {
+      "id": "tests/test_cli.py::test_req_31_unknown_entity_exits_nonzero_and_preserves_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_31_invalid_week_exits_nonzero_and_preserves_state": {
+      "id": "tests/test_cli.py::test_req_31_invalid_week_exits_nonzero_and_preserves_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_31_duplicate_active_name_exits_nonzero_and_preserves_state": {
+      "id": "tests/test_cli.py::test_req_31_duplicate_active_name_exits_nonzero_and_preserves_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_31_missing_assignment_exits_nonzero_and_preserves_state": {
+      "id": "tests/test_cli.py::test_req_31_missing_assignment_exits_nonzero_and_preserves_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_31_duplicate_skip_exits_nonzero_and_preserves_state": {
+      "id": "tests/test_cli.py::test_req_31_duplicate_skip_exits_nonzero_and_preserves_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_cli.py::test_req_32_no_network_connections": {
+      "id": "tests/test_cli.py::test_req_32_no_network_connections",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_9_generator_assigns_every_active_chore_once": {
+      "id": "tests/test_generator.py::test_req_9_generator_assigns_every_active_chore_once",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_10_generator_assigns_only_from_the_supplied_active_housemates": {
+      "id": "tests/test_generator.py::test_req_10_generator_assigns_only_from_the_supplied_active_housemates",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_11_generator_rejects_empty_active_sets": {
+      "id": "tests/test_generator.py::test_req_11_generator_rejects_empty_active_sets",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_12_rotation_covers_each_housemate_once_per_chore_per_cycle": {
+      "id": "tests/test_generator.py::test_req_12_rotation_covers_each_housemate_once_per_chore_per_cycle",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_13_weekly_load_differs_by_at_most_one": {
+      "id": "tests/test_generator.py::test_req_13_weekly_load_differs_by_at_most_one",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_14_generation_is_deterministic": {
+      "id": "tests/test_generator.py::test_req_14_generation_is_deterministic",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_33_inactive_housemate_occupies_no_rotation_slot_and_no_load": {
+      "id": "tests/test_generator.py::test_req_33_inactive_housemate_occupies_no_rotation_slot_and_no_load",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_34_reactivation_starts_rotation_without_old_credit": {
+      "id": "tests/test_generator.py::test_req_34_reactivation_starts_rotation_without_old_credit",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_generator.py::test_req_40_post_swap_history_changes_next_rotation": {
+      "id": "tests/test_generator.py::test_req_40_post_swap_history_changes_next_rotation",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_report.py::test_req_23_build_sorts_by_descending_count_then_housemate_name": {
+      "id": "tests/test_report.py::test_req_23_build_sorts_by_descending_count_then_housemate_name",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_report.py::test_req_23_render_returns_plain_text_table_with_headers": {
+      "id": "tests/test_report.py::test_req_23_render_returns_plain_text_table_with_headers",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_report.py::test_req_23_empty_report_has_headers_only": {
+      "id": "tests/test_report.py::test_req_23_empty_report_has_headers_only",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_report.py::test_req_24_inactive_housemates_are_included_when_they_have_skips": {
+      "id": "tests/test_report.py::test_req_24_inactive_housemates_are_included_when_they_have_skips",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_report.py::test_req_25_report_is_display_only_and_does_not_mutate_state": {
+      "id": "tests/test_report.py::test_req_25_report_is_display_only_and_does_not_mutate_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_report.py::test_req_39_moved_skip_is_reported_under_new_housemate": {
+      "id": "tests/test_report.py::test_req_39_moved_skip_is_reported_under_new_housemate",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_2_add_housemate_trims_name_and_is_active": {
+      "id": "tests/test_state.py::test_req_2_add_housemate_trims_name_and_is_active",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_2_add_housemate_rejects_empty_and_duplicate_active_names": {
+      "id": "tests/test_state.py::test_req_2_add_housemate_rejects_empty_and_duplicate_active_names",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_3_remove_housemate_marks_inactive_and_excludes_from_new_weeks": {
+      "id": "tests/test_state.py::test_req_3_remove_housemate_marks_inactive_and_excludes_from_new_weeks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_3_remove_unknown_or_already_inactive_housemate_fails": {
+      "id": "tests/test_state.py::test_req_3_remove_unknown_or_already_inactive_housemate_fails",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_4_add_chore_trims_name_and_rejects_duplicates": {
+      "id": "tests/test_state.py::test_req_4_add_chore_trims_name_and_rejects_duplicates",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_5_remove_chore_marks_inactive_and_excludes_from_new_weeks": {
+      "id": "tests/test_state.py::test_req_5_remove_chore_marks_inactive_and_excludes_from_new_weeks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_6_reactivate_housemate_preserves_identity_and_history": {
+      "id": "tests/test_state.py::test_req_6_reactivate_housemate_preserves_identity_and_history",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_6_reactivate_chore_preserves_identity_and_history": {
+      "id": "tests/test_state.py::test_req_6_reactivate_chore_preserves_identity_and_history",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_9_each_active_chore_assigned_exactly_once": {
+      "id": "tests/test_state.py::test_req_9_each_active_chore_assigned_exactly_once",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_10_only_active_housemates_receive_chores": {
+      "id": "tests/test_state.py::test_req_10_only_active_housemates_receive_chores",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_11_generate_without_active_housemates_or_chores_raises_and_leaves_state_unchanged": {
+      "id": "tests/test_state.py::test_req_11_generate_without_active_housemates_or_chores_raises_and_leaves_state_unchanged",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_17_generate_existing_week_returns_existing_without_modifying": {
+      "id": "tests/test_state.py::test_req_17_generate_existing_week_returns_existing_without_modifying",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_18_changing_active_set_does_not_alter_existing_week": {
+      "id": "tests/test_state.py::test_req_18_changing_active_set_does_not_alter_existing_week",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_20_skip_requires_matching_assignment": {
+      "id": "tests/test_state.py::test_req_20_skip_requires_matching_assignment",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_21_duplicate_skip_for_same_housemate_chore_week_is_rejected": {
+      "id": "tests/test_state.py::test_req_21_duplicate_skip_for_same_housemate_chore_week_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_22_skips_are_independent_per_chore_assignment": {
+      "id": "tests/test_state.py::test_req_22_skips_are_independent_per_chore_assignment",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_25_recorded_skips_do_not_change_future_assignments": {
+      "id": "tests/test_state.py::test_req_25_recorded_skips_do_not_change_future_assignments",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_state.py::test_req_26_removing_entities_keeps_assignment_and_skip_history": {
+      "id": "tests/test_state.py::test_req_26_removing_entities_keeps_assignment_and_skip_history",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_7_store_round_trips_all_state_in_one_json_file": {
+      "id": "tests/test_store.py::test_req_7_store_round_trips_all_state_in_one_json_file",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_8_load_missing_file_creates_empty_data_file": {
+      "id": "tests/test_store.py::test_req_8_load_missing_file_creates_empty_data_file",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_7_data_file_without_swaps_loads_as_empty_swap_history": {
+      "id": "tests/test_store.py::test_req_7_data_file_without_swaps_loads_as_empty_swap_history",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_37_swap_records_are_persisted_with_week_and_participants": {
+      "id": "tests/test_store.py::test_req_37_swap_records_are_persisted_with_week_and_participants",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_26_inactive_entities_and_history_survive_save_and_load": {
+      "id": "tests/test_store.py::test_req_26_inactive_entities_and_history_survive_save_and_load",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_26_swap_history_survives_removal_and_save_load": {
+      "id": "tests/test_store.py::test_req_26_swap_history_survives_removal_and_save_load",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_29_save_uses_atomic_temp_file_and_leaves_no_temp_files": {
+      "id": "tests/test_store.py::test_req_29_save_uses_atomic_temp_file_and_leaves_no_temp_files",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_29_interrupted_write_does_not_corrupt_existing_file": {
+      "id": "tests/test_store.py::test_req_29_interrupted_write_does_not_corrupt_existing_file",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_30_invalid_json_is_rejected_without_overwriting": {
+      "id": "tests/test_store.py::test_req_30_invalid_json_is_rejected_without_overwriting",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_30_non_object_top_level_json_is_rejected": {
+      "id": "tests/test_store.py::test_req_30_non_object_top_level_json_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_store.py::test_req_30_unreadable_path_is_rejected": {
+      "id": "tests/test_store.py::test_req_30_unreadable_path_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_35_swap_cli_explicit_week_and_current_week_default": {
+      "id": "tests/test_swap.py::test_req_35_swap_cli_explicit_week_and_current_week_default",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_38_swap_prints_exchanged_assignments_in_sorted_weekly_table": {
+      "id": "tests/test_swap.py::test_req_38_swap_prints_exchanged_assignments_in_sorted_weekly_table",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_38_swap_exchanges_all_assignments_and_preserves_other_weeks": {
+      "id": "tests/test_swap.py::test_req_38_swap_exchanges_all_assignments_and_preserves_other_weeks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_36_swap_requires_distinct_active_housemates_and_existing_assignments": {
+      "id": "tests/test_swap.py::test_req_36_swap_requires_distinct_active_housemates_and_existing_assignments",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_36_swap_requires_assignment_for_both_housemates": {
+      "id": "tests/test_swap.py::test_req_36_swap_requires_assignment_for_both_housemates",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_37_each_housemate_participates_in_at_most_one_swap_per_week": {
+      "id": "tests/test_swap.py::test_req_37_each_housemate_participates_in_at_most_one_swap_per_week",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_37_cli_second_swap_in_same_week_is_rejected": {
+      "id": "tests/test_swap.py::test_req_37_cli_second_swap_in_same_week_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_39_swapped_skips_move_with_their_chores": {
+      "id": "tests/test_swap.py::test_req_39_swapped_skips_move_with_their_chores",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_39_moved_skip_is_counted_under_new_housemate_in_hall_of_shame": {
+      "id": "tests/test_swap.py::test_req_39_moved_skip_is_counted_under_new_housemate_in_hall_of_shame",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_39_swap_rejects_duplicate_skip_for_new_owner": {
+      "id": "tests/test_swap.py::test_req_39_swap_rejects_duplicate_skip_for_new_owner",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_swap.py::test_req_31_invalid_swap_cli_exits_nonzero_and_preserves_state": {
+      "id": "tests/test_swap.py::test_req_31_invalid_swap_cli_exits_nonzero_and_preserves_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_week_label.py::test_req_15_parse_and_format_week_label": {
+      "id": "tests/test_week_label.py::test_req_15_parse_and_format_week_label",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_week_label.py::test_req_15_parse_accepts_surrounding_whitespace_and_lowercase_w": {
+      "id": "tests/test_week_label.py::test_req_15_parse_accepts_surrounding_whitespace_and_lowercase_w",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_week_label.py::test_req_15_current_week_uses_today_iso_calendar": {
+      "id": "tests/test_week_label.py::test_req_15_current_week_uses_today_iso_calendar",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_week_label.py::test_req_16_invalid_iso_week_labels_are_rejected": {
+      "id": "tests/test_week_label.py::test_req_16_invalid_iso_week_labels_are_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_week_label.py::test_req_16_iso_weeks_begin_on_monday_and_end_on_sunday": {
+      "id": "tests/test_week_label.py::test_req_16_iso_weeks_begin_on_monday_and_end_on_sunday",
+      "kind": "test",
+      "label": ""
+    }
+  },
+  "links": [
+    {
+      "source": "TICKET-1",
+      "target": "REQ-7",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "REQ-26",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "REQ-31",
+      "relation": "changes"
+    },
+    {
+      "source": "REQ-2",
+      "target": "UC-1",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "UC-1",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-1",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-3",
+      "target": "UC-2",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "UC-2",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-2",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-4",
+      "target": "UC-3",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "UC-3",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-3",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-5",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-4",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-33",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-34",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-5",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-6",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-23",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-7",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-32",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-8",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-35",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-36",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-37",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-38",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-40",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-9",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-32",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-35",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-38",
+      "target": "CLS-FlatShareCLI",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_add_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_remove_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_add_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_remove_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_generate_assignments",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_record_skip",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_show_hall_of_shame",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_start_application",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "CLS-StateStore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "CLS-StateStore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "CLS-StateStore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "CLS-StateStore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-29",
+      "target": "CLS-StateStore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "CLS-StateStore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_add_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_remove_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_add_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_remove_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_generate_assignments",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_record_skip",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_show_hall_of_shame",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_start_application",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-33",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-34",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-35",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-36",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-37",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-38",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-40",
+      "target": "CLS-FlatShareState",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_add_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_remove_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_add_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_remove_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_generate_assignments",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_record_skip",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "CLS-Housemate",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "CLS-Housemate",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "CLS-Housemate",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "CLS-Housemate",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "CLS-Housemate",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-34",
+      "target": "CLS-Housemate",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Housemate",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Housemate",
+      "target": "DIAG-seq_add_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Housemate",
+      "target": "DIAG-seq_remove_housemate",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-4",
+      "target": "CLS-Chore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "CLS-Chore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "CLS-Chore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "CLS-Chore",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Chore",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Chore",
+      "target": "DIAG-seq_add_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Chore",
+      "target": "DIAG-seq_remove_chore",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-38",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-40",
+      "target": "CLS-Assignment",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Assignment",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Assignment",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "CLS-SkipRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "CLS-SkipRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "CLS-SkipRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "CLS-SkipRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "CLS-SkipRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-SkipRecord",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SkipRecord",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "CLS-SwapRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-37",
+      "target": "CLS-SwapRecord",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-SwapRecord",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SwapRecord",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-33",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-34",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-40",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-AssignmentGenerator",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-AssignmentGenerator",
+      "target": "DIAG-seq_generate_assignments",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-AssignmentGenerator",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-23",
+      "target": "CLS-HallOfShameReport",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "CLS-HallOfShameReport",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "CLS-HallOfShameReport",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-HallOfShameReport",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-HallOfShameReport",
+      "target": "DIAG-seq_show_hall_of_shame",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-HallOfShameReport",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-15",
+      "target": "CLS-WeekLabel",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "CLS-WeekLabel",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "CLS-WeekLabel",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-35",
+      "target": "CLS-WeekLabel",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "DIAG-seq_generate_assignments",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "DIAG-seq_record_skip",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "DIAG-seq_swap_chores",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-30",
+      "target": "CLS-FlatShareError",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "CLS-FlatShareError",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-FlatShareError",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-FlatShareCLI",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-FlatShareState",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-StateStore",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-Assignment",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-SkipRecord",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-AssignmentGenerator",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-WeekLabel",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "CLS-FlatShareError",
+      "relation": "changes"
+    },
+    {
+      "source": "REQ-1",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Housemate",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Chore",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Assignment",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SkipRecord",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SwapRecord",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-AssignmentGenerator",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-HallOfShameReport",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareError",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-15",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-27",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-28",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-31",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-32",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-35",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-38",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "src/app/cli.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-30",
+      "target": "src/app/errors.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-31",
+      "target": "src/app/errors.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareError",
+      "target": "src/app/errors.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-10",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-13",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-14",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-16",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-33",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-34",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-40",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-AssignmentGenerator",
+      "target": "src/app/generator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-8",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-30",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-32",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareCLI",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-3",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-4",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-5",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-6",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-10",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-22",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-24",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-26",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-27",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-34",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-37",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-38",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-39",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-40",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Housemate",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Chore",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Assignment",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SkipRecord",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SwapRecord",
+      "target": "src/app/models.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-23",
+      "target": "src/app/report.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-24",
+      "target": "src/app/report.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-25",
+      "target": "src/app/report.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-HallOfShameReport",
+      "target": "src/app/report.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-3",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-4",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-5",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-6",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-11",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-20",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-21",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-33",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-34",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-35",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-36",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-37",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-38",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-39",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-40",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-FlatShareState",
+      "target": "src/app/state.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-8",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-26",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-28",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-29",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-30",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-37",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-StateStore",
+      "target": "src/app/store.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-15",
+      "target": "src/app/week_label.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-16",
+      "target": "src/app/week_label.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "src/app/week_label.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-WeekLabel",
+      "target": "src/app/week_label.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/models.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/state.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/store.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/cli.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/generator.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/__init__.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/main.py",
+      "relation": "changes"
+    },
+    {
+      "source": "REQ-1",
+      "target": "tests/test_cli.py::test_req_1_cli_is_plain_text_and_needs_no_gui",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_cli.py::test_req_2_add_housemate_cli",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_cli.py::test_req_3_remove_housemate_cli_preserves_history_and_excludes_future_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_cli.py::test_req_4_add_chore_cli",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_cli.py::test_req_5_remove_chore_cli_preserves_history_and_excludes_future_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_cli.py::test_req_6_reactivating_housemate_via_add_preserves_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_cli.py::test_req_6_reactivating_chore_via_add_preserves_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_cli.py::test_req_8_cli_creates_data_file_on_startup_when_missing",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_cli.py::test_req_15_generate_explicit_and_current_iso_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_cli.py::test_req_17_existing_week_is_returned_unchanged",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_cli.py::test_req_18_active_set_change_does_not_change_existing_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_cli.py::test_req_19_skip_cli_explicit_and_default_current_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_skip_without_matching_assignment_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_cli.py::test_req_21_duplicate_skip_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_cli.py::test_req_22_multiple_chore_skips_for_same_housemate_and_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_cli.py::test_req_23_hall_of_shame_cli_plain_text_sorted_table",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_cli.py::test_req_24_hall_of_shame_includes_inactive_housemates",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_cli.py::test_req_25_hall_of_shame_is_display_only_and_does_not_save",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_cli.py::test_req_27_assignments_table_is_sorted_with_required_columns",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "tests/test_cli.py::test_req_28_default_data_file_is_flatshare_json_in_cwd",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "tests/test_cli.py::test_req_28_alternate_data_file_path_is_used",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "tests/test_cli.py::test_req_30_cli_reports_invalid_json_and_does_not_overwrite",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "tests/test_cli.py::test_req_30_cli_reports_unreadable_data_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "tests/test_cli.py::test_req_31_unknown_entity_exits_nonzero_and_preserves_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "tests/test_cli.py::test_req_31_invalid_week_exits_nonzero_and_preserves_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "tests/test_cli.py::test_req_31_duplicate_active_name_exits_nonzero_and_preserves_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "tests/test_cli.py::test_req_31_missing_assignment_exits_nonzero_and_preserves_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "tests/test_cli.py::test_req_31_duplicate_skip_exits_nonzero_and_preserves_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-32",
+      "target": "tests/test_cli.py::test_req_32_no_network_connections",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_generator.py::test_req_9_generator_assigns_every_active_chore_once",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_generator.py::test_req_10_generator_assigns_only_from_the_supplied_active_housemates",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_generator.py::test_req_11_generator_rejects_empty_active_sets",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_generator.py::test_req_12_rotation_covers_each_housemate_once_per_chore_per_cycle",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_generator.py::test_req_13_weekly_load_differs_by_at_most_one",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_generator.py::test_req_14_generation_is_deterministic",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-33",
+      "target": "tests/test_generator.py::test_req_33_inactive_housemate_occupies_no_rotation_slot_and_no_load",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-34",
+      "target": "tests/test_generator.py::test_req_34_reactivation_starts_rotation_without_old_credit",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-40",
+      "target": "tests/test_generator.py::test_req_40_post_swap_history_changes_next_rotation",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_report.py::test_req_23_build_sorts_by_descending_count_then_housemate_name",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_report.py::test_req_23_render_returns_plain_text_table_with_headers",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_report.py::test_req_23_empty_report_has_headers_only",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_report.py::test_req_24_inactive_housemates_are_included_when_they_have_skips",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_report.py::test_req_25_report_is_display_only_and_does_not_mutate_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "tests/test_report.py::test_req_39_moved_skip_is_reported_under_new_housemate",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_state.py::test_req_2_add_housemate_trims_name_and_is_active",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_state.py::test_req_2_add_housemate_rejects_empty_and_duplicate_active_names",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_state.py::test_req_3_remove_housemate_marks_inactive_and_excludes_from_new_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_state.py::test_req_3_remove_unknown_or_already_inactive_housemate_fails",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_state.py::test_req_4_add_chore_trims_name_and_rejects_duplicates",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_state.py::test_req_5_remove_chore_marks_inactive_and_excludes_from_new_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_state.py::test_req_6_reactivate_housemate_preserves_identity_and_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_state.py::test_req_6_reactivate_chore_preserves_identity_and_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_state.py::test_req_9_each_active_chore_assigned_exactly_once",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_state.py::test_req_10_only_active_housemates_receive_chores",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_state.py::test_req_11_generate_without_active_housemates_or_chores_raises_and_leaves_state_unchanged",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_state.py::test_req_17_generate_existing_week_returns_existing_without_modifying",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_state.py::test_req_18_changing_active_set_does_not_alter_existing_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_state.py::test_req_20_skip_requires_matching_assignment",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_state.py::test_req_21_duplicate_skip_for_same_housemate_chore_week_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_state.py::test_req_22_skips_are_independent_per_chore_assignment",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_state.py::test_req_25_recorded_skips_do_not_change_future_assignments",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "tests/test_state.py::test_req_26_removing_entities_keeps_assignment_and_skip_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_store.py::test_req_7_store_round_trips_all_state_in_one_json_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_store.py::test_req_8_load_missing_file_creates_empty_data_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_store.py::test_req_7_data_file_without_swaps_loads_as_empty_swap_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-37",
+      "target": "tests/test_store.py::test_req_37_swap_records_are_persisted_with_week_and_participants",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "tests/test_store.py::test_req_26_inactive_entities_and_history_survive_save_and_load",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "tests/test_store.py::test_req_26_swap_history_survives_removal_and_save_load",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-29",
+      "target": "tests/test_store.py::test_req_29_save_uses_atomic_temp_file_and_leaves_no_temp_files",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-29",
+      "target": "tests/test_store.py::test_req_29_interrupted_write_does_not_corrupt_existing_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "tests/test_store.py::test_req_30_invalid_json_is_rejected_without_overwriting",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "tests/test_store.py::test_req_30_non_object_top_level_json_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-30",
+      "target": "tests/test_store.py::test_req_30_unreadable_path_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-35",
+      "target": "tests/test_swap.py::test_req_35_swap_cli_explicit_week_and_current_week_default",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-38",
+      "target": "tests/test_swap.py::test_req_38_swap_prints_exchanged_assignments_in_sorted_weekly_table",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-38",
+      "target": "tests/test_swap.py::test_req_38_swap_exchanges_all_assignments_and_preserves_other_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-36",
+      "target": "tests/test_swap.py::test_req_36_swap_requires_distinct_active_housemates_and_existing_assignments",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-36",
+      "target": "tests/test_swap.py::test_req_36_swap_requires_assignment_for_both_housemates",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-37",
+      "target": "tests/test_swap.py::test_req_37_each_housemate_participates_in_at_most_one_swap_per_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-37",
+      "target": "tests/test_swap.py::test_req_37_cli_second_swap_in_same_week_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "tests/test_swap.py::test_req_39_swapped_skips_move_with_their_chores",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "tests/test_swap.py::test_req_39_moved_skip_is_counted_under_new_housemate_in_hall_of_shame",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-39",
+      "target": "tests/test_swap.py::test_req_39_swap_rejects_duplicate_skip_for_new_owner",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-31",
+      "target": "tests/test_swap.py::test_req_31_invalid_swap_cli_exits_nonzero_and_preserves_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_week_label.py::test_req_15_parse_and_format_week_label",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_week_label.py::test_req_15_parse_accepts_surrounding_whitespace_and_lowercase_w",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_week_label.py::test_req_15_current_week_uses_today_iso_calendar",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "tests/test_week_label.py::test_req_16_invalid_iso_week_labels_are_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "tests/test_week_label.py::test_req_16_iso_weeks_begin_on_monday_and_end_on_sunday",
+      "relation": "verified_by"
+    }
+  ]
+}

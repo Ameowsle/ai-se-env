@@ -1,0 +1,25 @@
+# Implements: REQ-19, REQ-21, REQ-26
+# One deployable component (see design/components.mmd): the game service hosts the word-list
+# service in-process and serves the static web front end, so there is exactly one service here.
+# Configuration stays in environment variables; all state is in memory (REQ-24).
+services:
+  bingo:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: buzzword-bingo:latest
+    container_name: buzzword-bingo
+    ports:
+      - "${GAME_PORT:-8000}:8000"
+    environment:
+      BIND_HOST: "0.0.0.0"
+      CLIENT_HOST: "127.0.0.1"
+      GAME_PORT: "8000"
+      WORD_LIST_PORT: "8001"
+    restart: unless-stopped
+
+# Usage:
+#   docker compose -f deploy/docker-compose.yml up --build
+#   open http://localhost:8000/        (landing page)
+#   open http://localhost:8000/host    (host view)
+#   open http://localhost:8000/player  (player view, e.g. from a phone on the same network)

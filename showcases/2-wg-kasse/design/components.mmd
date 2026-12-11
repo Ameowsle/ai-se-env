@@ -1,0 +1,10 @@
+flowchart LR
+    User((Flatmate))
+    subgraph LOCAL["Local machine 127.0.0.1"]
+        FE["Web Front End<br/>HTML CSS JavaScript"]
+        API["JSON HTTP API<br/>Python http.server"]
+        DB[("SQLite Database File")]
+    end
+    User --> FE
+    FE -->|"JSON over HTTP same port"| API
+    API --> DB
