@@ -51,6 +51,9 @@ Raw material for the individual reports (6 pages, organised along P1 to P7, then
 ### UI and usability (C3)
 - 2026-12-10: reworked the UI around the current phase (D30). The offline UI tests (Streamlit AppTest) passed, but a check in a real browser found three problems they cannot see: the pinned chat input kept the page scrolled to the bottom, which hid the phase header and its buttons; the trace graph did not render because `class` is a keyword in Mermaid flowcharts; Mermaid drew broken diagrams inside hidden tabs. Lesson for the report: tests of a UI's structure do not show what the developer sees.
 
+### Architecture (C4)
+- 2026-12-11, critical review of D1 to D39: after D37 and D38 no agent had a tool any more. Every agent was one LLM call with a structured answer, and the orchestrator called every check, which is close to the course's "fixed script with a few prompts". The removal was right for what failed (read tools that looped, structured answers next to a tool), but it had never been written down as a decision, and `docs/architecture.md` still showed the old tools. D40 gives every agent that produces an artefact a submit tool instead: the agent hands its answer in through the tool, the tool runs the existing check on a sandbox copy and returns the problems, the agent fixes them (at most two answers). The TestAnalyst's tool runs the tests with its fix. If the tool run fails, the agent answers without a tool as before. Tested offline in the real Agents SDK loop with a stand-in model; whether DeepSeek uses the tool reliably is open until the next real run.
+
 ## Showcases: how the environment behaved
 | | Small: Putzplan (CLI, JSON file) | Medium: WG-Kasse (web app, JSON API, SQLite) | Larger: Bingo (real-time web game) |
 |---|---|---|---|

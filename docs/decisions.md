@@ -6,7 +6,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 
 ---
 
-**D1 Own orchestration with the OpenAI Agents SDK** · 2026-12-03 · accepted
+**D1 Own orchestration with the OpenAI Agents SDK** · 2026-12-03 · accepted, refined by D40
 - Context: We need a multi-agent system, not "a fixed script with a few prompts" (C4).
 - Decision: Own orchestrator + agents built with the OpenAI Agents SDK. Coding agents like Codex or Claude Code are not the core of the environment.
 - Why: We can explain every agent, tool and handoff. The SDK is model agnostic (any OpenAI-compatible endpoint) and supports structured outputs and tools.
@@ -80,7 +80,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Why: Two people work in parallel with AI assistants that change many files; issues split the work, CI catches breakage, the history shows who did what for the reports.
 - Consequences: Slight overhead; tiny fixes may go straight to `main`.
 
-**D16 Design check in plain code, one automatic correction, then a warning** · 2026-12-03 · accepted
+**D16 Design check in plain code, one automatic correction, then a warning** · 2026-12-03 · accepted, refined by D40
 - Context: LLM-written Mermaid often fails to render or contradicts itself across diagrams (C7), and P3 demands that a change stays consistent across all diagrams.
 - Decision: After every design change `tools/design_check.py` checks Mermaid structure, that every sequence participant is an actor or a class, that every call in a sequence diagram is a method of the class diagram, and that every requirement is realized. Problems go back to the DesignAgent exactly once. What remains is shown to the developer, who may ask for a fix or approve anyway.
 - Why: Deterministic and explainable; one retry bounds cost and time; the developer, not the agent, decides what is good enough (D7).
@@ -116,7 +116,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: `impact(id)` goes up to the requirements behind a node and takes everything below them. The Trace tab and the coverage queries keep the strict `trace`.
 - Consequences: Two queries to explain instead of one. A class that realizes several requirements pulls in the tests of all of them, which is intended.
 
-**D23 Code and deployment get the same check-and-correct-once loop as the design** · 2026-12-10 · accepted, extends D16
+**D23 Code and deployment get the same check-and-correct-once loop as the design** · 2026-12-10 · accepted, extends D16, refined by D40
 - Context: P4 to P6 had no check at all. Typical LLM mistakes (a file without `# Implements:`, a syntax error, a `COPY requirements.txt` of a file that does not exist) would only show up later, or in the demo.
 - Decision: After P4 a plain-code check runs: the code parses, every file has an `# Implements:` line, and the code matches the class diagram. After P6: every `COPY` source and compose path exists, `run.sh` parses (`bash -n`), the Dockerfile has a `CMD`. Problems go back to the agent once; the rest is a warning. "Start the app" runs `deploy/run.sh` (exit 0, or still running after 20 s for a server).
 - Why: Same pattern as D16, so one sentence explains all three phases. Running the app is the only real proof that a deployment "works" (P6).
@@ -189,12 +189,12 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: `Implements:` is read in any of these comment forms, in `.py`, `.js`, `.ts`, `.html`, `.css` and similar source files under `src/`, and only ids (REQ-n, UC-n, CLS-Name) are taken from it. The size of a showcase counts the same files.
 - Why: A trace that hides the file where the bug was cannot connect the developer to the code (C5).
 
-**D37 The TestAnalyst gets no tool; failed LLM calls are counted** · 2026-12-11 · accepted, refines D33 and D34
+**D37 The TestAnalyst gets no tool; failed LLM calls are counted** · 2026-12-11 · accepted, refines D33 and D34; tools refined by D40
 - Context: Third real runs, with D32 to D36. Putzplan and WG-Kasse went through P1 to P4 cleanly (26 and 27 requirements, 104 and 102 tests) and both stopped at the first TestAnalyst call in P5. In Putzplan, one generated test failed and the analyst called its `read_file` tool until the turn limit (`MaxTurnsExceeded`, 12 turns). In WG-Kasse, after the injected bug, its answer was not the expected JSON, twice (`ModelBehaviorError`), and again when the step was resumed. In the second runs the same agent had answered with an empty text. The TestAnalyst and the MaintenanceAgent are the only agents with both a tool and a structured answer, and the analyst already got the code and the failing tests in its prompt (D33). The run log said "0 LLM call(s)" for these steps although they ran for 20 s: only successful calls were logged.
 - Decision: The TestAnalyst has no tool; its prompt has the pytest output (shortened to 15,000 characters, start and end), the code, the failing test files and the conftest files. Every LLM call is logged, a failed one with its error and the tokens it used ("failed LLM calls" in the size table), and the model's raw answers of a failed run are kept in `.cache/llm/failed/` to see why it failed.
 - Why: The simplest change that removes both failure modes: no tool, no loop. The MaintenanceAgent keeps its tools for now: its impact analysis worked in three of four runs and needs the trace.
 
-**D38 The MaintenanceAgent gets no tools; agents see the front-end code** · 2026-12-11 · accepted, refines D37
+**D38 The MaintenanceAgent gets no tools; agents see the front-end code** · 2026-12-11 · accepted, refines D37; tools refined by D40
 - Context: Third real runs, resumed with D37. Putzplan finished all 28 steps, including the new-requirement ticket. WG-Kasse finished P5 and P6, but its design-change ticket (extract a `SettlementCalculator`) got no usable impact analysis, even when asked twice, so nothing was changed. The MaintenanceAgent was the last agent with tools (`read_file`, `trace`) and a structured answer; it had failed the same way in the second Putzplan run (placeholders). Looking at its prompt we also found that the code section of every agent prompt held `.py` files only: no agent ever saw `app.js`, which explains why the Bingo ticket rewrote the whole front end (347 lines out, 549 in) to fix one function.
 - Decision: The MaintenanceAgent has no tools. Its prompt holds the ticket, the requirements, the design, all source files and the traceability matrix (per requirement: design elements, files, test names). The code section of every agent prompt holds all source files of D36, not only Python.
 - Why: Same reason as D37, and an agent can only change code it has seen.
@@ -204,3 +204,9 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Context: Writing C2 and C5. The trace links a ticket to the ids its impact analysis names, but only to ids that exist at analysis time. So the trace did not know that REQ-27 of Putzplan came from TICKET-1, and the Bingo ticket had no link to `app.js`, the file it fixed.
 - Decision: After a ticket is applied, it is also linked to everything that is new in the trace (requirements, use cases, classes, files, tests) and to every source file it changed.
 - Why: "Where did this requirement come from?" is a question the trace should answer (C5).
+
+**D40 Agents check their own answer with a submit tool** · 2026-12-11 · accepted, refines D1, D16, D23, D37 and D38
+- Context: After D37 and D38 no agent had a tool any more: each agent was one LLM call with a structured answer, and the orchestrator called every check. That worked in the final runs, but it comes close to "a fixed script with a few prompts in it" (C4), and the course hint asks for external actions as tools that the agents call. The two failures behind D37 and D38 were specific: an agent that explored with `read_file` until the turn limit, and a structured answer next to a tool that did not parse or came back empty.
+- Decision: Every agent that produces an artefact (Requirements, Design, Coder, Tester, TestAnalyst, Deployer, Maintenance) hands its answer in through one tool, `submit_<artefact>`, whose parameters are its output model (`agents/selfcheck.py`). The tool runs the deterministic check of the phase on the proposal, in memory or in a temporary copy of the project (`Workspace.sandbox`), and returns the problems; the TestAnalyst's tool runs the tests with its fix. The agent may hand in twice; the run ends after an accepted answer or the second one, without another model call (`tool_use_behavior`, `tool_choice=required`). The tool writes nothing: the orchestrator writes the last answer and checks it again (D3). There are no read tools and no structured output next to the tool. If the run gives no usable answer (an error, plain text, an empty answer), the agent answers without a tool as before and the orchestrator corrects once (D16, D23). `AISE_SELF_CHECK=0` switches the tools off. The DesignReviewer keeps no tool: it produces no artefact.
+- Why: The agent sees the result of the check and decides how to fix it, which is what a tool is for (C4); the check itself stays plain code (D6, D16). The budget is the same as before, at most two checked answers per artefact, so cost and time do not grow. The fallback keeps the state of the final runs one switch away, three days before the demo.
+- Consequences: Tested offline in the real Agents SDK loop with a stand-in model (11 tests); not yet with DeepSeek. The TesterAgent's check also asks for `test_req_<n>_` names (WG-Kasse: 63 of 108 tests linked to a requirement) and for tests that pytest can collect and start; a failing assertion is not a problem, it may have found a bug. Self-checked answers are cached separately (`*-checked.json`), so recorded runs without self-checks still replay in mock mode. The orchestrator still decides which agent runs next: no handoffs.

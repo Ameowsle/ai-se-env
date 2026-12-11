@@ -46,10 +46,11 @@ If a live call takes longer than 30 s, say so, switch to the recorded showcase a
 
 ## Lessons for the last slide
 1. **"Done" means little until someone reads it.** Every first run ended with exit code 0, and only the run logs showed what was usable. Bingo's ticket was green with tests that do not test the bug; WG-Kasse's was red because of a wrong test (C2).
-2. **Agents did better with the context in the prompt than with tools to fetch it.** Tool loops, invalid JSON and an empty impact analysis disappeared once the TestAnalyst and the MaintenanceAgent got everything in their prompt and no tools (D37, D38).
+2. **Context belongs in the prompt, checks belong in a tool.** Tool loops, invalid JSON and an empty impact analysis disappeared once the TestAnalyst and the MaintenanceAgent got everything in their prompt instead of a tool to read files (D37, D38). The tools the agents keep are checks: each agent hands its answer in through a submit tool that checks it and gives it the problems back (D40).
 3. **The checks around the LLM carry the reliability.** Design check, code check, drift check, trace and mutation check run without the LLM; every stop in the final runs was an LLM answer. What the checks do not stop is scope: in every ticket an agent changed files nobody asked for, visible only in the ticket's diff.
 
 ## Likely questions
+- *Is this really a multi-agent system?* Eight agents with their own role, instructions, context and output model; seven of them check their own answer with a tool (the TestAnalyst runs the tests with its fix) and fix what the tool reports. The orchestrator decides which agent runs next and writes the artefacts, on purpose: the developer approves every phase, so the model must not jump ahead (D3, D7, D40).
 - *Why DeepSeek?* Course rule: `deepseek/deepseek-v4.1-flash-1017` via OpenRouter only.
 - *What does a showcase cost?* 15 to 19 LLM calls, 270k to 500k tokens, about 18 minutes of model time (C6).
 - *What if the agent is wrong?* No phase ends without the developer's approval, and a ticket changes nothing until the developer applies it; the checks catch structural errors, the tests and the TestAnalyst catch wrong behaviour; the ticket diff shows every changed line.
