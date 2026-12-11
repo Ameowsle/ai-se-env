@@ -1,6 +1,9 @@
 """Offline tests of the deterministic tools added for P4 to P7: bug injection, deployment check, per-test results,
 code navigation, drift on public names, trace matrix (no LLM calls)."""
 import time
+import urllib.request
+
+import pytest
 
 from aise.tools import deploy_check, mutation
 from aise.tools.code_nav import find_definition, find_test
@@ -233,3 +236,67 @@ def test_trace_matrix_and_mermaid_view():
     chart = g.to_mermaid("REQ-2", g.trace("REQ-2"))
     assert chart.startswith("flowchart LR") and '["test_req_2_x"]:::k_test' in chart
     assert "-->|realized_by|" in chart and "REQ-10" not in chart
+
+
+# ---------------------------------------------------------------- run the app and keep it running (D42)
+SERVER = 'export APP_PORT="${APP_PORT:-%d}"\nexec python3 -m http.server "$APP_PORT" --bind 127.0.0.1\n'
+
+
+@pytest.fixture
+def server(tmp_path):
+    """A project whose run script starts a web server on a free port; every app is stopped afterwards."""
+    port = deploy_check.free_port()
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy/run.sh").write_text(SERVER % port)
+    yield tmp_path, port
+    deploy_check.stop_live()
+
+
+def test_the_port_comes_from_the_run_script_the_compose_file_or_the_dockerfile(tmp_path):
+    (tmp_path / "deploy").mkdir()
+    run = tmp_path / "deploy/run.sh"
+    run.write_text('export FLATSHARE_PORT="${FLATSHARE_PORT:-8000}"\nexec python3 src/app/main.py "$@"\n')
+    assert deploy_check.port_setting(tmp_path) == ("FLATSHARE_PORT", 8000)
+    run.write_text("exec python3 src/app/main.py\n")
+    assert deploy_check.port_setting(tmp_path) == ("", None)
+    (tmp_path / "deploy/Dockerfile").write_text("FROM python:3.12\nEXPOSE 9000\n")
+    assert deploy_check.port_setting(tmp_path) == ("", 9000)
+    (tmp_path / "deploy/docker-compose.yml").write_text('services:\n  app:\n    ports:\n      - "8080:9000"\n')
+    assert deploy_check.port_setting(tmp_path) == ("", 8080)
+
+
+def test_the_app_keeps_running_until_it_is_stopped_and_then_frees_its_port(server):
+    root, port = server
+    app = deploy_check.start_live(root, tag="P6 Deployment")
+    assert app.running and app.url() == f"http://localhost:{port}/"
+    assert urllib.request.urlopen(app.url(), timeout=5).status == 200
+    assert deploy_check.live_app(root) is app
+    deploy_check.stop_live(root)
+    assert not app.running and not deploy_check.port_open(port) and deploy_check.live_app(root) is None
+
+
+def test_a_taken_port_is_replaced_by_a_free_one(server):
+    root, port = server
+    with __import__("socket").socket() as busy:
+        busy.bind(("127.0.0.1", port))
+        busy.listen()
+        app = deploy_check.start_live(root)
+        assert app.port != port and f"Port {port} was taken" in app.note and "APP_PORT=" in app.note
+        assert app.url() == f"http://localhost:{app.port}/"
+
+
+def test_moving_to_another_phase_or_project_stops_the_app(server):
+    root, port = server
+    deploy_check.start_live(root, tag="P6 Deployment")
+    deploy_check.stop_live_except(root, "P6 Deployment")
+    assert deploy_check.port_open(port)                       # still where it was started
+    deploy_check.stop_live_except(root, "P7 Maintenance")
+    assert not deploy_check.port_open(port) and deploy_check.live_app(root) is None
+
+
+def test_a_command_line_app_ends_and_its_output_is_kept(tmp_path):
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy/run.sh").write_text("echo 'Usage: deploy/run.sh <command>'\n")
+    app = deploy_check.start_live(tmp_path, wait=5)
+    assert not app.running and app.exit_code == 0 and app.url() == "" and "Usage" in app.output()
+    deploy_check.stop_live()

@@ -16,6 +16,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.setenv("AISE_MOCK", "0")
     monkeypatch.setenv("AISE_SELF_CHECK", "0")      # the scripted agents stand in for plain answers (D40 has its own tests)
+    monkeypatch.setenv("AISE_OPEN_BROWSER", "0")    # "Run and open" must not open a browser during the tests
     return Orchestrator("demo", get_settings())
 
 
@@ -150,3 +151,26 @@ def test_new_showcase_from_an_empty_folder(tmp_path, monkeypatch):
     assert not at.exception
     assert at.selectbox[0].value == "2-wg-kasse"
     assert "Approve P1 Requirements" in [b.label for b in at.button]
+
+
+def test_run_and_open_keeps_the_app_running_until_the_developer_moves_on(full):
+    """D42: the smoke test stops the app after 20 s; "Run and open" keeps it running and shows where it is."""
+    from aise.tools import deploy_check
+    full.goto(Phase.DEPLOY)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    next(b for b in at.button if b.label == "Run and open").click().run()      # run.sh only echoes: a CLI app
+    assert not at.exception
+    assert any("ended with exit code 0" in w.value for w in at.warning)
+
+    port = deploy_check.free_port()
+    full.ws.write("deploy/run.sh", f'exec python3 -m http.server {port} --bind 127.0.0.1\n')
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    next(b for b in at.button if b.label == "Run and open").click().run()
+    assert not at.exception
+    assert any(f"http://localhost:{port}/" in s.value for s in at.success)
+    assert "Stop the app" in [b.label for b in at.button] and deploy_check.port_open(port)
+
+    full.goto(Phase.MAINTENANCE)            # moving on stops the app and frees its port
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception and not deploy_check.port_open(port)
+    assert "Run and open" in [b.label for b in at.button]                     # P7 can start it again

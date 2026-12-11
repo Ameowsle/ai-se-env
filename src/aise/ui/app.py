@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import html
 import inspect
+import os
 import re
 import sys
+import webbrowser
 from pathlib import Path
 
 import streamlit as st
@@ -18,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aise.config import get_settings  # noqa: E402
 from aise.orchestrator import BUTTON, HAND_EDIT, PHASE_AGENT, PHASES, QUICK, Orchestrator, Phase, implements  # noqa: E402
+from aise.tools import deploy_check  # noqa: E402
 from aise.tools.code_nav import find_definition, find_test  # noqa: E402
 from aise.tools.design_check import shorten  # noqa: E402
 
@@ -124,6 +127,32 @@ def act(col, label: str, fn, *, disabled: bool = False, primary: bool = False, b
         st.rerun()
 
 
+def run_and_open(root: Path, tag: str) -> None:
+    """Start the generated app in the background and open it in the browser once it answers (D42)."""
+    app = deploy_check.start_live(root, tag=tag)
+    if (url := app.url()) and os.getenv("AISE_OPEN_BROWSER", "1") == "1":
+        webbrowser.open(url)
+
+
+def live_status(app: deploy_check.LiveApp) -> None:
+    """Where the running app can be opened, or why it is not running."""
+    if url := app.url():
+        st.success(f"The app runs at [{url}]({url}). It stops when you press *Stop the app*, switch phase or "
+                   "showcase, or quit aise.", icon="🚀")
+    elif app.running:
+        wait = f"port {app.port}" if app.port else "an address in its output"
+        st.info(f"The app is starting; waiting for {wait}.", icon="⏳")
+        st.button("Refresh", key="live-refresh")
+    else:
+        cli = (" A command-line app runs one command and ends: try `deploy/run.sh` with arguments in a terminal."
+               if app.exit_code == 0 else "")
+        st.warning(f"The app ended with exit code {app.exit_code}.{cli}")
+    if app.note:
+        st.caption(app.note)
+    with st.expander("Output of the running app"):
+        st.code(app.output() or "(no output yet)", language="text")
+
+
 def showcases() -> list[str]:
     root = get_settings().showcases_dir
     root.mkdir(parents=True, exist_ok=True)
@@ -164,6 +193,9 @@ if name is None:
 
 orch = Orchestrator(name)
 phase = orch.state.phase
+# A started app runs only while the developer stays in the showcase and phase where it was started (D42).
+deploy_check.stop_live_except(orch.ws.root, str(phase))
+live = deploy_check.live_app(orch.ws.root)
 
 with st.sidebar:
     if orch.settings.mock:
@@ -203,6 +235,13 @@ if phase == Phase.MAINTENANCE:
     ticket = orch.state.pending_ticket
     actions += [("Apply ticket", orch.apply_ticket, not ticket, "Propagating the ticket through all artefacts…"),
                 ("Discard ticket", orch.discard_ticket, not ticket, "")]
+if phase in (Phase.DEPLOY, Phase.MAINTENANCE) and orch.ws.files("deploy"):
+    # The smoke test above stops the app after 20 s; this one keeps it running for the developer to try (D42).
+    if live and live.running:
+        actions.append(("Stop the app", lambda: deploy_check.stop_live(orch.ws.root), False, "Stopping the app…"))
+    else:
+        actions.append(("Run and open", lambda: run_and_open(orch.ws.root, str(phase)),
+                        not orch.ws.read("deploy/run.sh"), "Starting deploy/run.sh and waiting for the app…"))
 drift_actions = [("Check drift", orch.check_drift, False, ""),
                  ("Update design from code", orch.sync_design_from_code, False, "DesignAgent follows the code…"),
                  ("Update code from design", orch.sync_code_from_design, False, "CoderAgent follows the design…")]
@@ -217,6 +256,8 @@ if with_drift:   # design and code compared by plain code; the developer picks t
 missing = orch.missing_for_approval()     # e.g. no requirements yet: every later phase would build on nothing
 act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions, disabled=bool(missing),
     why=f"Not yet: {missing}." if missing else "")
+if live:
+    live_status(live)
 
 # ---------------------------------------------------------------- main: chat | artefacts
 chat_col, art_col = st.columns([2, 3], gap="medium")
