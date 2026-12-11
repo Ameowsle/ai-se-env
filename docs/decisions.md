@@ -162,3 +162,19 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Context: D13 left the medium showcase open; the assignment suggests "an expense tracker with a database and a web front end".
 - Decision: WG-Kasse, shared expenses of a flat share: web front end, JSON API with `http.server`, SQLite, settle-up with the fewest transfers. Its maintenance change is a design change (extract a `SettlementCalculator`).
 - Why: Fits the flat-share theme of the small showcase, has several components and persistent data, and a design change that has to reach code and tests (C2).
+
+**D32 A phase is approved only when its artefact exists** · 2026-12-11 · accepted
+- Context: First real runs (2026-12-11). In Putzplan the RequirementsAgent answered three times with questions only; the script approved P1 anyway, so the design, code and tests were built on no requirements and the run "succeeded" without showing anything.
+- Decision: `approve` refuses a phase without its artefact (P1 requirements, P2/P3 a class diagram, P4 code, P5 tests, P6 deployment files) and says why. The UI disables the Approve button and shows the reason; the runner stops at a refused approval. The RequirementsAgent now asks one round of questions only, then writes the full list and turns open points into assumptions the developer can correct.
+- Why: The developer approves every phase (D4); an approval of nothing is no approval. Asking forever is as unhelpful as guessing.
+
+**D33 The orchestrator checks a fix before keeping it; bugs go only into green tests** · 2026-12-11 · accepted, refines D26
+- Context: In WG-Kasse the TestAnalyst proposed `expenses.py` with the content "placeholder". After the fix not a single test ran (pytest could not import the conftest), and the report said "0 passed, 0 failed, 0 errors". The mutation check then counted all 10 bugs as "caught", because every run failed anyway.
+- Decision: A fix is applied, tested and undone when fewer tests pass than before or nothing runs any more. pytest's exit code is kept: when no test ran, the report counts an error and says why (e.g. "pytest could not start (exit code 4): ModuleNotFoundError ..."). "Inject a bug" and the mutation check first run the tests and refuse unless they are green. The TestAnalyst now gets the code and the failing test files in its prompt.
+- Why: Agents propose, the orchestrator checks (D2). A quality number from a broken suite is worse than none.
+
+**D34 One HTTP client per agent run; an empty answer is asked again once** · 2026-12-11 · accepted, refines D29
+- Context: The automatic code correction in WG-Kasse failed with `RuntimeError`, and each run ended with "Event loop is closed". Each agent call runs in its own event loop (`asyncio.run`), but the correction reused the agent, and with it an HTTP client bound to the previous, closed loop. In Bingo, DeepSeek answered the detailed P1 message with an empty message and one invented requirement in German ("Kein KI-/Claim-Check"); the design that followed was a claim-submission system.
+- Decision: `_run` gives every run a fresh model from `llm.model_session()` and closes its client when the run ends. An answer of the RequirementsAgent, TestAnalyst, DesignReviewer or MaintenanceAgent whose `message` (or `cause`) is empty is asked once more; tokens of both calls are logged. Answers that carry files (code, tests, design) are not repeated for an empty message: they are long and costly.
+- Why: Both failures are invisible in offline tests with stand-in agents; they only showed with the real model.
+- Consequences: A deployment script that calls `python` failed on macOS (exit 127). The deployment check now flags `python` in shell scripts and the DeployerAgent is told to use `python3`.
