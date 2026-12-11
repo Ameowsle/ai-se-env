@@ -48,6 +48,8 @@ Each run writes `showcases/<name>/run-log.md` (every step and reply), `stats.jso
 `deepseek/deepseek-v4.1-flash-1017` via OpenRouter (provided by the course, daily budget). Agents are built with the OpenAI Agents SDK, which works with any OpenAI-compatible endpoint.
 
 Every LLM answer is cached in `.cache/llm/`. With `AISE_MOCK=1` the environment replays cached answers only, so a demo works without network or budget.
+With `AISE_MOCK=auto` it uses a cached answer when the step was recorded and calls the model otherwise: rehearsed
+demo steps take a second, and a new question still gets a real answer.
 
 ## Showcases
 | Showcase | Size | Folder | Status |

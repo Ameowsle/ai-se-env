@@ -9,9 +9,9 @@ flowchart LR
     O --> DR[DesignReviewer]
     O --> CA[CoderAgent]
     O --> TA[TesterAgent]
-    O --> AN[TestAnalyst<br/>tool: read_file]
+    O --> AN[TestAnalyst]
     O --> DE[DeployerAgent]
-    O --> MA[MaintenanceAgent<br/>tools: read_file, trace]
+    O --> MA[MaintenanceAgent]
     O --> T1[[run_pytest]]
     O --> T2[[drift check<br/>Mermaid vs AST]]
     O --> T3[[git commit as agent]]
@@ -42,7 +42,8 @@ The UI and the demo runner call the same `Orchestrator` methods. The runner repl
 | Tests that can catch bugs | The bug injector flips one operator in the generated code and runs the tests; the bug stays until the TestAnalyst's fix or an undo. A mutation check of 10 bugs gives each showcase a test-quality number. |
 | Maintenance is traceable | A ticket keeps its impact analysis, the developer's answers, the log of what each agent changed and a diff of all artefacts (`tickets/TICKET-n.diff`). |
 | Attribution | With `AISE_AUTOCOMMIT=1`, approved artefacts are committed with the producing agent as git author and an `Approved-by: developer` trailer. |
-| Robust demo | All LLM answers are cached; `AISE_MOCK=1` replays them. |
+| Robust demo | All LLM answers are cached; `AISE_MOCK=1` replays them, `AISE_MOCK=auto` replays recorded steps and calls the model for new ones (D34). |
+| Files in the prompt, no agent tools | Every agent gets what it needs in its prompt (requirements, design, code, tests). With tools, DeepSeek returned empty structured answers (D33). |
 
 ## LLM choice
 DeepSeek v4.1 Flash via OpenRouter: provided by the course with a daily budget, 1M token context, supports tool calls and structured outputs. The OpenAI Agents SDK is used as agent framework because it is model agnostic (OpenAI-compatible endpoint) and supports structured outputs, tools and handoffs.
@@ -53,3 +54,5 @@ DeepSeek v4.1 Flash via OpenRouter: provided by the course with a daily budget, 
 - Injected bugs are single operator flips; logic that is missing entirely is not simulated.
 - The deployment check starts `deploy/run.sh` for 20 s; it cannot tell a slow setup from a running server.
 - Diagrams are rendered by Mermaid from a CDN, so the UI needs network to show them.
+- Only Python files are traced: a front end file (e.g. Bingo's `player.html`, fixed by a ticket on 2026-12-11) has no link to its requirement.
+- The whole code goes into the TestAnalyst's and MaintenanceAgent's prompts; a large project would need the trace graph to select files.

@@ -42,5 +42,6 @@ approve
 
 # P7 Maintenance: a new requirement as a ticket
 say New requirement: a flatmate can swap their chore with another flatmate once per week; both flatmates are named in the command, and the swap is shown in the weekly table.
+say The command is swap NAME NAME [WEEK], the current ISO week by default. It exchanges all chores of the two flatmates in that week. Each flatmate takes part in at most one swap per week. A skipped status travels with the chore. Fairness counts follow the swap.
 apply
 drift

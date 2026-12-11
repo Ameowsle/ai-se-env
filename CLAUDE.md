@@ -53,6 +53,7 @@ source .venv/bin/activate
 pytest                                   # environment tests, offline
 streamlit run src/aise/ui/app.py         # start the UI
 AISE_MOCK=1 streamlit run src/aise/ui/app.py   # replay cached LLM answers only
+AISE_MOCK=auto streamlit run src/aise/ui/app.py   # cached answer if recorded, else the real model (live demo)
 PYTHONPATH=src python -m aise.runner demo/1-putzplan.txt --fresh   # produce a showcase from its script
 ```
 

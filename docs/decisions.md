@@ -21,7 +21,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 **D3 Agents propose, the orchestrator persists** · 2026-12-03 · accepted
 - Decision: Agents return Pydantic objects (structured output). Only the orchestrator writes files and updates the trace graph.
 - Why: Deterministic, testable without LLM, every write passes one place where traceability is maintained.
-- Consequences: Agents cannot freely edit files; tool use is limited to reading (`read_file`, `trace`) and running tests.
+- Consequences: Agents cannot freely edit files; tool use is limited to reading (`read_file`, `trace`) and running tests. Since D33 no agent has tools: the orchestrator puts the files into the prompt.
 
 **D4 UML in Mermaid** · 2026-12-03 · accepted
 - Why: Text that agents can read and write, rendered directly in the UI, diffable in git.
@@ -168,3 +168,22 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: The check stays a set of rules in Python (no parser, no extra dependency). After a run with the real model we open the Diagrams tab; a diagram that passed the check and fails there becomes a new rule with a test and a line in the DesignAgent's instructions.
 - Why: Rules are easy to explain and cost nothing per run, but they only know the failures we have seen.
 - Consequences: "Design check passed" does not prove that a diagram renders. A changed rule can change a recorded run: record the demo (D9) after the last change to the check.
+
+**D33 No tools for agents: the orchestrator puts the files into the prompt** · 2026-12-11 · accepted, refines D3
+- Context: In the first full run with the real model (Putzplan, 2026-12-11) the two agents with tools returned empty answers: the TestAnalyst gave no cause and no fix, the MaintenanceAgent wrote "I will inspect the linked artefacts first" and listed no change, so the ticket changed no file. Both answered with 76 to 274 output tokens; the agents without tools answered fully. With structured output DeepSeek returned the final JSON instead of calling `read_file` or `trace`.
+- Decision: The TestAnalyst and the MaintenanceAgent get the requirements, the code and the tests (the MaintenanceAgent also the design and its elements) in the prompt, like the CoderAgent. An empty analysis is shown as a warning, and a ticket that names no artefact is not applied.
+- Why: Same pattern for all eight agents, deterministic prompts (mock replay), and the projects are small enough (about 1000 lines) for the whole code to fit in the prompt.
+- Consequences: Prompts grow with the project; for a large project the orchestrator would have to select the files from the trace graph. Rerun with the real model: the TestAnalyst named both real causes (a test that did not clear its captured output, a regular expression that rejected `2025-W7`), its fix made all 129 tests pass, and the swap ticket changed 15 files with 157 tests passing.
+
+**D34 Replay mode for the live demo** · 2026-12-11 · accepted, refines D9
+- Context: Mock mode replays only recorded steps, so a question from the audience fails. Without mock mode every step waits for the model (up to two minutes for the code) and depends on network and budget.
+- Decision: `AISE_MOCK=auto` uses a recorded answer when the step was recorded and calls the model otherwise.
+- Why: The rehearsed steps of the demo take a second, and anything new still gets a real answer. One line in `_run`.
+- Consequences: A recorded answer is reused even if an agent's instructions changed since, because the cache key is the prompt: record the demo after the last change to the agents.
+
+**D35 A bug counts as caught only if a test fails that passed before** · 2026-12-11 · accepted, refines D26
+- Context: Found by an independent review of the P4 to P7 work: "Try 10 bugs" and "Inject a bug" never ran the tests on the unchanged code. In the real Putzplan run two tests were already red, so every bug counted as caught and the report said "10 of 10", which was wrong evidence for C7.
+- Decision: Both first run the tests on the unchanged code. A bug is caught only if a test fails that passed there (or the number of failures or errors grows). The report names the tests that failed before. A mutant gets 20 s instead of 120 s, since a flipped operator in a loop can run forever.
+- Why: Otherwise the number measures the old failures, not the tests.
+- Consequences: One more pytest run per check (about a second for the showcases).
+
