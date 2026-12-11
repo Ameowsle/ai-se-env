@@ -344,6 +344,17 @@ def tested(designed, script):
 BUGGY = CODE.replace("return len(self.items)", "return len(self.items) if self.items != [] else 0")
 
 
+def test_coder_cannot_write_another_phase_s_artefacts(designed, script):
+    # seen in the real Bingo ticket (2026-12-11): design/seq_mark_word.mmd from the CoderAgent became src/design/...
+    script.add("CoderAgent", CodeResult(files=[SourceFile(path="src/app/todo.py", content=CODE, implements=["REQ-1"]),
+                                               SourceFile(path="design/seq_x.mmd", content="sequenceDiagram\n", implements=[])],
+                                        run_command="python -m app.main", message="ok"))
+    designed.goto(Phase.CODE)
+    designed.send("generate")
+    assert designed.ws.files("src", "*.mmd") == [] and not designed.ws.read("design/seq_x.mmd")
+    assert "Ignored `design/seq_x.mmd`" in designed.state.chat[-2].content
+
+
 def test_generated_files_land_in_their_folder(designed, script):
     script.add("CoderAgent", CodeResult(files=[SourceFile(path="app/todo.py", content=CODE, implements=["REQ-1"])],
                                         run_command="python -m app.main", message="ok"))
@@ -425,12 +436,41 @@ def test_injected_bug_is_caught_explained_and_fixed(tested, script):
     assert "!=" in bug.before and "The tests catch it: test_req_1_add_item fail" in reply
     assert tested.inject_bug(0) == "A bug is already injected. Fix it or undo it first."
 
-    script.add("TestAnalyst", FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.",
+    empty = FailureAnalysis(cause="", culprit="code", message="", fix=[])   # seen with the real model (2026-12-11)
+    script.add("TestAnalyst", empty, FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.",
                                               fix=[SourceFile(path="src/app/todo.py", content=BUGGY, implements=[])]))
+    assert "returned no analysis" in tested.analyse_failures() and not tested.state.pending_fix
+    prompt = script.calls("TestAnalyst")[-1]
+    assert "Current code" in prompt and "Current tests" in prompt              # no tools: the files are in the prompt
     assert "Inverted comparison." in tested.analyse_failures()
     assert " in 0." not in script.calls("TestAnalyst")[-1]                   # stable prompt for mock replay
     assert "1 passed" in tested.apply_fix()
     assert tested.state.injected_bug is None
+
+
+TWIN = CODE.replace("        self.items = []\n", "        self.items = []\n        self.n = 0\n").replace(
+    "    def count(self):\n", "    def bump(self):\n        self.n += 1\n    def drop(self):\n        self.n -= 1\n"
+    "    def count(self):\n")
+
+
+def test_undo_reverts_the_injected_line_not_a_line_that_looks_the_same(tested):
+    # found by review 2026-12-11: after the bug, drop() reads `self.n += 1` like bump() above it, and undo changed bump()
+    tested.edit_file("src/app/todo.py", TWIN)
+    i = next(i for i, m in enumerate(tested.bug_candidates()) if m.before.strip() == "self.n -= 1")
+    tested.inject_bug(i)
+    tested.undo_bug()
+    assert tested.ws.read("src/app/todo.py") == TWIN
+
+
+def test_a_fix_of_the_test_does_not_hide_the_injected_bug(tested, script):
+    tested.edit_file("src/app/todo.py", BUGGY)
+    tested.inject_bug(0)
+    script.add("TestAnalyst", FailureAnalysis(cause="The test expects 1.", culprit="test", message="Expect 0.",
+                                              fix=[SourceFile(path="tests/test_todo.py", implements=[],
+                                                              content=TEST.replace("== 1", "== 0"))]))
+    tested.analyse_failures()
+    assert "1 passed" in tested.apply_fix()
+    assert tested.state.injected_bug                         # the code still has the bug: Undo stays available
 
 
 def test_undo_bug_and_mutation_report(tested):
@@ -452,6 +492,8 @@ def test_answers_to_ticket_questions_stay_in_the_same_ticket(designed, script):
                           changes=[ArtefactChange(artefact="requirements", ids=["REQ-1"], description="limit")])
     script.add("MaintenanceAgent", ask, plan)
     assert "Answer the questions here" in designed.send("Limit the number of items")
+    assert "names no artefact to change" in designed.apply_ticket() and designed.state.pending_ticket
+    assert "Current code" in script.calls("MaintenanceAgent")[-1]
     assert designed.send("Global, 100 items").startswith("TICKET-1: Global limit.")
     assert designed.state.ticket_count == 1
     assert "Limit the number of items\n\nDeveloper: Global, 100 items" in script.calls("MaintenanceAgent")[-1]
@@ -502,8 +544,11 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     calls = []
 
+    seen = []
+
     async def fake_runner(agent, prompt, max_turns):
         calls.append(prompt)
+        seen.append(agent)
         if len(calls) == 1:
             raise ModelBehaviorError("Invalid JSON")
         return SimpleNamespace(final_output=QUESTION,
@@ -518,6 +563,15 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     [call] = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
     assert (call["agent"], call["input_tokens"], call["output_tokens"]) == ("RequirementsAgent", 50, 7)
 
+    clients = {id(a.model) for a in seen}
+    assert len(clients) == len(seen)       # a client per run: the same agent runs again for a correction or retry
+
     replay = Orchestrator("again", dataclasses.replace(settings, mock=True))
     assert "CLI or web?" in replay.send("I want a to-do app") and len(calls) == 2
     assert "replays only recorded steps" in replay.send("something that was never recorded")
+
+    # replay mode (AISE_MOCK=auto): the recorded step comes from the cache, a new one goes to the model
+    auto = Orchestrator("auto", dataclasses.replace(settings, replay=True))
+    assert "CLI or web?" in auto.send("I want a to-do app") and len(calls) == 2
+    auto.send("a step that was never recorded")
+    assert len(calls) == 3

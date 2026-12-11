@@ -86,14 +86,30 @@ def run_with_mutant(root: Path, mutant: Mutant, run_tests: Callable[[], TestRepo
         path.write_text(original, encoding="utf-8")
 
 
-def report_markdown(results: list[tuple[Mutant, TestReport]]) -> str:
-    """Mutation report for the developer and for evidence/C7: which injected bugs the tests caught."""
-    killed = sum(1 for _, r in results if not r.ok)
-    lines = [f"**Injected bugs: {killed} of {len(results)} caught by the generated tests**", "",
-             "| Bug | Caught | Failing tests |", "|---|---|---|"]
+def new_failures(r: TestReport, base: TestReport | None) -> list[str]:
+    """Tests that fail with the bug but not without it. Tests that failed before prove nothing."""
+    before = set(base.failing()) if base else set()
+    return [t for t in r.failing() if t not in before]
+
+
+def caught(r: TestReport, base: TestReport | None = None) -> bool:
+    if base is None:
+        return not r.ok
+    return bool(new_failures(r, base)) or r.failed > base.failed or r.errors > base.errors
+
+
+def report_markdown(results: list[tuple[Mutant, TestReport]], base: TestReport | None = None) -> str:
+    """Mutation report for the developer and for evidence/C7: which injected bugs the tests caught. `base` is the
+    run on the unchanged code: a test that fails there already does not count."""
+    killed = sum(1 for _, r in results if caught(r, base))
+    lines = [f"**Injected bugs: {killed} of {len(results)} caught by the generated tests**", ""]
+    if base and not base.ok:
+        lines += [f"Before any bug was injected, {base.failed + base.errors} test(s) failed already "
+                  f"({', '.join(base.failing()[:4])}). A bug counts as caught only if another test fails.", ""]
+    lines += ["| Bug | Caught | Failing tests |", "|---|---|---|"]
     for m, r in results:
-        failing = ", ".join(r.failing()[:4]) or ("(errors)" if r.errors else "")
-        lines.append(f"| `{m.label.replace('|', '¦')}` | {'yes' if not r.ok else '**no**'} | {failing} |")
+        failing = ", ".join(new_failures(r, base)[:4]) or ("(errors)" if r.errors else "")
+        lines.append(f"| `{m.label.replace('|', '¦')}` | {'yes' if caught(r, base) else '**no**'} | {failing} |")
     if killed < len(results):
         lines += ["", "A bug that no test catches points to a missing or too weak test."]
     return "\n".join(lines) + "\n"

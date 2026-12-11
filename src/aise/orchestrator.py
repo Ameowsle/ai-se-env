@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from .agents import coder, deployer, design, maintenance, requirements, reviewer, tester
 from .config import Settings, get_settings
+from .llm import get_model
 from .tools import deploy_check, mutation
 from .tools.design_check import check_design, shorten
 from .tools.drift import DriftReport, detect_drift
@@ -83,6 +84,17 @@ UNCHANGED = "_Design unchanged._"
 BUTTON = "Review decision"   # chat entries written by a button, not typed by the developer
 HAND_EDIT = "Hand edit"      # chat entries that record a file the developer changed in the UI
 ARTEFACT_DIRS = ("design", "src", "tests", "deploy")
+
+
+async def _call(agent: Agent, prompt: str):
+    """One agent run with an HTTP client of its own, closed inside this event loop. The same agent runs again for
+    a correction or a retry; a client closed after the loop ends prints 'Event loop is closed' tracebacks."""
+    run_agent = agent.clone(model=get_model())
+    try:
+        return await Runner.run(run_agent, prompt, max_turns=12)
+    finally:
+        if client := getattr(run_agent.model, "_client", None):
+            await client.close()
 
 
 def _sec(title: str, body: str) -> str:
@@ -260,7 +272,10 @@ class Orchestrator:
         report = self.state.test_report
         if not report or report.ok:
             return "No failing tests to analyse."
-        a = self._run(tester.build_analyst(self.ws), _sec("pytest output", report.output) + self._ctx())
+        a = self._run(tester.build_analyst(), _sec("pytest output", report.output) + self._ctx(code=True)
+                      + _sec("Current tests", self.ws.snapshot("tests", "test_*.py")))
+        if not a.cause.strip():
+            return "⚠️ The TestAnalyst returned no analysis. Ask again, or read the failing test in the Tests tab."
         self.state.pending_fix = [f.model_dump() for f in a.fix]
         files = ", ".join(f.path for f in a.fix) or "none"
         return f"**Cause ({a.culprit}):** {a.cause}\n\n{a.message}\n\nProposed changes: {files}. Apply the fix to re-run the tests."
@@ -275,8 +290,10 @@ class Orchestrator:
         self._relink_code()
         self._relink_tests()
         reply = "Fix applied. " + self._run_tests()
-        if self.state.injected_bug and self.state.test_report.ok:
-            self.state.injected_bug = None                   # the fix repaired the injected bug
+        if b := self.state.injected_bug:                     # repaired only if the injected line is gone
+            lines = self.ws.read(b["path"]).splitlines()
+            if not (b["line"] <= len(lines) and lines[b["line"] - 1] == b["after"]):
+                self.state.injected_bug = None
         return reply
 
     @action
@@ -320,7 +337,12 @@ class Orchestrator:
         if not t:
             return "No ticket pending."
         changes = t["analysis"]["changes"]
-        instruction = (f"Apply ticket {t['id']}: {t['text']}\n\nImpact analysis:\n"
+        if not changes:
+            return (f"{t['id']} names no artefact to change, so nothing was applied. Describe the ticket in more "
+                    "detail or discard it.")
+        instruction = (f"Apply ticket {t['id']}: {t['text']}\n\nThe developer approved this impact analysis: change "
+                       "the artefact now. Do not ask questions; write an assumption for anything still open.\n\n"
+                       "Impact analysis:\n"
                        + "\n".join(f"- {c['artefact']} {c['ids']}: {c['description']}" for c in changes))
         design_changed = False      # the code has to follow the design only if this ticket changed the design
         steps = {"requirements": lambda: self._requirements(instruction, history=False),
@@ -336,7 +358,11 @@ class Orchestrator:
                     log.append("⚠️ design NOT changed: the DesignAgent returned no change")
                     continue
                 design_changed |= artefact == "design"
+                if artefact == "requirements" and "**Questions:**" in reply:
+                    log.append("⚠️ requirements NOT changed: the RequirementsAgent asked questions first")
+                    continue
                 log.append(f"✔ {artefact} updated ({self._last_agent})")
+                log += [line for line in reply.splitlines() if line.startswith(("⚠️", "❌")) and artefact in ("code", "deployment")]
                 if artefact == "design" and self.state.design_problems:
                     log.append(f"⚠️ design check: {len(self.state.design_problems)} problem(s) remain")
         if self.ws.files("design", "*.mmd") and (problems := self._check_design()):
@@ -380,13 +406,17 @@ class Orchestrator:
         if not 0 <= index < len(candidates):
             return "No such place for a bug."
         m = candidates[index]
+        base = run_pytest(self.ws.root)                     # tests that fail already prove nothing about the bug
         self.ws.write(m.path, m.apply(self.ws.read(m.path)))
         self.state.injected_bug = m.model_dump()
         report = self._run_tests()
-        verdict = (f"The tests catch it: {', '.join(self.state.test_report.failing()[:5]) or 'errors'} fail. "
+        new = mutation.new_failures(self.state.test_report, base)
+        verdict = (f"The tests catch it: {', '.join(new[:5]) or 'errors'} fail. "
                    "Analyse the failures to let the TestAnalyst find the cause, or undo the bug."
-                   if not self.state.test_report.ok else
+                   if mutation.caught(self.state.test_report, base) else
                    "⚠️ No test catches this bug: the tests miss this behaviour.")
+        if not base.ok:
+            verdict += f"\n\n({base.failed + base.errors} test(s) failed already before the bug and are not counted.)"
         self._last_agent = "BugInjector"
         return f"🐞 Injected a bug in `{m.path}` line {m.line}:\n`{m.before.strip()}` → `{m.after.strip()}`\n\n{report}\n\n{verdict}"
 
@@ -397,9 +427,11 @@ class Orchestrator:
             return "No injected bug to undo."
         m = mutation.Mutant(**b)
         lines = self.ws.read(m.path).splitlines(keepends=True)
-        for i, line in enumerate(lines):
-            if line.rstrip("\r\n") == m.after:
-                lines[i] = line.replace(m.after, m.before, 1)
+        # the injected line first: another line may look the same (e.g. `+=` in pay() and refund())
+        order = [m.line - 1] + [i for i in range(len(lines)) if i != m.line - 1]
+        for i in order:
+            if 0 <= i < len(lines) and lines[i].rstrip("\r\n") == m.after:
+                lines[i] = m.before + lines[i][len(lines[i].rstrip("\r\n")):]
                 break
         else:
             self.state.injected_bug = None
@@ -419,12 +451,15 @@ class Orchestrator:
         mutants = mutation.spread(self.bug_candidates(), limit)
         if not mutants or not self.ws.files("tests", "test_*.py"):
             return "Needs code and tests first."
-        results = [(m, mutation.run_with_mutant(self.ws.root, m, lambda: run_pytest(self.ws.root))) for m in mutants]
-        text = mutation.report_markdown(results)
+        base = run_pytest(self.ws.root)                     # the unchanged code: what fails here does not count
+        # a short timeout: a flipped operator in a loop can make a test run forever
+        results = [(m, mutation.run_with_mutant(self.ws.root, m, lambda: run_pytest(self.ws.root, timeout=20)))
+                   for m in mutants]
+        text = mutation.report_markdown(results, base)
         self.ws.write("tests/mutation-report.md", text)
         self._run_tests()                                       # the report shown in the UI is the clean code again
         self._last_agent = "BugInjector"
-        missed = [m for m, r in results if r.ok]
+        missed = [m for m, r in results if not mutation.caught(r, base)]
         summary = text.splitlines()[0]
         if missed:
             summary += "\n\nNot caught:\n" + "\n".join(f"- `{m.label}`" for m in missed)
@@ -462,7 +497,7 @@ class Orchestrator:
             "diagrams": len(self.ws.files("design", "*.mmd")),
             "source files": len(src),
             "lines of code": sum(len(self.ws.read(f).splitlines()) for f in src),
-            "tests": len(self.graph.of_kind("test")),
+            "tests": report.passed + report.failed + report.errors if report else len(self.graph.of_kind("test")),
             "tests passing": report.passed if report else 0,
             "tickets": self.state.ticket_count,
             "LLM calls": len(calls),
@@ -634,6 +669,12 @@ class Orchestrator:
     def _write_code(self, r) -> list[str]:
         written = []
         for f in r.files:
+            p = f.path.strip().replace("\\", "/").removeprefix("./")
+            if p.startswith(("design/", "tests/", "deploy/", "tickets/")) or p.endswith(".mmd") or p == "requirements.md":
+                # another agent's artefact (seen in a real ticket: design/x.mmd became src/design/x.mmd)
+                self._say("assistant", f"Ignored `{p}` from the CoderAgent: it belongs to another phase.",
+                          agent="Orchestrator")
+                continue
             path = _place(f.path, "src")
             self.ws.write(path, f.content)
             written.append(path)
@@ -689,6 +730,7 @@ class Orchestrator:
         return f"{r.message}\n\n**How to run:**\n{r.how_to_run}\n\n{check}"
 
     def _write_deploy(self, r) -> None:
+        self.state.smoke = None                              # an old "started" says nothing about the new script
         for f in r.files:
             path = _place(f.path, "deploy")
             self.ws.write(path, f.content)
@@ -705,8 +747,9 @@ class Orchestrator:
             self.state.ticket_count += 1
             tid, full = f"TICKET-{self.state.ticket_count}", text
         self.graph.add(tid, "ticket", full[:60])
-        a = self._run(maintenance.build_agent(self.ws, self.graph.impact),
-                      _sec("Ticket", full) + self._ctx(design=True) + _sec("Code files", "\n".join(self.ws.files("src"))))
+        tests = sorted(n for n, node in self.graph.nodes.items() if node.kind == "test")
+        a = self._run(maintenance.build_agent(), _sec("Ticket", full) + self._ctx(design=True, code=True)
+                      + _sec("Tests", "\n".join(tests) or "(none)"))
         for c in a.changes:
             for i in c.ids:
                 if i in self.graph.nodes:
@@ -793,19 +836,23 @@ class Orchestrator:
         self.state.chat.append(ChatMessage(role=role, content=content, agent=agent, phase=self.state.phase))
 
     def _run(self, agent: Agent, prompt: str):
-        """Run an agent. Every answer is cached; in mock mode only cached answers are replayed."""
+        """Run an agent. Every answer is cached; in mock mode only cached answers are replayed. In replay mode
+        (AISE_MOCK=auto) a recorded answer is used when there is one and the model is called otherwise, so the
+        rehearsed steps of a live demo take a second and a new question from the audience still works."""
         self._last_agent = agent.name
         key = hashlib.sha256(f"{agent.name}\n{self.settings.model}\n{prompt}".encode()).hexdigest()[:20]
         path = self.settings.cache_dir / f"{agent.name}-{key}.json"
+        if self.settings.replay and path.exists():
+            return agent.output_type.model_validate(json.loads(path.read_text())["output"])
         if self.settings.mock:
             if not path.exists():
                 raise RuntimeError(f"Mock mode: no cached answer for {agent.name}. Run once without AISE_MOCK.")
             return agent.output_type.model_validate(json.loads(path.read_text())["output"])
         start = time.monotonic()
         try:
-            result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
+            result = asyncio.run(_call(agent, prompt))
         except ModelBehaviorError:                    # an answer that does not parse: ask once more
-            result = asyncio.run(Runner.run(agent, prompt, max_turns=12))
+            result = asyncio.run(_call(agent, prompt))
         output = result.final_output
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"agent": agent.name, "prompt": prompt, "output": output.model_dump()}, indent=2))

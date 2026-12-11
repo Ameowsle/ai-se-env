@@ -162,3 +162,9 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Context: D13 left the medium showcase open; the assignment suggests "an expense tracker with a database and a web front end".
 - Decision: WG-Kasse, shared expenses of a flat share: web front end, JSON API with `http.server`, SQLite, settle-up with the fewest transfers. Its maintenance change is a design change (extract a `SettlementCalculator`).
 - Why: Fits the flat-share theme of the small showcase, has several components and persistent data, and a design change that has to reach code and tests (C2).
+
+**D32 The real Mermaid parser is the reference for the design check** · 2026-12-04, recorded 2026-12-11 · accepted, refines D16
+- Context: In the first run against DeepSeek a sequence diagram passed our check and did not render: a semicolon in a note ends the statement in Mermaid.
+- Decision: The check stays a set of rules in Python (no parser, no extra dependency). After a run with the real model we open the Diagrams tab; a diagram that passed the check and fails there becomes a new rule with a test and a line in the DesignAgent's instructions.
+- Why: Rules are easy to explain and cost nothing per run, but they only know the failures we have seen.
+- Consequences: "Design check passed" does not prove that a diagram renders. A changed rule can change a recorded run: record the demo (D9) after the last change to the check.

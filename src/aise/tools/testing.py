@@ -46,9 +46,21 @@ class TestReport(BaseModel):
         return [c.name for c in self.cases if c.outcome in ("failed", "error")]
 
 
-def _stable(out: str) -> str:
-    """pytest output without what changes from run to run (duration, temp dirs, object addresses). The output goes
-    into the TestAnalyst's prompt, and mock mode can replay a prompt only if it is the same as when recorded."""
+def clean_env(**extra: str) -> dict[str, str]:
+    """Environment for generated code (tests, run.sh): without our API key and settings, so that it cannot spend
+    the LLM budget or depend on how aise is configured. A fixed hash seed keeps the order of sets stable."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("OPENROUTER_", "AISE_"))}
+    return {**env, "PYTHONHASHSEED": "0", **extra}
+
+
+def _stable(out: str, root: Path | None = None) -> str:
+    """pytest output without what changes from run to run or machine to machine (duration, temp dirs, object
+    addresses, the project folder, the Python install). The output goes into the TestAnalyst's prompt, and mock
+    mode can replay a prompt only if it is the same as when recorded."""
+    places = [(str(root.resolve()), "<project>"), (str(root), "<project>")] if root else []
+    places += [(sys.base_prefix, "<python>"), (sys.prefix, "<python>")]
+    for path, name in sorted(places, key=lambda p: -len(p[0])):
+        out = out.replace(path, name)
     out = re.sub(r" in \d+(?:\.\d+)?s\b", "", out)
     out = re.sub(r"\S*pytest-of-[^/\s]+/pytest-\d+/", "<tmp>/", out)
     return re.sub(r"0x[0-9a-fA-F]{6,}", "0x…", out)
@@ -90,16 +102,17 @@ def run_pytest(showcase_root: Path, timeout: int = 120) -> TestReport:
     for sub in ("src", "tests"):
         for cache in (showcase_root / sub).rglob("__pycache__"):
             shutil.rmtree(cache, ignore_errors=True)
-    env = {**os.environ, "PYTHONPATH": str(showcase_root / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = clean_env(PYTHONPATH=str(showcase_root / "src"), PYTHONDONTWRITEBYTECODE="1")
     with tempfile.TemporaryDirectory() as tmp:
-        junit = Path(tmp) / "junit.xml"
+        junit, ini = Path(tmp) / "junit.xml", Path(tmp) / "pytest.ini"
+        ini.write_text("[pytest]\n")       # not the pytest settings of a folder above the project (e.g. this repo)
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider",
-                 f"--junitxml={junit}", "tests"],
+                [sys.executable, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", "-c", str(ini),
+                 f"--rootdir={showcase_root}", f"--junitxml={junit}", "tests"],
                 cwd=showcase_root, env=env, capture_output=True, text=True, timeout=timeout,
             )
-            out = _stable(proc.stdout + proc.stderr)
+            out = _stable(proc.stdout + proc.stderr, showcase_root)
         except subprocess.TimeoutExpired:
             return TestReport(passed=0, failed=0, errors=1, output=f"Timeout after {timeout}s")
         cases = _cases(junit)

@@ -32,6 +32,8 @@ PARTICIPANT = re.compile(r"^\s*(participant|actor)\s+(\w+)(?:\s+as\s+(.+?))?\s*$
 MESSAGE = re.compile(r"^\s*(\w+)\s*(?:<<)?(-{1,2})(?:>>|>|x|\))\s*[+-]?\s*(\w+)\s*:\s*(.*)$")
 CALL = re.compile(r"^(?:new\s+)?(\w+)\s*\(")
 INHERITS = re.compile(r"^\s*(\w+)\s*(<\|--|<\|\.\.|--\|>|\.\.\|>)\s*(\w+)", re.M)   # Parent <|-- Child
+ENTITY = re.compile(r"#\w+;")                               # #59; and #quot; are Mermaid character codes
+SEMICOLON = re.compile(r";\s*\S")                           # a ';' with text after it
 MAX_PROBLEMS = 20
 
 
@@ -63,6 +65,10 @@ def lint_mermaid(kind: str, source: str) -> list[str]:
         closed = sum(1 for line in lines if line.strip() == "end")
         if opened != closed:
             problems.append(f"{opened} blocks (alt, opt, loop, ...) but {closed} 'end'")
+        # Found in the first run against the real model: a ';' ends the statement, so the rest of a
+        # message, note or block label is read as a new statement and the diagram does not render.
+        problems += [f"';' ends a statement in a sequence diagram; use a comma in '{line.strip()[:50]}'"
+                     for line in lines if SEMICOLON.search(ENTITY.sub("", line))]
 
     if head.startswith(("flowchart", "graph")):
         for label in BRACKET_LABEL.findall(plain):

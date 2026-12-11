@@ -58,6 +58,7 @@ Rules that are checked automatically after you answer:
 - Sequence diagrams: declare people and external systems with `actor`. Every other participant is a class
   of the class diagram, with its exact name. A solid arrow to a class is a method call written as
   `method(args)`, and that method exists in the class diagram. Replies use dashed arrows.
+  Never write a semicolon in a message, a note or a block label: Mermaid reads it as the end of the statement.
 - Flowcharts: put every label that contains parentheses or punctuation in double quotes.
 - Every requirement is realized by at least one element (UC-n or CLS-Name). Fill `realizes` with REQ IDs.
 - Every class of the class diagram has an element CLS-<ClassName>.

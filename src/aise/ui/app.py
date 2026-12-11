@@ -167,6 +167,8 @@ phase = orch.state.phase
 with st.sidebar:
     if orch.settings.mock:
         st.info("Mock mode: replaying recorded LLM answers. Only recorded steps work.", icon="🎞️")
+    elif orch.settings.replay:
+        st.info(f"Replay mode: recorded answers first, `{orch.settings.model}` for anything new.", icon="🎞️")
     else:
         st.caption(f"Model: `{orch.settings.model}`")
     with st.expander("Jump to phase"):
@@ -422,7 +424,9 @@ with art_col:
     with tabs["Trace"]:
         g = orch.graph
         if g.nodes:
-            outcome = {t.name: t.outcome for t in report.cases} if report else {}
+            outcome: dict[str, list[str]] = {}     # test_x[1], test_x[2] are cases of the test function test_x
+            for t in (report.cases if report else []):
+                outcome.setdefault(t.name.split("[")[0], []).append(t.outcome)
 
             def verdict(tests: list[str]) -> str:
                 results = [outcome.get(x.split("::")[-1]) for x in tests]
@@ -430,7 +434,7 @@ with art_col:
                     return "no test"
                 if None in results:
                     return "not run"
-                return "✅" if all(r == "passed" for r in results) else "❌"
+                return "✅" if all(o == "passed" for r in results for o in r) else "❌"
 
             st.markdown("**Traceability matrix**: every requirement and what realizes, implements and verifies it")
             st.dataframe([{"requirement": r["id"], "text": r["text"], "design": ", ".join(r["design"]),

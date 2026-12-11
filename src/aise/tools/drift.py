@@ -85,7 +85,9 @@ class DriftReport(BaseModel):
 
 
 def detect_drift(class_diagram: str, src_dir: Path) -> DriftReport:
-    design = {c: {m for m in ms if not m.startswith("_")} for c, ms in classes_from_mermaid(class_diagram).items()}
+    # a method named like its class is the constructor (`+StateStore(path)`), i.e. __init__ in the code
+    design = {c: {m for m in ms if not m.startswith("_") and m != c} for c, ms in classes_from_mermaid(class_diagram).items()
+              if not c.startswith("_") and not c.endswith(("Error", "Exception"))}   # as on the code side (D25)
     code = classes_from_python(src_dir)
     shared = design.keys() & code.keys()
     return DriftReport(

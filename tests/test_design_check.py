@@ -138,6 +138,20 @@ def test_brackets_in_notes_messages_and_comments_are_not_counted():
     assert "unbalanced ()" in lint_mermaid("sequence", "sequenceDiagram\n    rect rgb(0, 255, 0\n    A->>B: go()\n    end\n")
 
 
+def test_semicolon_in_sequence_text_is_reported():
+    # Each verdict below was compared with the real Mermaid 11.4.1 parser.
+    def lint(line):
+        return lint_mermaid("sequence", f"sequenceDiagram\n    participant A\n    participant B\n    A->>B: go()\n{line}\n")
+
+    for broken in ("    Note over A,B: first; second", "    B-->>A: ok; done", "    A->>B: run(); then wait"):
+        assert any("';' ends a statement" in p for p in lint(broken)), broken
+    for fine in ("    Note over A,B: first, second", "    A->>B: go();", "    B-->>A: first#59; second",
+                 "    %% first; second"):
+        assert lint(fine) == [], fine
+    # only sequence diagrams: Mermaid accepts the same text in a flowchart label
+    assert lint_mermaid("component", "flowchart LR\n    A[x; y] --> B\n") == []
+
+
 def test_long_problem_lists_are_shortened_with_a_count():
     problems = check_design([], [], [f"REQ-{n}" for n in range(1, 31)])
     assert len(problems) == 34                              # 4 missing diagram kinds, 30 uncovered requirements

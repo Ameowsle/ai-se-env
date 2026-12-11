@@ -20,6 +20,7 @@ class Settings:
     autocommit: bool    # commit approved artefacts with the agent as author
     showcases_dir: Path
     cache_dir: Path
+    replay: bool = False   # AISE_MOCK=auto: recorded answers first, the model only for new steps
 
 
 def get_settings() -> Settings:
@@ -31,4 +32,5 @@ def get_settings() -> Settings:
         autocommit=os.getenv("AISE_AUTOCOMMIT", "0") == "1",
         showcases_dir=Path(os.getenv("AISE_SHOWCASES_DIR") or ROOT / "showcases"),
         cache_dir=ROOT / ".cache" / "llm",
+        replay=os.getenv("AISE_MOCK", "0") == "auto",
     )

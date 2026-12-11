@@ -5,7 +5,7 @@ import time
 from aise.tools import deploy_check, mutation
 from aise.tools.code_nav import find_definition, find_test
 from aise.tools.drift import classes_from_python, detect_drift
-from aise.tools.testing import run_pytest, syntax_errors
+from aise.tools.testing import TestCase, TestReport, clean_env, run_pytest, syntax_errors
 from aise.trace.graph import TraceGraph
 
 CODE = '''# Implements: REQ-1, CLS-Counter
@@ -90,6 +90,19 @@ def test_injected_bug_is_caught_and_the_file_is_always_restored(tmp_path):
     assert "1 of 1 caught" in text and "`src/app/counter.py:10" in text
 
 
+def test_a_bug_counts_as_caught_only_if_another_test_fails():
+    # found by review 2026-12-11: with one test red before, every bug was reported as caught
+    def report(a, b):
+        cases = [TestCase(file="tests/t.py", name="test_req_1_a", outcome=a),
+                 TestCase(file="tests/t.py", name="test_req_2_b", outcome=b)]
+        return TestReport(passed=[a, b].count("passed"), failed=[a, b].count("failed"), errors=0, output="", cases=cases)
+    base, same, new = report("passed", "failed"), report("passed", "failed"), report("failed", "failed")
+    m = mutation.Mutant(path="src/app/a.py", line=1, col=0, old="<", new=">=", before="a < b", after="a >= b")
+    assert not mutation.caught(same, base) and mutation.caught(new, base) and mutation.caught(new)
+    text = mutation.report_markdown([(m, same), (m, new)], base)
+    assert "1 of 2 caught" in text and "failed already (test_req_2_b)" in text and "| yes | test_req_1_a |" in text
+
+
 # ---------------------------------------------------------------- pytest results
 def test_pytest_report_lists_each_test_with_its_requirement_and_stable_output(tmp_path):
     root = project(tmp_path, code=CODE.replace("k < 0", "k < -5"))       # a real bug: -1 is counted
@@ -101,6 +114,15 @@ def test_pytest_report_lists_each_test_with_its_requirement_and_stable_output(tm
     assert by_name["test_req_2_negative_is_ignored"].requirement == "REQ-2"
     assert by_name["test_req_1_add_counts"].file == "tests/test_counter.py"
     assert " in 0." not in report.output                                 # no duration: same prompt every run
+    assert str(root) not in report.output                                 # nor the folder: demo copies replay too
+
+
+def test_generated_code_does_not_see_our_key_or_settings(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+    monkeypatch.setenv("AISE_MOCK", "1")
+    env = clean_env(PYTHONPATH="src")
+    assert "OPENROUTER_API_KEY" not in env and "AISE_MOCK" not in env
+    assert env["PYTHONPATH"] == "src" and env["PYTHONHASHSEED"] == "0"
 
 
 def test_syntax_errors_are_named(tmp_path):
@@ -123,6 +145,14 @@ def test_deployment_check_finds_missing_files_and_broken_scripts(tmp_path):
     assert any(p.startswith("deploy/run.sh: shell syntax error") for p in problems)
     assert any("dockerfile 'deploy/Dockerfile.web' does not exist" in p for p in problems)
     assert len(problems) == 4
+    assert all(str(root) not in p for p in problems)                      # stable prompt for the correction
+
+
+def test_absolute_copy_source_is_read_from_the_build_context(tmp_path):
+    root = project(tmp_path)                                              # crashed the Deploy tab before
+    (root / "deploy").mkdir()
+    (root / "deploy/Dockerfile").write_text("FROM python:3.12-slim\nCOPY /src/app/*.py /app/\nCMD [\"python\"]\n")
+    assert deploy_check.check_deployment(root) == []
 
 
 def test_correct_deployment_passes_and_multi_stage_copies_are_ignored(tmp_path):
@@ -173,6 +203,11 @@ def test_drift_compares_public_classes_and_methods_only(tmp_path):
     root = project(tmp_path, code=code)
     assert classes_from_python(root / "src") == {"Store": {"save"}}
     assert detect_drift("classDiagram\n    class Store {\n        +save()\n        -_encode()\n    }\n", root / "src").in_sync
+    # the constructor in Mermaid notation is __init__ in the code (seen in the real Putzplan run, 2026-12-11)
+    assert detect_drift("classDiagram\n    class Store {\n        +Store(path)\n        +save()\n    }\n", root / "src").in_sync
+    # an exception class in the diagram is ignored as well (D25), or drift would never be in sync
+    assert detect_drift("classDiagram\n    class Store {\n        +save()\n    }\n    class StoreError\n",
+                        root / "src").in_sync
 
 
 def test_trace_matrix_and_mermaid_view():

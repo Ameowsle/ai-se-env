@@ -151,7 +151,7 @@ def run(script: Path, fresh: bool = False, start: int = 1, keep_going: bool = Fa
     o = Orchestrator(name, settings)
     steps = parse_script(script.read_text(encoding="utf-8"))
     log_path = o.ws.root / "run-log.md"
-    mode = "mock replay" if settings.mock else f"model {settings.model}"
+    mode = "mock replay" if settings.mock else ("replay, then " if settings.replay else "") + f"model {settings.model}"
     with log_path.open("a", encoding="utf-8") as log:
         log.write(f"\n# Run of {script.name}, {time.strftime('%Y-%m-%d %H:%M')}, {mode}, steps {start}-{len(steps)}\n")
     failed = 0

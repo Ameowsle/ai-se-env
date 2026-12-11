@@ -12,6 +12,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from .testing import clean_env
+
 COPY = re.compile(r"^\s*(?:COPY|ADD)\s+(.+)$", re.M | re.I)
 START = re.compile(r"^\s*(?:CMD|ENTRYPOINT)\b", re.M | re.I)
 COMPOSE_PATH = re.compile(r"^\s*(build|context|dockerfile)\s*:\s*['\"]?([^'\"\s#{}]+)['\"]?\s*$", re.M)
@@ -42,7 +44,7 @@ def _copy_sources(args: str) -> list[str]:
 
 
 def _exists(base: Path, pattern: str) -> bool:
-    pattern = pattern.rstrip("/") or "."
+    pattern = pattern.strip("/") or "."           # Docker reads a leading / as the root of the build context
     return any(base.glob(pattern)) if any(c in pattern for c in "*?[") else (base / pattern).exists()
 
 
@@ -57,7 +59,7 @@ def check_deployment(root: Path) -> list[str]:
         rel = p.relative_to(root).as_posix()
         text = p.read_text(encoding="utf-8", errors="replace")
         if p.suffix == ".sh":
-            r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)
+            r = subprocess.run(["bash", "-n", rel], cwd=root, capture_output=True, text=True)   # no absolute path
             if r.returncode:
                 problems.append(f"{rel}: shell syntax error: {r.stderr.strip()[:200]}")
         if p.name.startswith("Dockerfile"):
@@ -99,7 +101,7 @@ def smoke_run(root: Path, script: str = "deploy/run.sh", timeout: int = 20) -> R
     path = root / script
     if not path.exists():
         return RunResult(ok=False, summary=f"{script} does not exist")
-    proc = subprocess.Popen(["bash", str(path)], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    proc = subprocess.Popen(["bash", str(path)], cwd=root, env=clean_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         out = proc.communicate(timeout=timeout)[0] or ""
