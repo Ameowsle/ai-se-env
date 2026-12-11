@@ -83,7 +83,7 @@ def _cases(junit: Path) -> list[TestCase]:
                 outcome = {"failure": "failed"}.get(tag, tag)
                 message = (child.get("message") or "")[:300]
                 break
-        module = tc.get("classname", "").split(".")
+        module = [part for part in tc.get("classname", "").split(".") if part]
         # classname is tests.test_todo or tests.test_todo.TestClass: the file is the part up to the test_ module
         parts = []
         for part in module:
@@ -103,10 +103,15 @@ def run_pytest(showcase_root: Path, timeout: int = 120) -> TestReport:
     env = {**os.environ, "PYTHONPATH": str(showcase_root / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
     with tempfile.TemporaryDirectory() as tmp:
         junit = Path(tmp) / "junit.xml"
+        # The project is the root, with an empty configuration: otherwise pytest takes the first pytest config it
+        # finds above the project (our own pyproject.toml), makes the repository the root, and every test file is
+        # reported as showcases/<name>/tests/... instead of tests/... (D41).
+        ini = Path(tmp) / "pytest.ini"
+        ini.write_text("[pytest]\n", encoding="utf-8")
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider",
-                 f"--junitxml={junit}", "tests"],
+                [sys.executable, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", "-c", str(ini),
+                 f"--rootdir={showcase_root}", f"--junitxml={junit}", "tests"],
                 cwd=showcase_root, env=env, capture_output=True, text=True, timeout=timeout,
             )
             out = _stable(proc.stdout + proc.stderr)

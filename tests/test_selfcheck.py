@@ -150,22 +150,29 @@ def test_an_answer_as_json_text_is_checked_like_a_submission(settings, model):
     assert len(model.calls) == 1 and "the agent's first answer passed" in reply
 
 
-def test_the_test_analyst_runs_the_tests_with_its_fix_before_proposing_it(settings, model):
+BUGGY = CODE.replace("return len(self.items)", "return len(self.items) + 1")
+RIGHT = FailureAnalysis(cause="count adds 1 to the number of items", culprit="code",
+                        message="count() returns the number of items.",
+                        fix=[SourceFile(path="src/app/todo.py", content=CODE, implements=["REQ-1"])])
+
+
+def with_failing_test(settings) -> Orchestrator:
     o = Orchestrator("todo", settings)
     o.ws.write("src/app/__init__.py", "")
-    buggy = CODE.replace("return len(self.items)", "return len(self.items) + 1")
-    o.ws.write("src/app/todo.py", buggy)
+    o.ws.write("src/app/todo.py", BUGGY)
     o.ws.write("tests/test_todo.py", TEST)
     o.run_tests()
     assert not o.state.test_report.ok
+    return o
 
+
+def test_the_test_analyst_runs_the_tests_with_its_fix_before_proposing_it(settings, model):
+    o = with_failing_test(settings)
+    buggy = BUGGY
     still_wrong = FailureAnalysis(cause="count is off", culprit="code", message="Count without the offset.",
                                   fix=[SourceFile(path="src/app/todo.py", implements=["REQ-1"],
                                                   content=buggy.replace("+ 1", "+ 2"))])
-    right = FailureAnalysis(cause="count adds 1 to the number of items", culprit="code",
-                            message="count() returns the number of items.",
-                            fix=[SourceFile(path="src/app/todo.py", content=CODE, implements=["REQ-1"])])
-    model.responses = [("submit", still_wrong), ("submit", right)]
+    model.responses = [("submit", still_wrong), ("submit", RIGHT)]
     reply = o.analyse_failures()
 
     assert model.calls[0].tools == ["submit_analysis"]
@@ -174,6 +181,15 @@ def test_the_test_analyst_runs_the_tests_with_its_fix_before_proposing_it(settin
     assert o.ws.read("src/app/todo.py") == buggy               # proposed only: the developer applies it
     assert o.state.pending_fix[0]["content"] == CODE
     assert "1 passed" in o.apply_fix()
+
+
+def test_a_report_with_test_files_outside_the_project_does_not_stop_the_analysis(settings, model):
+    """The state of the first real run with D40: its report came from before D41 and named /cache/... files."""
+    o = with_failing_test(settings)
+    for case in o.state.test_report.cases:
+        case.file = "/cache/d40-showcases/todo/" + case.file
+    model.responses = [("submit", RIGHT)]
+    assert "**Cause (code):**" in o.analyse_failures() and o.state.pending_fix
 
 
 # ---------------------------------------------------------------- the checks behind the tools, without a model

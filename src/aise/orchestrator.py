@@ -340,7 +340,10 @@ class Orchestrator:
             return "No failing tests to analyse."
         if report.exit_code == 5:                       # nothing collected: no LLM call can explain a missing test
             return "No test was collected, so there is nothing to analyse. Generate the tests first."
-        failing_files = sorted({c.file for c in report.cases if c.outcome in ("failed", "error")})
+        # only files of this project: a report from before D41 may name files relative to the repository
+        failing_files = sorted({c.file for c in report.cases if c.outcome in ("failed", "error")
+                                and not c.file.startswith("/") and ".." not in c.file
+                                and (self.ws.root / c.file).is_file()})
         failing_files += [f for f in self.ws.files("tests", "conftest.py") if f not in failing_files]
         tests = "\n\n".join(f"### {f}\n{self.ws.read(f)}" for f in failing_files if self.ws.read(f))
         a, sc = self._produce(tester.build_analyst(), _sec("pytest output", _shorten(report.output))

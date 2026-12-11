@@ -103,6 +103,17 @@ def test_pytest_report_lists_each_test_with_its_requirement_and_stable_output(tm
     assert " in 0." not in report.output                                 # no duration: same prompt every run
 
 
+def test_test_files_are_named_from_the_project_even_inside_a_repository_with_a_pytest_config(tmp_path):
+    """Seen in a real run (D41): inside our repository pytest took the repository's pyproject.toml as its config
+    and the repository as its root, so a test file came back as showcases/<name>/tests/..., which does not exist
+    in the project, and under .cache/ as /cache/..., which the workspace refused as a path outside the project."""
+    (tmp_path / "pyproject.toml").write_text('[tool.pytest.ini_options]\ntestpaths = ["tests"]\n')
+    root = project(tmp_path / ".cache" / "demo-showcases", code=CODE.replace("k < 0", "k < -5"))
+    report = run_pytest(root)
+    assert {c.file for c in report.cases} == {"tests/test_counter.py"}
+    assert "FAILED tests/test_counter.py::test_req_2_negative_is_ignored" in report.output
+
+
 
 def test_tests_that_cannot_run_count_as_an_error_not_as_zero_failures(tmp_path):
     root = project(tmp_path)
