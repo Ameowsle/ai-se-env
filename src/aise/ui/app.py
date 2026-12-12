@@ -160,10 +160,10 @@ def showcases() -> list[str]:
 
 
 def stepper(orch: Orchestrator) -> str:
-    steps = []
+    steps, stale = [], orch.stale_phases()
     for p in PHASES:
         cls = "now" if p == orch.state.phase else "done" if p in orch.state.approved else ""
-        mark = "✓ " if p in orch.state.approved and p != orch.state.phase else ""
+        mark = ("⚠ " if p in stale else "✓ ") if p in orch.state.approved and p != orch.state.phase else ""
         steps.append(f'<span class="aise-step {cls}">{mark}{html.escape(p)}</span>')
     return STYLE + '<div class="aise-steps">' + "".join(steps) + "</div>"
 
@@ -212,6 +212,9 @@ with st.sidebar:
 
 # ---------------------------------------------------------------- header: where am I, what can I do
 st.markdown(stepper(orch), unsafe_allow_html=True)
+if stale := orch.stale_phases():
+    st.warning(f"Out of date: {', '.join(stale)}. Something they are built from changed after they were approved. "
+               "Generate them again, or jump there and approve them again if they still fit (D48).", icon="⚠️")
 st.markdown(f"#### {AVATARS.get(PHASE_AGENT[phase], '')} {phase} · {PHASE_AGENT[phase]}")
 st.caption(GUIDE[phase][0])
 

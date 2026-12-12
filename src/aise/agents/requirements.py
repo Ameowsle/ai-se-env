@@ -7,6 +7,7 @@ from agents import Agent
 from pydantic import BaseModel, Field
 
 from ..llm import get_model
+from .platform import PLATFORM
 
 
 class RequirementItem(BaseModel):
@@ -37,7 +38,11 @@ Rules:
 - Each requirement is atomic and testable. Number them REQ-1, REQ-2, ... and keep existing IDs stable
   when you update a list; append new IDs for new requirements.
 - When you get a change request, return the complete updated list, not only the changes.
-"""
+- Stay on the target platform below. If the developer asks for something outside it (an iPhone app, another
+  language), say so in `message` and ask in `questions` which buildable form fits, e.g. a local web app. Never
+  write requirements for another platform; if the developer leaves the choice to you, choose on the platform and
+  say so under assumptions.
+""" + PLATFORM
 
 
 def build_agent() -> Agent:

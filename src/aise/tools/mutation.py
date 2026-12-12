@@ -1,7 +1,9 @@
 """Deterministic bug injection (no LLM), for C7: do the generated tests catch a broken program?
 
-A "bug" flips one operator or constant in the generated code, e.g. `<` to `>=` or `True` to `False`.
+A "bug" flips one operator or constant in the generated code, e.g. `<` to `<=` or `True` to `False`.
 Tokens are replaced in place, so comments and formatting (and the `# Implements:` lines) stay as they are.
+A comparison moves its boundary by one (`<` to `<=`), the bug a test of the edge case catches and a test of
+typical values does not (D46).
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from pydantic import BaseModel
 from .testing import TestReport
 
 SWAPS = {
-    "==": "!=", "!=": "==", "<": ">=", ">=": "<", ">": "<=", "<=": ">",
+    "==": "!=", "!=": "==", "<": "<=", "<=": "<", ">": ">=", ">=": ">",
     "+": "-", "-": "+", "+=": "-=", "-=": "+=",
     "and": "or", "or": "and", "True": "False", "False": "True",
 }
@@ -86,14 +88,39 @@ def run_with_mutant(root: Path, mutant: Mutant, run_tests: Callable[[], TestRepo
         path.write_text(original, encoding="utf-8")
 
 
+def verdict(report: TestReport) -> str:
+    """caught: a test ran and failed; missed: every test passed; not counted: the tests timed out or could not even
+    be collected, which says nothing about whether a test checks the behaviour (D46)."""
+    if report.exit_code == -1 or report.broken or not report.cases:
+        return "not counted"
+    if report.ok:
+        return "missed"
+    return "caught" if report.failing() else "not counted"
+
+
+def score(results: list[tuple[Mutant, TestReport]]) -> tuple[int, int, int]:
+    """(caught, counted, not counted) over the results of one mutation check."""
+    verdicts = [verdict(r) for _, r in results]
+    caught, uncounted = verdicts.count("caught"), verdicts.count("not counted")
+    return caught, len(verdicts) - uncounted, uncounted
+
+
 def report_markdown(results: list[tuple[Mutant, TestReport]]) -> str:
     """Mutation report for the developer and for evidence/C7: which injected bugs the tests caught."""
-    killed = sum(1 for _, r in results if not r.ok)
-    lines = [f"**Injected bugs: {killed} of {len(results)} caught by the generated tests**", "",
-             "| Bug | Caught | Failing tests |", "|---|---|---|"]
+    caught, counted, uncounted = score(results)
+    head = f"**Injected bugs: {caught} of {counted} caught by the generated tests**"
+    if uncounted:
+        head += f" ({uncounted} more not counted: the tests timed out or could not run)"
+    lines = [head, "", "| Bug | Caught | Failing tests |", "|---|---|---|"]
     for m, r in results:
-        failing = ", ".join(r.failing()[:4]) or ("(errors)" if r.errors else "")
-        lines.append(f"| `{m.label.replace('|', '¦')}` | {'yes' if not r.ok else '**no**'} | {failing} |")
-    if killed < len(results):
+        v = verdict(r)
+        failing = ", ".join(r.failing()[:4]) if v == "caught" else (explain_short(r) if v == "not counted" else "")
+        cell = {"caught": "yes", "missed": "**no**", "not counted": "not counted"}[v]
+        lines.append(f"| `{m.label.replace('|', '¦')}` | {cell} | {failing.replace('|', '¦')} |")
+    if caught < counted:
         lines += ["", "A bug that no test catches points to a missing or too weak test."]
     return "\n".join(lines) + "\n"
+
+
+def explain_short(report: TestReport) -> str:
+    return "timeout" if report.exit_code == -1 else f"no test ran (pytest exit code {report.exit_code})"

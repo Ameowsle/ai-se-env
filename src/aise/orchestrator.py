@@ -48,6 +48,10 @@ PHASE_AGENT = {
     Phase.CODE: "CoderAgent", Phase.TEST: "TesterAgent", Phase.DEPLOY: "DeployerAgent",
     Phase.MAINTENANCE: "MaintenanceAgent",
 }
+# What each phase is built from: once a phase is approved, a change here makes it out of date (D48)
+UPSTREAM = {Phase.DESIGN: ("requirements.md",), Phase.REFINEMENT: ("requirements.md",),
+            Phase.CODE: ("requirements.md", "design/"), Phase.TEST: ("requirements.md", "design/", "src/"),
+            Phase.DEPLOY: ("design/", "src/")}
 IMPLEMENTS = re.compile(r"(?:#|//|/\*|<!--)\s*Implements:\s*(.+)")
 TRACE_ID = re.compile(r"\b(?:REQ|UC)-\d+\b|\bCLS-\w+")
 # Generated front ends are code too: the trace and the size of a showcase count them.
@@ -94,6 +98,9 @@ class State(BaseModel):
     injected_bug: dict | None = None                            # a bug the developer injected on purpose (C7)
     smoke: dict | None = None                                   # last start of the app with deploy/run.sh
     docker: dict | None = None                                  # last Docker check (D43)
+    basis: dict[str, str] = Field(default_factory=dict)         # phase -> fingerprint of its UPSTREAM (D48)
+    code_gaps: list[dict] = Field(default_factory=list)         # requirements the CoderAgent could not meet (D47)
+    test_gaps: list[dict] = Field(default_factory=list)         # requirements the TesterAgent could not test (D47)
 
 
 UNCHANGED = "_Design unchanged._"
@@ -106,7 +113,36 @@ ARTEFACT_AGENT = {"requirements": "RequirementsAgent", "design": "DesignAgent", 
                   "tests": "TesterAgent", "deployment": "DeployerAgent"}
 PLACEHOLDER = re.compile(r"[.…\s]*|placeholder|todo|tbd", re.I)
 NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)]\s")      # "1. ..." or "2) ..." in a developer's message
+REQ_ID = re.compile(r"\bREQ-\d+\b")
+
+
+def _dropped(old: list[dict], new: list[dict], text: str) -> list[str]:
+    """Ids of the current requirements that a new list leaves out although the developer did not name them (D45)."""
+    named, ids = set(REQ_ID.findall(text)), {r["id"] for r in new}
+    return [o["id"] for o in old if o["id"] not in ids and o["id"] not in named]
+
+
+def _merge_requirements(old: list[dict], new: list[dict], text: str) -> tuple[list[dict], list[str]]:
+    """The new list plus every current requirement it dropped without the developer naming it, sorted by number.
+    A duplicated id keeps its last entry. Returns the list and the ids kept from the current list (D45)."""
+    kept = _dropped(old, new, text)
+    by_id = {r["id"]: r for r in new} | {o["id"]: o for o in old if o["id"] in kept}
+    number = lambda r: int(m[1]) if (m := re.fullmatch(r"REQ-(\d+)", r["id"])) else 10**6   # noqa: E731
+    return sorted(by_id.values(), key=number), kept
 NOT_APPROVED = "⛔ Cannot approve"    # the runner stops here: every later phase would build on nothing
+
+
+def _gap_list(title: str, gaps: list[dict]) -> str:
+    """The gaps an agent declared, for its reply (D47)."""
+    return f"\n\n⚠️ {title}:\n" + "\n".join(f"- {g['requirement']}: {g['reason']}" for g in gaps) if gaps else ""
+
+
+def verification_line(verdicts: dict[str, str]) -> str:
+    """'Requirements verified: 5 of 8 (2 no test, 1 not met)' (D47)."""
+    counts = {v: list(verdicts.values()).count(v) for v in ("failing", "no test", "partly tested", "not met")}
+    rest = ", ".join(f"{n} {v}" for v, n in counts.items() if n)
+    return (f"Requirements verified: {list(verdicts.values()).count('verified')} of {len(verdicts)}"
+            + (f" ({rest})" if rest else ""))
 
 
 def _sec(title: str, body: str) -> str:
@@ -263,6 +299,7 @@ class Orchestrator:
             self._sync_requirements(parse_requirements(self.ws.read("requirements.md")))
         if phase not in self.state.approved:
             self.state.approved.append(phase)
+        self._record_basis(phase)
         note = ""
         if self.settings.autocommit:
             note = " (" + commit_as_agent(self.ws.root, PHASE_AGENT[phase], f"{self.showcase}: {phase} approved") + ")"
@@ -270,6 +307,22 @@ class Orchestrator:
         if i + 1 < len(PHASES):
             self.state.phase = PHASES[i + 1]
         return f"✅ {phase} approved{note}. Now: {self.state.phase}."
+
+    def stale_phases(self) -> list[Phase]:
+        """Approved phases whose inputs changed since they were approved or last generated (D48): a later edit of
+        the requirements, the design or the code, by an agent, a ticket or the developer's hand."""
+        return [p for p in PHASES if p in self.state.approved and p in self.state.basis
+                and self.state.basis[p] != self._fingerprint(UPSTREAM[p])]
+
+    def _fingerprint(self, areas: tuple[str, ...]) -> str:
+        files = sorted((f, c) for f, c in self._artefacts().items() if f.startswith(areas))
+        return hashlib.sha256(json.dumps(files).encode()).hexdigest()[:16]
+
+    def _record_basis(self, *phases: Phase) -> None:
+        """The phase is now built from the current state of its inputs: approved again, or generated anew."""
+        for p in phases:
+            if p in UPSTREAM:
+                self.state.basis[p] = self._fingerprint(UPSTREAM[p])
 
     def update_requirements(self, markdown: str) -> None:
         """Developer edited requirements.md directly in the UI."""
@@ -576,7 +629,7 @@ class Orchestrator:
         self.ws.write("tests/mutation-report.md", text)
         self._run_tests()                                       # the report shown in the UI is the clean code again
         self._last_agent = "BugInjector"
-        missed = [m for m, r in results if r.ok]
+        missed = [m for m, r in results if mutation.verdict(r) == "missed"]
         summary = text.splitlines()[0]
         if missed:
             summary += "\n\nNot caught:\n" + "\n".join(f"- `{m.label}`" for m in missed)
@@ -628,7 +681,9 @@ class Orchestrator:
             "tests": report.total if report else 0,
             "tests passing": report.passed if report else 0,
             "tests linked to a requirement": len(self.graph.of_kind("test")),
+            "requirements verified": list(self.verification().values()).count("verified"),     # D47
             "tickets": self.state.ticket_count,
+            "phases out of date": len(self.stale_phases()),                       # D48
             "LLM calls": len(calls),
             "failed LLM calls": sum(1 for c in calls if c.get("error")),
             "self-checks": sum(1 for c in calls if c.get("submissions")),          # D40
@@ -651,11 +706,16 @@ class Orchestrator:
             r = self._run(agent, prompt + _sec("Check", f"Your list has {len(r.requirements)} requirement(s), but the "
                                                f"developer's last message has {points} numbered points. Return the "
                                                "complete list: every point leads to at least one requirement."))
+        kept = []
         if r.requirements:
-            reqs = [q.model_dump() for q in r.requirements]
+            reqs, kept = _merge_requirements(parse_requirements(self.ws.read("requirements.md")),
+                                             [q.model_dump() for q in r.requirements], text)
             self.ws.write("requirements.md", render_requirements(reqs))
             self._sync_requirements(reqs)
         out = [r.message]
+        if kept:
+            out.append(f"⚠️ The answer left out {len(kept)} requirement(s) you did not ask to remove; they were kept: "
+                       + ", ".join(kept) + ". To remove a requirement, name its id.")
         if r.questions:
             out.append("**Questions:**\n" + "\n".join(f"{i}. {q}" for i, q in enumerate(r.questions, 1)))
         if r.assumptions:
@@ -677,6 +737,11 @@ class Orchestrator:
         ids = [q.id for q in r.requirements]
         if dup := sorted({i for i in ids if ids.count(i) > 1}):
             problems.append(f"requirement ids used more than once: {', '.join(dup)}")
+        if r.requirements and (gone := _dropped(parse_requirements(self.ws.read("requirements.md")),
+                                                 [q.model_dump() for q in r.requirements], text)):
+            problems.append(f"{len(gone)} requirement(s) of the current list are missing: {', '.join(gone[:15])}"
+                            + (" ..." if len(gone) > 15 else "") + ". Return the complete list with every current "
+                            "requirement; remove one only when the developer names its id")
         return problems
 
     def _design(self, text: str) -> str:
@@ -748,6 +813,7 @@ class Orchestrator:
             self.ws.write(f"design/{d.id}.mmd", texts[d.id])
         self.ws.write("design/index.json", json.dumps(index, indent=2) + "\n")
         self._relink_design()
+        self._record_basis(Phase.DESIGN, Phase.REFINEMENT)
 
     def _design_proposal_problems(self, r) -> list[str]:
         """submit_design: the design check (D16) on the design as it would be after this answer. A question
@@ -848,6 +914,8 @@ class Orchestrator:
                       "the design:\n" + drift.summary())
         if sc:
             check += f"\n\n{sc.summary()}"
+        self.state.code_gaps = [g.model_dump() for g in r.deviations]
+        check += _gap_list("Not implemented as written, so not counted as met", self.state.code_gaps)
         return f"{r.message}\n\n**Files:** {', '.join(written) or 'none'}\n\n{check}\n\nRun: `{self.state.run_command}`"
 
     def _write_code(self, r) -> list[str]:
@@ -861,6 +929,7 @@ class Orchestrator:
         if r.run_command:
             self.state.run_command = r.run_command
         self._relink_code()
+        self._record_basis(Phase.CODE)
         return written
 
     def _code_problems(self, written: list[str], follow_design: bool, root: Path | None = None) -> list[str]:
@@ -903,7 +972,10 @@ class Orchestrator:
             for f in r.files:
                 self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
-        return f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
+        self._record_basis(Phase.TEST)
+        self.state.test_gaps = [g.model_dump() for g in r.gaps]
+        return (f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
+                + _gap_list("Not tested, or only partly, so not counted as verified", self.state.test_gaps))
 
     def _test_proposal_problems(self, suite) -> list[str]:
         """submit_tests: are there tests, do they parse, is every test named after its requirement (the trace links
@@ -977,6 +1049,7 @@ class Orchestrator:
             self.ws.write(path, f.content)
             if path.endswith(".sh"):
                 (self.ws.root / path).chmod(0o755)
+        self._record_basis(Phase.DEPLOY)
 
     def _ticket(self, text: str) -> str:
         """P7. A new ticket gets an impact analysis. While a ticket is pending, a message answers its questions:
@@ -1065,7 +1138,27 @@ class Orchestrator:
         uncovered = self.graph.uncovered("requirement", "test")
         if uncovered:
             msg += f"\n\nRequirements without tests: {', '.join(uncovered)}"
+        if verdicts := self.verification():
+            msg += "\n\n" + verification_line(verdicts)
         return msg
+
+    def verification(self) -> dict[str, str]:
+        """Per requirement: verified (it has tests and all of them pass), failing, no test, partly tested (the
+        TesterAgent declared a gap) or not met (the CoderAgent declared a deviation). Only verified counts (D47)."""
+        report = self.state.test_report
+        outcomes: dict[str, list[str]] = {}
+        for c in report.cases if report else []:
+            if c.requirement:
+                outcomes.setdefault(c.requirement, []).append(c.outcome)
+        not_met = {g["requirement"] for g in self.state.code_gaps}
+        partly = {g["requirement"] for g in self.state.test_gaps}
+        verdicts = {}
+        for node in self.graph.of_kind("requirement"):
+            got = outcomes.get(node.id, [])
+            verdicts[node.id] = ("not met" if node.id in not_met else "partly tested" if node.id in partly
+                                 else "no test" if not got else "verified" if all(o == "passed" for o in got)
+                                 else "failing")
+        return verdicts
 
     def _drift(self) -> DriftReport:
         return detect_drift(self._drift_diagrams(), self.ws.root / "src")
