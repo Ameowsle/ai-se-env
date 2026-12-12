@@ -137,6 +137,18 @@ def _gap_list(title: str, gaps: list[dict]) -> str:
     return f"\n\n⚠️ {title}:\n" + "\n".join(f"- {g['requirement']}: {g['reason']}" for g in gaps) if gaps else ""
 
 
+def _gap_sec(gaps: list[dict]) -> str:
+    """Earlier gaps for the agent's prompt. Nothing without gaps, so that recorded prompts stay the same (D50)."""
+    return _sec("Declared gaps", "\n".join(f"- {g['requirement']}: {g['reason']}" for g in gaps)) if gaps else ""
+
+
+def _merge_gaps(old: list[dict], declared: list, resolved: list[str]) -> list[dict]:
+    """An earlier gap stays until the agent names its id in `resolved`; one declared again gets the new reason. An
+    answer about a small change says nothing about the other gaps (D50)."""
+    by_id = {g["requirement"]: g for g in old if g["requirement"] not in resolved}
+    return list((by_id | {g.requirement: g.model_dump() for g in declared}).values())
+
+
 def verification_line(verdicts: dict[str, str]) -> str:
     """'Requirements verified: 5 of 8 (2 no test, 1 not met)' (D47)."""
     counts = {v: list(verdicts.values()).count(v) for v in ("failing", "no test", "partly tested", "not met")}
@@ -888,20 +900,23 @@ class Orchestrator:
         the direction of the repair (D6)."""
         agent = coder.build_agent()
         what = "syntax, `# Implements:` lines" + (", class diagram" if follow_design else "")
-        r, sc = self._produce(agent, self._ctx(design=True, code=True) + _sec("Developer", text), "submit_code", what,
-                              lambda a: self._code_proposal_problems(a, follow_design))
+        gaps = _gap_sec(self.state.code_gaps)
+        r, sc = self._produce(agent, self._ctx(design=True, code=True) + gaps + _sec("Developer", text), "submit_code",
+                              what, lambda a: self._code_proposal_problems(a, follow_design))
+        self.state.code_gaps = _merge_gaps(self.state.code_gaps, r.deviations, r.resolved)
         written = self._write_code(r)
         problems, corrected = self._code_problems(written, follow_design), False
         if problems and self._may_correct(sc):
             fix = ("An automatic check found these problems in your code. Fix them and return every file you "
                    "change.\n" + "\n".join(f"- {p}" for p in shorten(problems)))
             try:
-                r2 = self._run(agent, self._ctx(design=True, code=True) + _sec("Developer", text)
+                r2 = self._run(agent, self._ctx(design=True, code=True) + gaps + _sec("Developer", text)
                                + _sec("Problems to fix", fix))
             except Exception as e:                 # keep the first code and show its problems
                 problems.append(f"the automatic correction could not run ({type(e).__name__})")
             else:
                 corrected, r = True, r2
+                self.state.code_gaps = _merge_gaps(self.state.code_gaps, r2.deviations, r2.resolved)
                 written = sorted(set(written) | set(self._write_code(r2)))
                 problems = self._code_problems(written, follow_design)
         tried = " after one automatic correction" if corrected else ""
@@ -914,7 +929,6 @@ class Orchestrator:
                       "the design:\n" + drift.summary())
         if sc:
             check += f"\n\n{sc.summary()}"
-        self.state.code_gaps = [g.model_dump() for g in r.deviations]
         check += _gap_list("Not implemented as written, so not counted as met", self.state.code_gaps)
         return f"{r.message}\n\n**Files:** {', '.join(written) or 'none'}\n\n{check}\n\nRun: `{self.state.run_command}`"
 
@@ -956,8 +970,9 @@ class Orchestrator:
 
     def _tests(self, text: str) -> str:
         current = self.ws.snapshot("tests", "test_*.py") if self.ws.files("tests", "test_*.py") else ""
+        gaps = _gap_sec(self.state.test_gaps)
         r, sc = self._produce(tester.build_agent(), self._ctx(design=True, code=True)
-                              + (_sec("Current tests", current) if current else "") + _sec("Developer", text),
+                              + (_sec("Current tests", current) if current else "") + gaps + _sec("Developer", text),
                               "submit_tests", "test names linked to requirements; pytest collects and starts them",
                               self._test_proposal_problems)
         for f in r.files:
@@ -967,13 +982,13 @@ class Orchestrator:
             # Seen with DeepSeek: only a conftest.py. Asked again once, like the other checks.
             agent_note = "Your answer contained no test function in a tests/test_*.py file. Return the test files."
             r = self._run(tester.build_agent(), self._ctx(design=True, code=True)
-                          + (_sec("Current tests", current) if current else "") + _sec("Developer", text)
+                          + (_sec("Current tests", current) if current else "") + gaps + _sec("Developer", text)
                           + _sec("Problems to fix", agent_note))
             for f in r.files:
                 self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
         self._record_basis(Phase.TEST)
-        self.state.test_gaps = [g.model_dump() for g in r.gaps]
+        self.state.test_gaps = _merge_gaps(self.state.test_gaps, r.gaps, r.resolved)
         return (f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
                 + _gap_list("Not tested, or only partly, so not counted as verified", self.state.test_gaps))
 

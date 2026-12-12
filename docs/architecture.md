@@ -41,11 +41,11 @@ phase and returns the problems; the agent fixes them and hands in once more (D40
 
 | Agent | Phase | Tool | What the tool checks |
 |---|---|---|---|
-| RequirementsAgent | P1, tickets | `submit_requirements` | a message for the developer, one requirement or more per numbered point, unique ids |
+| RequirementsAgent | P1, tickets | `submit_requirements` | a message for the developer, one requirement or more per numbered point, unique ids, no current requirement left out unless the developer named it (D45) |
 | DesignAgent | P2, P3, tickets, drift repair | `submit_design` | the design check on the merged design: Mermaid structure, sequence participants and calls against the class diagram, every requirement realized. A question (`action: answer`) passes at once and changes nothing. |
 | DesignReviewer | P3 | none | produces findings, not an artefact |
 | CoderAgent | P4, tickets, drift repair | `submit_code` | on a sandbox copy with the proposed files: the code parses, every file has `# Implements:`, and (when the code has to follow the design) no drift against the class diagram |
-| TesterAgent | P5, tickets | `submit_tests` | on a sandbox copy: there are tests, they parse, they are named `test_req_<n>_...`, pytest collects and starts them. A failing assertion is no problem: it may have found a bug. |
+| TesterAgent | P5, tickets | `submit_tests` | on a sandbox copy: there are tests, they parse, they are named `test_req_<n>_...`, every functional must requirement has a test (D49), pytest collects and starts them. A failing assertion is no problem: it may have found a bug. |
 | TestAnalyst | P5 | `submit_analysis` | runs the tests with the proposed fix on a sandbox copy and reports what still fails |
 | DeployerAgent | P6, tickets | `submit_deployment` | on a sandbox copy: `COPY` sources and compose paths exist, scripts parse, a start command, `python3` instead of `python` |
 | MaintenanceAgent | P7 | `submit_impact_analysis` | a plan or a question, descriptions and ids that are not placeholders |
@@ -66,6 +66,9 @@ a tool and the orchestrator runs the same check and asks once more. `AISE_SELF_C
 | Deterministic checks | Running tests, detecting drift and checking the design are plain code, not LLM calls. |
 | Design stays consistent | After every design change the design check runs: Mermaid structure, sequence participants and calls against the class diagram, requirement coverage. The DesignAgent sees the problems through `submit_design` and gets one more answer; the rest is a warning for the developer. A question never changes the design. |
 | Check, correct once, then warn | The same loop (inside the agent's submit tool) for code (parses, `# Implements:` lines, drift against the class diagram) and deployment (referenced files exist, `run.sh` parses, the app starts). Drift is sent back only when the code has to follow the design; otherwise the developer chooses the direction. |
+| Approvals can go out of date | Each approved phase keeps a fingerprint of what it was built from. When that changes, the phase strip shows ⚠ and the developer generates again or approves again (D48). |
+| Gaps are declared, not hidden | The agents know what aise can build. The CoderAgent and TesterAgent name requirements they could not meet or test; these do not count as verified until the agent names them as resolved (D47, D50). |
+| Generated code is not trusted | Tests and run scripts run without our API key and settings (D44). |
 | The deployment is tried out | "Run Docker check" (D43, developer's button, no LLM) builds the images, starts an isolated copy of the stack, asks the app over HTTP and removes everything. The result is shown to the developer; it is not a gate. |
 | Tests that can catch bugs | The bug injector flips one operator in the generated code and runs the tests; the bug stays until the TestAnalyst's fix or an undo. A mutation check of 10 bugs gives each showcase a test-quality number. |
 | Maintenance is traceable | A ticket keeps its impact analysis, the developer's answers, the log of what each agent changed and a diff of all artefacts (`tickets/TICKET-n.diff`). |

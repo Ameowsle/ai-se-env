@@ -23,6 +23,8 @@ class TestSuite(BaseModel):
     files: list[TestFile]
     gaps: list[Gap] = Field(default_factory=list, description="Requirements you could not test, or only partly, "
                             "each with the reason; empty if every requirement is tested")
+    resolved: list[str] = Field(default_factory=list, description="Ids from 'Declared gaps' that these tests now "
+                                "cover completely")
     message: str
 
 
@@ -44,6 +46,8 @@ SEQUENCE DIAGRAMS, not from the code alone.
   complete content of every test file you change; files you leave out stay as they are.
 - If a requirement cannot be tested here, or only partly (behaviour in a browser, real timing, a real network),
   declare it in `gaps` with the reason. Such a requirement does not count as verified, even if a test passes.
+  "Declared gaps" lists earlier ones; they stay until you name their id in `resolved`, which you do only when the
+  tests now cover the requirement completely.
 """ + PLATFORM
 
 ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output, the code, the failing test

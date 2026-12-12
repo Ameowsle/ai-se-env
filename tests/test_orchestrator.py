@@ -738,7 +738,7 @@ def test_a_green_test_does_not_verify_a_requirement_with_a_declared_gap(tested, 
     assert "Not implemented as written" in reply and "REQ-1: localStorage" in reply
     assert tested.run_tests().endswith("Requirements verified: 0 of 1 (1 not met)")
 
-    script.add("CoderAgent", CODE_RESULT)
+    script.add("CoderAgent", CODE_RESULT.model_copy(update={"resolved": ["REQ-1"]}))
     tested.send(QUICK[Phase.CODE][1])
     script.add("TesterAgent", TEST_RESULT.model_copy(update={"gaps": [Gap(requirement="REQ-1", reason="no browser")]}))
     tested.goto(Phase.TEST)
@@ -792,3 +792,38 @@ def test_every_functional_must_requirement_needs_a_test(tested):
     suite = TestSuite(files=[TestFile(path="tests/test_todo.py", content=with_test, verifies=["REQ-1", "REQ-2"])],
                       message="Tests ready.")
     assert not tested._test_proposal_problems(suite)
+
+
+def test_a_declared_gap_stays_until_the_agent_says_it_is_resolved(tested, script):
+    """D50: before, every answer replaced the list, so a gap was gone after the next small change and the
+    requirement counted as verified."""
+    from aise.agents.platform import Gap
+    gap = [Gap(requirement="REQ-1", reason="no browser here")]
+    for phase, agent, result, field in ((Phase.CODE, "CoderAgent", CODE_RESULT, "deviations"),
+                                        (Phase.TEST, "TesterAgent", TEST_RESULT, "gaps")):
+        tested.goto(phase)
+        script.add(agent, result.model_copy(update={field: gap}))
+        tested.send(QUICK[phase][1])
+        assert "Declared gaps" not in script.prompts[-1][1]        # no gaps, same prompt as in recorded runs
+        script.add(agent, result)
+        reply = tested.send("Rename a variable.")
+        assert "## Declared gaps\n- REQ-1: no browser here" in script.prompts[-1][1]      # the agent knows about it
+        assert "REQ-1: no browser here" in reply and "verified: 0 of 1" in tested.run_tests()
+        script.add(agent, result.model_copy(update={"resolved": ["REQ-1"]}))
+        assert "no browser here" not in tested.send("REQ-1 works now.").split("Files")[-1]
+        assert "verified: 1 of 1" in tested.run_tests()
+
+
+def test_generated_tests_go_out_of_date_with_the_code(tested, script):
+    """D48 and D47 both changed the end of the test step: the tests are current after generating them, and out of
+    date after a hand edit of the code."""
+    script.add("TesterAgent", TEST_RESULT)
+    tested.send(QUICK[Phase.TEST][1])
+    tested.approve()
+    assert tested.stale_phases() == []
+    tested.edit_file("src/app/todo.py", tested.ws.read("src/app/todo.py") + "# edited\n")
+    assert Phase.TEST in tested.stale_phases()
+    script.add("TesterAgent", TEST_RESULT)
+    tested.goto(Phase.TEST)
+    tested.send(QUICK[Phase.TEST][1])
+    assert Phase.TEST not in tested.stale_phases()
