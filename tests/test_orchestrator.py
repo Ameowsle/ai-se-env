@@ -777,3 +777,18 @@ def test_later_phases_go_out_of_date_when_an_earlier_artefact_changes(designed, 
     designed.goto(Phase.CODE)
     designed.approve()                                  # still fits: approved again
     assert designed.stale_phases() == []
+
+
+def test_every_functional_must_requirement_needs_a_test(tested):
+    """D49: before, a must requirement without a test was only listed after the run."""
+    reqs = tested.ws.read("requirements.md")
+    assert not tested._test_proposal_problems(TEST_RESULT)
+    tested.update_requirements(reqs + "- **REQ-2** (functional, must): The system shall delete items.\n"
+                               "- **REQ-3** (functional, should): The system shall sort items.\n"
+                               "- **REQ-4** (non_functional, must): The code shall use the standard library only.\n")
+    assert tested._test_proposal_problems(TEST_RESULT) == [
+        "1 functional must requirement(s) have no test named test_req_<n>_<what>: REQ-2. Add at least one test for each"]
+    with_test = TEST + "\n\ndef test_req_2_delete_item():\n    assert True\n"
+    suite = TestSuite(files=[TestFile(path="tests/test_todo.py", content=with_test, verifies=["REQ-1", "REQ-2"])],
+                      message="Tests ready.")
+    assert not tested._test_proposal_problems(suite)
