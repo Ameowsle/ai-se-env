@@ -20,6 +20,7 @@ class Settings:
     autocommit: bool    # commit approved artefacts with the agent as author
     showcases_dir: Path
     cache_dir: Path
+    self_check: bool = False   # agents check their answer with a submit tool (D40); off: plain answers (D37)
 
 
 def get_settings() -> Settings:
@@ -31,4 +32,5 @@ def get_settings() -> Settings:
         autocommit=os.getenv("AISE_AUTOCOMMIT", "0") == "1",
         showcases_dir=Path(os.getenv("AISE_SHOWCASES_DIR") or ROOT / "showcases"),
         cache_dir=ROOT / ".cache" / "llm",
+        self_check=os.getenv("AISE_SELF_CHECK", "1") == "1",
     )

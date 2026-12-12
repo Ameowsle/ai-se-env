@@ -1,0 +1,152 @@
+classDiagram
+    class Config {
+        +str host
+        +int port
+        +str db_path
+        +load(argv) Config
+        +from_env() Config
+    }
+
+    class Database {
+        +str path
+        -Lock lock
+        -Connection conn
+        +connect()
+        +initialize()
+        +execute(sql, params) int
+        +query(sql, params) list
+        +close()
+    }
+
+    class MemberRepository {
+        +Database db
+        +list_members() list
+        +get_member(member_id) dict
+        +seed_members() list
+    }
+
+    class ExpenseRepository {
+        +Database db
+        +list_expenses() list
+        +get_expense(expense_id) dict
+        +insert_expense(payer_id, amount_rappen, description, date, shares) dict
+        +delete_expense(expense_id) bool
+    }
+
+    class SettlementRepository {
+        +Database db
+        +list_settlements() list
+        +insert_settlement(from_id, to_id, amount_rappen, date) dict
+        +delete_settlement(settlement_id) bool
+    }
+
+    class Money {
+        +to_rappen(value) int
+        +valid_amount(value) bool
+        +split(amount_rappen, participants) dict
+    }
+
+    class BalanceService {
+        +MemberRepository members
+        +ExpenseRepository expenses
+        +SettlementRepository settlements
+        +SettlementCalculator calculator
+        +balances() list
+        +suggest_transfers() list
+    }
+
+    class SettlementCalculator {
+        +suggest_transfers(balances) list
+    }
+
+    class ExpenseService {
+        +ExpenseRepository expenses
+        +MemberRepository members
+        +Money money
+        +validate(payload) dict
+        +create_expense(payload) dict
+        +list_expenses() list
+        +delete_expense(expense_id) bool
+    }
+
+    class SettlementService {
+        +SettlementRepository settlements
+        +MemberRepository members
+        +Money money
+        +create_settlement(payload) dict
+        +list_settlements() list
+        +delete_settlement(settlement_id) bool
+    }
+
+    class ApiRouter {
+        +MemberRepository members
+        +ExpenseService expense_service
+        +SettlementService settlement_service
+        +BalanceService balance_service
+        +dispatch(method, path, body) tuple
+        +route_get(path) tuple
+        +route_post(path, body) tuple
+        +route_delete(path) tuple
+    }
+
+    class RequestHandler {
+        +ApiRouter router
+        +StaticFiles static_files
+        +do_GET()
+        +do_POST()
+        +do_DELETE()
+        +do_PUT()
+        +do_PATCH()
+        +send_json(status, payload)
+        +send_error_json(status, message)
+    }
+
+    class StaticFiles {
+        +str root
+        +read(path) tuple
+        +content_type(path) str
+    }
+
+    class AppServer {
+        +Config config
+        +Database db
+        +ApiRouter router
+        +run()
+        +build_server() HTTPServer
+    }
+
+    class ApiError {
+        +int status
+        +str message
+    }
+
+    note for RequestHandler "Subclass of http.server.BaseHTTPRequestHandler"
+    note for ApiError "Raised by services and rendered as JSON error by RequestHandler"
+    note for SettlementCalculator "Greedy matching of largest debtor with largest creditor, ties broken alphabetically; at most n-1 transfers"
+
+    AppServer *-- Config
+    AppServer *-- Database
+    AppServer --> ApiRouter
+    AppServer --> StaticFiles
+    RequestHandler --> ApiRouter
+    RequestHandler --> StaticFiles
+    ApiRouter --> ExpenseService
+    ApiRouter --> SettlementService
+    ApiRouter --> BalanceService
+    ApiRouter --> MemberRepository
+    ExpenseService --> ExpenseRepository
+    ExpenseService --> MemberRepository
+    ExpenseService --> Money
+    ExpenseService --> ApiError
+    SettlementService --> SettlementRepository
+    SettlementService --> MemberRepository
+    SettlementService --> Money
+    SettlementService --> ApiError
+    BalanceService --> ExpenseRepository
+    BalanceService --> SettlementRepository
+    BalanceService --> MemberRepository
+    BalanceService --> SettlementCalculator
+    SettlementCalculator --> ApiError
+    MemberRepository --> Database
+    ExpenseRepository --> Database
+    SettlementRepository --> Database

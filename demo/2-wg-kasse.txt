@@ -1,0 +1,43 @@
+# WG-Kasse (medium): shared expenses of a flat share, with a database and a web front end.
+# Maintenance change (C2): a design change, reflected in the code and the tests.
+# Run:  PYTHONPATH=src python -m aise.runner demo/2-wg-kasse.txt --fresh
+
+# P1 Requirements
+say We want a small web app for our flat share to track shared expenses: who paid what, who owes whom, and how to settle up.
+say 1. Four to six flatmates and no login: everyone picks their name on the page. 2. An expense has a payer, an amount in CHF, a description, a date and the flatmates who share it, split equally. 3. The balance page shows for each flatmate how much they owe or get back, and a settle-up suggests the fewest transfers that clear all debts. 4. Data lives in a SQLite database file; the app runs locally. 5. Components: a web front end (plain HTML and JavaScript), a JSON HTTP API in Python with the standard library only (http.server), and the database. Expenses can be deleted but not edited. Where something is still open, choose a sensible default and list it as an assumption.
+approve
+
+# P2 Design
+go
+say Why is the balance computed where it is? What would change if we stored balances instead of computing them?
+review
+accept 1
+approve
+
+# P3 Refinement
+approve
+
+# P4 Code
+go
+approve
+
+# P5 Testing
+go
+analyse
+fix
+inject-bug
+analyse
+fix
+undo-bug
+mutation 10
+approve
+
+# P6 Deployment
+go
+smoke
+approve
+
+# P7 Maintenance: a design change as a ticket
+say Design change: move the settle-up computation into its own class SettlementCalculator with a method suggest_transfers(balances) that returns the fewest transfers; the class that computes the balances delegates to it. Update the class and sequence diagrams, the code and the tests.
+apply
+drift

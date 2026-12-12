@@ -1,0 +1,2061 @@
+{
+  "nodes": {
+    "REQ-1": {
+      "id": "REQ-1",
+      "kind": "requirement",
+      "label": "The application runs locally as one Python 3 process that uses only the standard library (http.server, sqlite3, json, etc.); no third-party packages may be required to start or run it."
+    },
+    "REQ-2": {
+      "id": "REQ-2",
+      "kind": "requirement",
+      "label": "The server is started with a single command (e.g. `python3 server.py`) and listens on HTTP port 8000 by default; the port is overridable via an environment variable or command-line argument, and the server binds to localhost."
+    },
+    "REQ-3": {
+      "id": "REQ-3",
+      "kind": "requirement",
+      "label": "All data is persisted in a single SQLite database file whose path is configurable, defaulting to a file next to the server script; data survives server restarts."
+    },
+    "REQ-4": {
+      "id": "REQ-4",
+      "kind": "requirement",
+      "label": "On startup, if the database file or its tables do not exist, the server creates them automatically; the schema contains tables for members, expenses, expense participants and settlements."
+    },
+    "REQ-5": {
+      "id": "REQ-5",
+      "kind": "requirement",
+      "label": "The flat-share member list is stored in the database and seeded with 4 to 6 members on first start; member names are unique and non-empty."
+    },
+    "REQ-6": {
+      "id": "REQ-6",
+      "kind": "requirement",
+      "label": "There is no login, authentication or authorization; every page visitor has full access to all data."
+    },
+    "REQ-7": {
+      "id": "REQ-7",
+      "kind": "requirement",
+      "label": "The front end offers a name selector listing all members; the chosen name preselects the payer of a new expense and highlights that member's balance, and is held only in browser memory (re-selection is required after a page reload)."
+    },
+    "REQ-8": {
+      "id": "REQ-8",
+      "kind": "requirement",
+      "label": "An expense consists of exactly: payer (one member), amount (positive, CHF, at most two decimals), description (non-empty text), date (ISO YYYY-MM-DD, defaulting to today), and participants (a non-empty subset of members)."
+    },
+    "REQ-9": {
+      "id": "REQ-9",
+      "kind": "requirement",
+      "label": "The payer of an expense must be included in that expense's participant list."
+    },
+    "REQ-10": {
+      "id": "REQ-10",
+      "kind": "requirement",
+      "label": "An expense amount is split equally among its participants; amounts are handled in integer Rappen, and any remainder of a division not shared evenly is distributed one Rappen at a time to participants ordered alphabetically by name, so the shares always sum exactly to the expense amount."
+    },
+    "REQ-11": {
+      "id": "REQ-11",
+      "kind": "requirement",
+      "label": "The JSON HTTP API exposes endpoints at minimum: GET /api/members, GET /api/expenses, POST /api/expenses, DELETE /api/expenses/{id}, GET /api/balances, GET /api/settle-up, GET /api/settlements and POST /api/settlements."
+    },
+    "REQ-12": {
+      "id": "REQ-12",
+      "kind": "requirement",
+      "label": "All API responses use JSON with `Content-Type: application/json`; errors return a JSON object with an `error` message and a matching HTTP status (400 for invalid input, 404 for unknown resources/routes, 405 for unsupported methods)."
+    },
+    "REQ-13": {
+      "id": "REQ-13",
+      "kind": "requirement",
+      "label": "POST /api/expenses validates payer, amount (positive, ≤ 2 decimals), non-empty description, valid date and non-empty participant subset, rejects unknown member IDs with 400, and on success stores the expense and returns it with 201 and the calculated per-participant shares."
+    },
+    "REQ-14": {
+      "id": "REQ-14",
+      "kind": "requirement",
+      "label": "GET /api/expenses returns all stored expenses, newest first by date then creation order, each with id, payer, amount, description, date, participants and their shares."
+    },
+    "REQ-15": {
+      "id": "REQ-15",
+      "kind": "requirement",
+      "label": "DELETE /api/expenses/{id} removes the expense and its participant shares and returns 204; an unknown id returns 404."
+    },
+    "REQ-16": {
+      "id": "REQ-16",
+      "kind": "requirement",
+      "label": "Expenses cannot be edited: the server supports no PUT or PATCH operation on expenses and such requests return 405."
+    },
+    "REQ-17": {
+      "id": "REQ-17",
+      "kind": "requirement",
+      "label": "GET /api/balances returns, for every member, the net balance in Rappen equal to (amounts they paid) − (sum of their shares) + (settlements they paid) − (settlements they received), where a positive value means they are owed money and a negative value means they owe money; the sum of all balances is always exactly 0."
+    },
+    "REQ-18": {
+      "id": "REQ-18",
+      "kind": "requirement",
+      "label": "GET /api/settle-up returns a list of suggested transfers {from, to, amount} computed by a deterministic greedy matching of the largest debtor with the largest creditor (ties broken alphabetically by member name) until all balances are zero; the list contains at most n−1 transfers for n members with non-zero balances and leaves every member at zero."
+    },
+    "REQ-19": {
+      "id": "REQ-19",
+      "kind": "requirement",
+      "label": "POST /api/settlements records an actual repayment with payer member, recipient member, positive amount in Rappen and a date (defaulting to today), rejects self-payments, unknown members and invalid amounts with 400, and stores it so that balances reflect it."
+    },
+    "REQ-20": {
+      "id": "REQ-20",
+      "kind": "requirement",
+      "label": "GET /api/settlements returns the recorded settlements newest first, and DELETE /api/settlements/{id} removes one and returns 204 (404 for unknown id); recorded settlements cannot be edited."
+    },
+    "REQ-21": {
+      "id": "REQ-21",
+      "kind": "requirement",
+      "label": "The same server also serves the static front end: GET / returns the single-page app HTML, and its JavaScript and CSS are delivered by the same server, so a browser needs only the one URL."
+    },
+    "REQ-22": {
+      "id": "REQ-22",
+      "kind": "requirement",
+      "label": "The front end is plain HTML and JavaScript (no frameworks, no build step) and provides: an expense form (payer, amount, description, date, participant checkboxes), an expense list with a delete button per entry, a balance overview, a settle-up list of suggested transfers, and a form to record a settlement."
+    },
+    "REQ-23": {
+      "id": "REQ-23",
+      "kind": "requirement",
+      "label": "After creating or deleting an expense or settlement, the front end updates expenses, balances and settle-up suggestions by calling the API and re-rendering without a full page reload."
+    },
+    "REQ-24": {
+      "id": "REQ-24",
+      "kind": "requirement",
+      "label": "Deleting an expense or settlement in the front end requires an explicit confirmation, and a failed API call shows a visible error message instead of silently failing."
+    },
+    "REQ-25": {
+      "id": "REQ-25",
+      "kind": "requirement",
+      "label": "All amounts are displayed in CHF with two decimals and a currency label (e.g. `12.50 CHF`); amounts are never displayed as raw Rappen."
+    },
+    "REQ-26": {
+      "id": "REQ-26",
+      "kind": "requirement",
+      "label": "The app remains responsive and correct with up to 10 members and several hundred expenses and settlements; no pagination, search or filtering is required."
+    },
+    "REQ-27": {
+      "id": "REQ-27",
+      "kind": "requirement",
+      "label": "The server handles requests one at a time through a guarded SQLite connection, so concurrent requests from several flatmates cannot corrupt data or produce inconsistent balances."
+    },
+    "TICKET-1": {
+      "id": "TICKET-1",
+      "kind": "ticket",
+      "label": "Design change: move the settle-up computation into its own c"
+    },
+    "TICKET-2": {
+      "id": "TICKET-2",
+      "kind": "ticket",
+      "label": "Design change: move the settle-up computation into its own c"
+    },
+    "DIAG-use_cases": {
+      "id": "DIAG-use_cases",
+      "kind": "diagram",
+      "label": "Use cases"
+    },
+    "DIAG-classes": {
+      "id": "DIAG-classes",
+      "kind": "diagram",
+      "label": "Class diagram"
+    },
+    "DIAG-seq_start_server": {
+      "id": "DIAG-seq_start_server",
+      "kind": "diagram",
+      "label": "Start server and initialize database"
+    },
+    "DIAG-seq_view_dashboard": {
+      "id": "DIAG-seq_view_dashboard",
+      "kind": "diagram",
+      "label": "View dashboard: expenses, balances and settle-up"
+    },
+    "DIAG-seq_add_expense": {
+      "id": "DIAG-seq_add_expense",
+      "kind": "diagram",
+      "label": "Add expense"
+    },
+    "DIAG-seq_delete_expense": {
+      "id": "DIAG-seq_delete_expense",
+      "kind": "diagram",
+      "label": "Delete expense"
+    },
+    "DIAG-seq_record_settlement": {
+      "id": "DIAG-seq_record_settlement",
+      "kind": "diagram",
+      "label": "Record settlement"
+    },
+    "DIAG-seq_delete_settlement": {
+      "id": "DIAG-seq_delete_settlement",
+      "kind": "diagram",
+      "label": "Delete settlement"
+    },
+    "DIAG-components": {
+      "id": "DIAG-components",
+      "kind": "diagram",
+      "label": "Components"
+    },
+    "UC-1": {
+      "id": "UC-1",
+      "kind": "use_case",
+      "label": "Start server and initialize database"
+    },
+    "UC-2": {
+      "id": "UC-2",
+      "kind": "use_case",
+      "label": "Select member"
+    },
+    "UC-3": {
+      "id": "UC-3",
+      "kind": "use_case",
+      "label": "View expenses"
+    },
+    "UC-4": {
+      "id": "UC-4",
+      "kind": "use_case",
+      "label": "Add expense"
+    },
+    "UC-5": {
+      "id": "UC-5",
+      "kind": "use_case",
+      "label": "Delete expense"
+    },
+    "UC-6": {
+      "id": "UC-6",
+      "kind": "use_case",
+      "label": "View balances"
+    },
+    "UC-7": {
+      "id": "UC-7",
+      "kind": "use_case",
+      "label": "View settle-up suggestions"
+    },
+    "UC-8": {
+      "id": "UC-8",
+      "kind": "use_case",
+      "label": "Record settlement"
+    },
+    "UC-9": {
+      "id": "UC-9",
+      "kind": "use_case",
+      "label": "Delete settlement"
+    },
+    "UC-10": {
+      "id": "UC-10",
+      "kind": "use_case",
+      "label": "Open web app"
+    },
+    "CLS-Config": {
+      "id": "CLS-Config",
+      "kind": "class",
+      "label": "Config"
+    },
+    "CLS-Database": {
+      "id": "CLS-Database",
+      "kind": "class",
+      "label": "Database"
+    },
+    "CLS-MemberRepository": {
+      "id": "CLS-MemberRepository",
+      "kind": "class",
+      "label": "MemberRepository"
+    },
+    "CLS-ExpenseRepository": {
+      "id": "CLS-ExpenseRepository",
+      "kind": "class",
+      "label": "ExpenseRepository"
+    },
+    "CLS-SettlementRepository": {
+      "id": "CLS-SettlementRepository",
+      "kind": "class",
+      "label": "SettlementRepository"
+    },
+    "CLS-Money": {
+      "id": "CLS-Money",
+      "kind": "class",
+      "label": "Money"
+    },
+    "CLS-SettlementCalculator": {
+      "id": "CLS-SettlementCalculator",
+      "kind": "class",
+      "label": "SettlementCalculator"
+    },
+    "CLS-BalanceService": {
+      "id": "CLS-BalanceService",
+      "kind": "class",
+      "label": "BalanceService"
+    },
+    "CLS-ExpenseService": {
+      "id": "CLS-ExpenseService",
+      "kind": "class",
+      "label": "ExpenseService"
+    },
+    "CLS-SettlementService": {
+      "id": "CLS-SettlementService",
+      "kind": "class",
+      "label": "SettlementService"
+    },
+    "CLS-ApiRouter": {
+      "id": "CLS-ApiRouter",
+      "kind": "class",
+      "label": "ApiRouter"
+    },
+    "CLS-RequestHandler": {
+      "id": "CLS-RequestHandler",
+      "kind": "class",
+      "label": "RequestHandler"
+    },
+    "CLS-StaticFiles": {
+      "id": "CLS-StaticFiles",
+      "kind": "class",
+      "label": "StaticFiles"
+    },
+    "CLS-AppServer": {
+      "id": "CLS-AppServer",
+      "kind": "class",
+      "label": "AppServer"
+    },
+    "CLS-ApiError": {
+      "id": "CLS-ApiError",
+      "kind": "class",
+      "label": "ApiError"
+    },
+    "src/app/__init__.py": {
+      "id": "src/app/__init__.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/api_router.py": {
+      "id": "src/app/api_router.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/app_server.py": {
+      "id": "src/app/app_server.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/config.py": {
+      "id": "src/app/config.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/database.py": {
+      "id": "src/app/database.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/errors.py": {
+      "id": "src/app/errors.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/expense_repository.py": {
+      "id": "src/app/expense_repository.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/main.py": {
+      "id": "src/app/main.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/member_repository.py": {
+      "id": "src/app/member_repository.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/money.py": {
+      "id": "src/app/money.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/request_handler.py": {
+      "id": "src/app/request_handler.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/services.py": {
+      "id": "src/app/services.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/settlement_calculator.py": {
+      "id": "src/app/settlement_calculator.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/settlement_repository.py": {
+      "id": "src/app/settlement_repository.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static/app.css": {
+      "id": "src/app/static/app.css",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static/app.js": {
+      "id": "src/app/static/app.js",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static/index.html": {
+      "id": "src/app/static/index.html",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static_files.py": {
+      "id": "src/app/static_files.py",
+      "kind": "file",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_11_all_required_api_endpoints_are_available": {
+      "id": "tests/test_api_and_frontend.py::test_req_11_all_required_api_endpoints_are_available",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_18_settle_up_endpoint_uses_calculator_transfer_shape": {
+      "id": "tests/test_api_and_frontend.py::test_req_18_settle_up_endpoint_uses_calculator_transfer_shape",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_12_unknown_routes_and_ids_return_404_json": {
+      "id": "tests/test_api_and_frontend.py::test_req_12_unknown_routes_and_ids_return_404_json",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_12_invalid_input_returns_400_json": {
+      "id": "tests/test_api_and_frontend.py::test_req_12_invalid_input_returns_400_json",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_16_expenses_do_not_support_puts_or_patches": {
+      "id": "tests/test_api_and_frontend.py::test_req_16_expenses_do_not_support_puts_or_patches",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_12_api_responses_use_json_content_type": {
+      "id": "tests/test_api_and_frontend.py::test_req_12_api_responses_use_json_content_type",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_12_request_handler_renders_router_errors_as_json": {
+      "id": "tests/test_api_and_frontend.py::test_req_12_request_handler_renders_router_errors_as_json",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_21_static_files_serve_html_javascript_and_css": {
+      "id": "tests/test_api_and_frontend.py::test_req_21_static_files_serve_html_javascript_and_css",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_21_static_files_reject_missing_and_traversal_paths": {
+      "id": "tests/test_api_and_frontend.py::test_req_21_static_files_reject_missing_and_traversal_paths",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_21_request_handler_serves_index_and_assets": {
+      "id": "tests/test_api_and_frontend.py::test_req_21_request_handler_serves_index_and_assets",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_22_frontend_contains_required_ui_parts": {
+      "id": "tests/test_api_and_frontend.py::test_req_22_frontend_contains_required_ui_parts",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_22_frontend_uses_no_framework_or_build_step": {
+      "id": "tests/test_api_and_frontend.py::test_req_22_frontend_uses_no_framework_or_build_step",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_7_member_selection_is_in_memory_and_preselects_payer": {
+      "id": "tests/test_api_and_frontend.py::test_req_7_member_selection_is_in_memory_and_preselects_payer",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_23_ui_refetches_expenses_balances_and_settle_up_after_changes": {
+      "id": "tests/test_api_and_frontend.py::test_req_23_ui_refetches_expenses_balances_and_settle_up_after_changes",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_24_frontend_confirms_deletes_and_shows_errors": {
+      "id": "tests/test_api_and_frontend.py::test_req_24_frontend_confirms_deletes_and_shows_errors",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_25_amounts_are_displayed_in_chf_with_two_decimals": {
+      "id": "tests/test_api_and_frontend.py::test_req_25_amounts_are_displayed_in_chf_with_two_decimals",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_api_and_frontend.py::test_req_6_no_login_or_password_field": {
+      "id": "tests/test_api_and_frontend.py::test_req_6_no_login_or_password_field",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_1_application_uses_only_stdlib_imports": {
+      "id": "tests/test_data_and_money.py::test_req_1_application_uses_only_stdlib_imports",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_2_config_defaults_to_localhost_port_8000_and_data_db": {
+      "id": "tests/test_data_and_money.py::test_req_2_config_defaults_to_localhost_port_8000_and_data_db",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_2_port_and_db_overridable_from_environment": {
+      "id": "tests/test_data_and_money.py::test_req_2_port_and_db_overridable_from_environment",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_2_port_and_db_overridable_from_command_line": {
+      "id": "tests/test_data_and_money.py::test_req_2_port_and_db_overridable_from_command_line",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_2_invalid_port_is_rejected": {
+      "id": "tests/test_data_and_money.py::test_req_2_invalid_port_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_2_server_is_built_for_localhost": {
+      "id": "tests/test_data_and_money.py::test_req_2_server_is_built_for_localhost",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_4_initialize_creates_all_required_tables": {
+      "id": "tests/test_data_and_money.py::test_req_4_initialize_creates_all_required_tables",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_5_first_start_seeds_four_to_six_unique_non_empty_members": {
+      "id": "tests/test_data_and_money.py::test_req_5_first_start_seeds_four_to_six_unique_non_empty_members",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_5_member_names_are_enforced_unique_and_non_empty": {
+      "id": "tests/test_data_and_money.py::test_req_5_member_names_are_enforced_unique_and_non_empty",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_3_data_survives_reopening_the_sqlite_file": {
+      "id": "tests/test_data_and_money.py::test_req_3_data_survives_reopening_the_sqlite_file",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_10_convert_chf_to_integer_rappen": {
+      "id": "tests/test_data_and_money.py::test_req_10_convert_chf_to_integer_rappen",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_19_valid_amount_is_accepted": {
+      "id": "tests/test_data_and_money.py::test_req_19_valid_amount_is_accepted",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_19_invalid_amount_is_rejected": {
+      "id": "tests/test_data_and_money.py::test_req_19_invalid_amount_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_19_to_rappen_rejects_non_numeric_values": {
+      "id": "tests/test_data_and_money.py::test_req_19_to_rappen_rejects_non_numeric_values",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_10_split_is_equal_and_uses_alphabetical_remainder": {
+      "id": "tests/test_data_and_money.py::test_req_10_split_is_equal_and_uses_alphabetical_remainder",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_10_split_small_amount_sums_exactly": {
+      "id": "tests/test_data_and_money.py::test_req_10_split_small_amount_sums_exactly",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_10_split_even_amount_has_no_remainder": {
+      "id": "tests/test_data_and_money.py::test_req_10_split_even_amount_has_no_remainder",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_10_split_with_no_participants_returns_empty": {
+      "id": "tests/test_data_and_money.py::test_req_10_split_with_no_participants_returns_empty",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_18_app_server_wires_a_settlement_calculator": {
+      "id": "tests/test_data_and_money.py::test_req_18_app_server_wires_a_settlement_calculator",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_data_and_money.py::test_req_27_guarded_connection_handles_concurrent_writes": {
+      "id": "tests/test_data_and_money.py::test_req_27_guarded_connection_handles_concurrent_writes",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_13_create_expense_returns_201_payload_via_router": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_13_create_expense_returns_201_payload_via_router",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_8_date_defaults_to_today": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_8_date_defaults_to_today",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_8_description_is_stored_trimmed": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_8_description_is_stored_trimmed",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_13_invalid_expense_is_rejected_with_400": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_13_invalid_expense_is_rejected_with_400",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_13_unknown_payer_is_rejected_with_400": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_13_unknown_payer_is_rejected_with_400",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_13_unknown_participant_is_rejected_with_400": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_13_unknown_participant_is_rejected_with_400",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_9_payer_must_be_a_participant": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_9_payer_must_be_a_participant",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_14_expenses_are_newest_first_by_date_then_creation": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_14_expenses_are_newest_first_by_date_then_creation",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_15_delete_expense_removes_shares_and_returns_204": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_15_delete_expense_removes_shares_and_returns_204",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_16_put_and_patch_on_expenses_return_405": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_16_put_and_patch_on_expenses_return_405",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_17_balances_follow_paid_minus_share_plus_settlements": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_17_balances_follow_paid_minus_share_plus_settlements",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_17_all_members_are_listed_even_with_zero_balance": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_17_all_members_are_listed_even_with_zero_balance",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_settle_up_matches_largest_debtor_with_largest_creditor": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_settle_up_matches_largest_debtor_with_largest_creditor",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_ties_are_broken_alphabetically": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_ties_are_broken_alphabetically",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_no_transfers_when_balances_are_zero": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_no_transfers_when_balances_are_zero",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_settlement_calculator_returns_at_most_n_minus_one_transfers": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_settlement_calculator_returns_at_most_n_minus_one_transfers",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_settlement_calculator_leaves_all_balances_zero": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_settlement_calculator_leaves_all_balances_zero",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_balance_service_delegates_to_settlement_calculator": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_balance_service_delegates_to_settlement_calculator",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_18_settle_up_endpoint_reflects_stored_balances": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_18_settle_up_endpoint_reflects_stored_balances",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_19_record_settlement_and_reflect_in_balances": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_19_record_settlement_and_reflect_in_balances",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_19_invalid_settlement_is_rejected_with_400": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_19_invalid_settlement_is_rejected_with_400",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_19_self_payment_is_rejected": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_19_self_payment_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_19_unknown_members_are_rejected": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_19_unknown_members_are_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_20_settlements_are_newest_first_and_deletable": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_20_settlements_are_newest_first_and_deletable",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_20_settlements_cannot_be_edited": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_20_settlements_cannot_be_edited",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_expenses_and_settlements.py::test_req_26_handles_ten_members_and_hundreds_of_records": {
+      "id": "tests/test_expenses_and_settlements.py::test_req_26_handles_ten_members_and_hundreds_of_records",
+      "kind": "test",
+      "label": ""
+    }
+  },
+  "links": [
+    {
+      "source": "TICKET-2",
+      "target": "REQ-18",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "REQ-1",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "REQ-2",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "REQ-3",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "REQ-27",
+      "relation": "changes"
+    },
+    {
+      "source": "REQ-1",
+      "target": "UC-1",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "UC-1",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "UC-1",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "UC-1",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-1",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "UC-2",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-2",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-14",
+      "target": "UC-3",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "UC-3",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "UC-3",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "UC-3",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-3",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-8",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "UC-4",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-4",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-15",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "UC-5",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-5",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-6",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-7",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-8",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-20",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "UC-9",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-9",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-6",
+      "target": "UC-10",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "UC-10",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "UC-10",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-10",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "CLS-Config",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "CLS-Config",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Config",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Config",
+      "target": "DIAG-seq_start_server",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-3",
+      "target": "CLS-Database",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "CLS-Database",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "CLS-Database",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-seq_start_server",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-seq_delete_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-seq_delete_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-5",
+      "target": "CLS-MemberRepository",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "CLS-MemberRepository",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "DIAG-seq_start_server",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-14",
+      "target": "CLS-ExpenseRepository",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "CLS-ExpenseRepository",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-ExpenseRepository",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseRepository",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseRepository",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseRepository",
+      "target": "DIAG-seq_delete_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseRepository",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-20",
+      "target": "CLS-SettlementRepository",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-SettlementRepository",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementRepository",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementRepository",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementRepository",
+      "target": "DIAG-seq_delete_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementRepository",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-10",
+      "target": "CLS-Money",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "CLS-Money",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "CLS-Money",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Money",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Money",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Money",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "CLS-SettlementCalculator",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-SettlementCalculator",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementCalculator",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementCalculator",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "CLS-BalanceService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "CLS-BalanceService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-BalanceService",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-BalanceService",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-BalanceService",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-8",
+      "target": "CLS-ExpenseService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "CLS-ExpenseService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "CLS-ExpenseService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-ExpenseService",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseService",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseService",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseService",
+      "target": "DIAG-seq_delete_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ExpenseService",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "CLS-SettlementService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-SettlementService",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementService",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementService",
+      "target": "DIAG-seq_delete_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-SettlementService",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-11",
+      "target": "CLS-ApiRouter",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "CLS-ApiRouter",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "CLS-ApiRouter",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "CLS-ApiRouter",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-seq_delete_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-seq_delete_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "CLS-RequestHandler",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "CLS-RequestHandler",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-seq_delete_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-seq_delete_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-21",
+      "target": "CLS-StaticFiles",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-StaticFiles",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StaticFiles",
+      "target": "DIAG-seq_view_dashboard",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-StaticFiles",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "CLS-AppServer",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "CLS-AppServer",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "CLS-AppServer",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-AppServer",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-AppServer",
+      "target": "DIAG-seq_start_server",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "CLS-ApiError",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-ApiError",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiError",
+      "target": "DIAG-seq_add_expense",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-ApiError",
+      "target": "DIAG-seq_record_settlement",
+      "relation": "shown_in"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "UC-7",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "CLS-BalanceService",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "CLS-ApiRouter",
+      "relation": "changes"
+    },
+    {
+      "source": "REQ-1",
+      "target": "src/app/__init__.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-11",
+      "target": "src/app/api_router.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "src/app/api_router.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-16",
+      "target": "src/app/api_router.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "src/app/api_router.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-ApiRouter",
+      "target": "src/app/api_router.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "src/app/app_server.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "src/app/app_server.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-21",
+      "target": "src/app/app_server.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-AppServer",
+      "target": "src/app/app_server.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "src/app/config.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-3",
+      "target": "src/app/config.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Config",
+      "target": "src/app/config.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-3",
+      "target": "src/app/database.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-4",
+      "target": "src/app/database.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-27",
+      "target": "src/app/database.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Database",
+      "target": "src/app/database.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "src/app/errors.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-ApiError",
+      "target": "src/app/errors.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-14",
+      "target": "src/app/expense_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-15",
+      "target": "src/app/expense_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-ExpenseRepository",
+      "target": "src/app/expense_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-1",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-2",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-AppServer",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-5",
+      "target": "src/app/member_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-11",
+      "target": "src/app/member_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-MemberRepository",
+      "target": "src/app/member_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-10",
+      "target": "src/app/money.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "src/app/money.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-25",
+      "target": "src/app/money.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-Money",
+      "target": "src/app/money.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-12",
+      "target": "src/app/request_handler.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-21",
+      "target": "src/app/request_handler.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-26",
+      "target": "src/app/request_handler.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-RequestHandler",
+      "target": "src/app/request_handler.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-8",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-10",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-13",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-19",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-BalanceService",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-ExpenseService",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SettlementService",
+      "target": "src/app/services.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-18",
+      "target": "src/app/settlement_calculator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SettlementCalculator",
+      "target": "src/app/settlement_calculator.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-20",
+      "target": "src/app/settlement_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-SettlementRepository",
+      "target": "src/app/settlement_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-22",
+      "target": "src/app/static/app.css",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-25",
+      "target": "src/app/static/app.css",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-22",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-23",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-24",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-25",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-21",
+      "target": "src/app/static/index.html",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-22",
+      "target": "src/app/static/index.html",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-21",
+      "target": "src/app/static_files.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-StaticFiles",
+      "target": "src/app/static_files.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "src/app/services.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "src/app/app_server.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-2",
+      "target": "src/app/api_router.py",
+      "relation": "changes"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_api_and_frontend.py::test_req_11_all_required_api_endpoints_are_available",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_api_and_frontend.py::test_req_18_settle_up_endpoint_uses_calculator_transfer_shape",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_api_and_frontend.py::test_req_12_unknown_routes_and_ids_return_404_json",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_api_and_frontend.py::test_req_12_invalid_input_returns_400_json",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "tests/test_api_and_frontend.py::test_req_16_expenses_do_not_support_puts_or_patches",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_api_and_frontend.py::test_req_12_api_responses_use_json_content_type",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_api_and_frontend.py::test_req_12_request_handler_renders_router_errors_as_json",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_api_and_frontend.py::test_req_21_static_files_serve_html_javascript_and_css",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_api_and_frontend.py::test_req_21_static_files_reject_missing_and_traversal_paths",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_api_and_frontend.py::test_req_21_request_handler_serves_index_and_assets",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_api_and_frontend.py::test_req_22_frontend_contains_required_ui_parts",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_api_and_frontend.py::test_req_22_frontend_uses_no_framework_or_build_step",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_api_and_frontend.py::test_req_7_member_selection_is_in_memory_and_preselects_payer",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_api_and_frontend.py::test_req_23_ui_refetches_expenses_balances_and_settle_up_after_changes",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_api_and_frontend.py::test_req_24_frontend_confirms_deletes_and_shows_errors",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_api_and_frontend.py::test_req_25_amounts_are_displayed_in_chf_with_two_decimals",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_api_and_frontend.py::test_req_6_no_login_or_password_field",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-1",
+      "target": "tests/test_data_and_money.py::test_req_1_application_uses_only_stdlib_imports",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_data_and_money.py::test_req_2_config_defaults_to_localhost_port_8000_and_data_db",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_data_and_money.py::test_req_2_port_and_db_overridable_from_environment",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_data_and_money.py::test_req_2_port_and_db_overridable_from_command_line",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_data_and_money.py::test_req_2_invalid_port_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_data_and_money.py::test_req_2_server_is_built_for_localhost",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_data_and_money.py::test_req_4_initialize_creates_all_required_tables",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_data_and_money.py::test_req_5_first_start_seeds_four_to_six_unique_non_empty_members",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_data_and_money.py::test_req_5_member_names_are_enforced_unique_and_non_empty",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_data_and_money.py::test_req_3_data_survives_reopening_the_sqlite_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_data_and_money.py::test_req_10_convert_chf_to_integer_rappen",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_data_and_money.py::test_req_19_valid_amount_is_accepted",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_data_and_money.py::test_req_19_invalid_amount_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_data_and_money.py::test_req_19_to_rappen_rejects_non_numeric_values",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_data_and_money.py::test_req_10_split_is_equal_and_uses_alphabetical_remainder",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_data_and_money.py::test_req_10_split_small_amount_sums_exactly",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_data_and_money.py::test_req_10_split_even_amount_has_no_remainder",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_data_and_money.py::test_req_10_split_with_no_participants_returns_empty",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_data_and_money.py::test_req_18_app_server_wires_a_settlement_calculator",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_data_and_money.py::test_req_27_guarded_connection_handles_concurrent_writes",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_expenses_and_settlements.py::test_req_13_create_expense_returns_201_payload_via_router",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_expenses_and_settlements.py::test_req_8_date_defaults_to_today",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_expenses_and_settlements.py::test_req_8_description_is_stored_trimmed",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_expenses_and_settlements.py::test_req_13_invalid_expense_is_rejected_with_400",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_expenses_and_settlements.py::test_req_13_unknown_payer_is_rejected_with_400",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_expenses_and_settlements.py::test_req_13_unknown_participant_is_rejected_with_400",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_expenses_and_settlements.py::test_req_9_payer_must_be_a_participant",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_expenses_and_settlements.py::test_req_14_expenses_are_newest_first_by_date_then_creation",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_expenses_and_settlements.py::test_req_15_delete_expense_removes_shares_and_returns_204",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "tests/test_expenses_and_settlements.py::test_req_16_put_and_patch_on_expenses_return_405",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_expenses_and_settlements.py::test_req_17_balances_follow_paid_minus_share_plus_settlements",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_expenses_and_settlements.py::test_req_17_all_members_are_listed_even_with_zero_balance",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_settle_up_matches_largest_debtor_with_largest_creditor",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_ties_are_broken_alphabetically",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_no_transfers_when_balances_are_zero",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_settlement_calculator_returns_at_most_n_minus_one_transfers",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_settlement_calculator_leaves_all_balances_zero",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_balance_service_delegates_to_settlement_calculator",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_expenses_and_settlements.py::test_req_18_settle_up_endpoint_reflects_stored_balances",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_expenses_and_settlements.py::test_req_19_record_settlement_and_reflect_in_balances",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_expenses_and_settlements.py::test_req_19_invalid_settlement_is_rejected_with_400",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_expenses_and_settlements.py::test_req_19_self_payment_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_expenses_and_settlements.py::test_req_19_unknown_members_are_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_expenses_and_settlements.py::test_req_20_settlements_are_newest_first_and_deletable",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_expenses_and_settlements.py::test_req_20_settlements_cannot_be_edited",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "tests/test_expenses_and_settlements.py::test_req_26_handles_ten_members_and_hundreds_of_records",
+      "relation": "verified_by"
+    }
+  ]
+}

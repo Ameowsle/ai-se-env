@@ -1,0 +1,309 @@
+{
+  "diagrams": [
+    {
+      "id": "use_cases",
+      "kind": "use_case",
+      "title": "Use cases"
+    },
+    {
+      "id": "classes",
+      "kind": "class",
+      "title": "Class model"
+    },
+    {
+      "id": "seq_add_housemate",
+      "kind": "sequence",
+      "title": "Add housemate"
+    },
+    {
+      "id": "seq_remove_housemate",
+      "kind": "sequence",
+      "title": "Remove housemate"
+    },
+    {
+      "id": "seq_add_chore",
+      "kind": "sequence",
+      "title": "Add chore"
+    },
+    {
+      "id": "seq_remove_chore",
+      "kind": "sequence",
+      "title": "Remove chore"
+    },
+    {
+      "id": "seq_assign_chores",
+      "kind": "sequence",
+      "title": "Assign chores for current week"
+    },
+    {
+      "id": "seq_show_assignments",
+      "kind": "sequence",
+      "title": "Show current week assignments"
+    },
+    {
+      "id": "seq_mark_done",
+      "kind": "sequence",
+      "title": "Mark assignment done"
+    },
+    {
+      "id": "seq_report_skip",
+      "kind": "sequence",
+      "title": "Report skipped chore"
+    },
+    {
+      "id": "seq_show_hall_of_shame",
+      "kind": "sequence",
+      "title": "Show hall of shame"
+    },
+    {
+      "id": "seq_show_history",
+      "kind": "sequence",
+      "title": "Show full history"
+    },
+    {
+      "id": "seq_show_fairness",
+      "kind": "sequence",
+      "title": "Show fairness counts"
+    },
+    {
+      "id": "components",
+      "kind": "component",
+      "title": "Components"
+    },
+    {
+      "id": "seq_configure_path",
+      "kind": "sequence",
+      "title": "Resolve the data file path"
+    },
+    {
+      "id": "seq_swap_chores",
+      "kind": "sequence",
+      "title": "Swap two housemates' chores for current week"
+    }
+  ],
+  "elements": [
+    {
+      "id": "UC-1",
+      "kind": "use_case",
+      "name": "Add housemate",
+      "realizes": [
+        "REQ-1",
+        "REQ-24"
+      ]
+    },
+    {
+      "id": "UC-2",
+      "kind": "use_case",
+      "name": "Remove housemate",
+      "realizes": [
+        "REQ-2"
+      ]
+    },
+    {
+      "id": "UC-3",
+      "kind": "use_case",
+      "name": "Add chore",
+      "realizes": [
+        "REQ-3"
+      ]
+    },
+    {
+      "id": "UC-4",
+      "kind": "use_case",
+      "name": "Remove chore",
+      "realizes": [
+        "REQ-4"
+      ]
+    },
+    {
+      "id": "UC-5",
+      "kind": "use_case",
+      "name": "Assign chores for current week",
+      "realizes": [
+        "REQ-5",
+        "REQ-6",
+        "REQ-14",
+        "REQ-15",
+        "REQ-16",
+        "REQ-18",
+        "REQ-25"
+      ]
+    },
+    {
+      "id": "UC-6",
+      "kind": "use_case",
+      "name": "Show current week assignments",
+      "realizes": [
+        "REQ-7"
+      ]
+    },
+    {
+      "id": "UC-7",
+      "kind": "use_case",
+      "name": "Mark assignment done",
+      "realizes": [
+        "REQ-8",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "UC-8",
+      "kind": "use_case",
+      "name": "Report skipped chore",
+      "realizes": [
+        "REQ-9",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "UC-9",
+      "kind": "use_case",
+      "name": "Show hall of shame",
+      "realizes": [
+        "REQ-10"
+      ]
+    },
+    {
+      "id": "UC-10",
+      "kind": "use_case",
+      "name": "Show full history",
+      "realizes": [
+        "REQ-17"
+      ]
+    },
+    {
+      "id": "UC-11",
+      "kind": "use_case",
+      "name": "Show fairness counts",
+      "realizes": [
+        "REQ-19"
+      ]
+    },
+    {
+      "id": "UC-12",
+      "kind": "use_case",
+      "name": "Swap two housemates' chores for current week",
+      "realizes": [
+        "REQ-5",
+        "REQ-7",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-ChoreCli",
+      "kind": "class",
+      "name": "ChoreCli",
+      "realizes": [
+        "REQ-13",
+        "REQ-20",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-ChoreService",
+      "kind": "class",
+      "name": "ChoreService",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-3",
+        "REQ-4",
+        "REQ-5",
+        "REQ-8",
+        "REQ-9",
+        "REQ-10",
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-20",
+        "REQ-24",
+        "REQ-25",
+        "REQ-26",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-AssignmentPlanner",
+      "kind": "class",
+      "name": "AssignmentPlanner",
+      "realizes": [
+        "REQ-5",
+        "REQ-6",
+        "REQ-14",
+        "REQ-16",
+        "REQ-18",
+        "REQ-28"
+      ]
+    },
+    {
+      "id": "CLS-StateStore",
+      "kind": "class",
+      "name": "StateStore",
+      "realizes": [
+        "REQ-11",
+        "REQ-21"
+      ]
+    },
+    {
+      "id": "CLS-JsonStateStore",
+      "kind": "class",
+      "name": "JsonStateStore",
+      "realizes": [
+        "REQ-11",
+        "REQ-12",
+        "REQ-13",
+        "REQ-21",
+        "REQ-22",
+        "REQ-23"
+      ]
+    },
+    {
+      "id": "CLS-Housemate",
+      "kind": "class",
+      "name": "Housemate",
+      "realizes": [
+        "REQ-1",
+        "REQ-2",
+        "REQ-10",
+        "REQ-24",
+        "REQ-26"
+      ]
+    },
+    {
+      "id": "CLS-Chore",
+      "kind": "class",
+      "name": "Chore",
+      "realizes": [
+        "REQ-3",
+        "REQ-4",
+        "REQ-5",
+        "REQ-11"
+      ]
+    },
+    {
+      "id": "CLS-Assignment",
+      "kind": "class",
+      "name": "Assignment",
+      "realizes": [
+        "REQ-5",
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-11",
+        "REQ-17",
+        "REQ-27"
+      ]
+    },
+    {
+      "id": "CLS-ChoreState",
+      "kind": "class",
+      "name": "ChoreState",
+      "realizes": [
+        "REQ-11",
+        "REQ-21",
+        "REQ-27",
+        "REQ-28"
+      ]
+    }
+  ]
+}

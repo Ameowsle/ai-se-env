@@ -1,0 +1,51 @@
+classDiagram
+  class GameService {
+    +create_game(topic_id)
+    +join_game(join_code, nickname)
+    +get_state(join_code, nickname)
+    +mark_word(join_code, nickname, word)
+    +unmark_word(join_code, nickname, word)
+    +close_game(join_code, host_token)
+  }
+  class Game {
+    +String join_code
+    +String topic_id
+    +String host_token
+    +String status
+    +String winner_nickname
+    +List leaderboard
+    +create(join_code, topic_id, host_token, words)
+    +add_player(nickname, words)
+    +find_player(nickname)
+    +is_running()
+    +check_bingo(session)
+    +record_bingo(session)
+    +snapshot()
+    +verify_host(host_token)
+    +close()
+  }
+  class PlayerSession {
+    +String nickname
+    +Card card
+    +Set marks
+    +create(nickname, words)
+    +mark(word)
+    +unmark(word)
+    +snapshot()
+  }
+  class Card {
+    +List squares
+    +build(words)
+    +contains(word)
+    +is_bingo(marks)
+    +reset_marks()
+  }
+  class WordListService {
+    +get_topics()
+    +get_words(topic_id)
+  }
+  GameService --> Game
+  GameService --> WordListService
+  Game --> PlayerSession
+  PlayerSession --> Card
+  note for PlayerSession "mark adds a mark and never clears one, so marking the same word twice keeps the mark and returns the unchanged marks; only unmark removes a mark."

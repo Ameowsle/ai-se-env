@@ -15,13 +15,14 @@ Instructions for AI coding assistants (Claude Code, Codex) working on this repo.
 Prioritise by deadline and by evidence: a feature that cannot be shown in the demo or cited in `evidence/` comes last.
 
 ## Architecture rules
-- **Agents propose, the orchestrator persists.** Agents return Pydantic models (`output_type`). Only `orchestrator.py` and `tools/workspace.py` write artefacts to disk. Exception: tools an agent calls explicitly (e.g. `run_pytest`).
+- **Agents propose, the orchestrator persists.** Agents return Pydantic models (`output_type`). Only `orchestrator.py` and `tools/workspace.py` write artefacts to disk. An agent's tools never write to the project.
+- **Agents check themselves (D40).** An agent that produces an artefact hands its answer in through one tool, `submit_<artefact>` (`agents/selfcheck.py`, `Orchestrator._produce()`), which runs the phase's deterministic check on the proposal (in memory or in `Workspace.sandbox()`) and returns the problems. At most two answers; then the orchestrator writes the last one and checks again. If the tool run gives nothing usable, the agent answers without a tool and the orchestrator corrects once. Do not give agents read tools: context goes into the prompt (D37, D38). `AISE_SELF_CHECK=0` turns the tools off.
 - **The developer approves every phase.** Never advance a phase without `Orchestrator.approve()`.
 - **Traceability first.** Every artefact element has an ID and is linked in `trace/graph.py`:
   `REQ-n` (requirement) → `UC-n` (use case) / `CLS-Name` (class) → `src/...` (file) → `test_req_n_...` (test).
   Generated code carries `# Implements: REQ-1, CLS-TodoList` comments; test names start with `test_req_<n>_`.
 - **Diagrams are Mermaid** text in `showcases/<name>/design/*.mmd`.
-- **One LLM entry point:** `llm.get_model()`. Always run agents through `Orchestrator._run()` so caching and mock mode work.
+- **One LLM entry point:** `llm.get_model()`. Always run agents through `Orchestrator._produce()` (with a submit tool) or `Orchestrator._run()` (plain answer) so caching and mock mode work.
 - **Drift detection is deterministic code**, not an LLM: `tools/drift.py` compares the class diagram with the Python AST.
 - **Design changes go through `Orchestrator._design()`.** A question (`action: answer`) writes nothing. A change is written, checked by `tools/design_check.py` (Mermaid structure, sequence calls vs. class diagram, requirement coverage) and sent back to the DesignAgent at most once; what remains is a warning for the developer, not a gate. `design/index.json` holds the kind of every diagram and the elements with their requirement links. An update keeps the diagrams it does not return; a diagram is deleted only when the agent names it in `removed`. The design prompt holds only what the developer typed and what the DesignAgent answered, never the output of buttons, so that mock mode can replay it.
 - **Trace queries follow link direction** (`downstream`, `upstream`). Never treat two requirements as related because they share a diagram or a file. For maintenance use `impact`: up to the requirements behind a node, then everything below them.
@@ -32,10 +33,13 @@ src/aise/config.py         settings from .env
 src/aise/llm.py            OpenRouter / DeepSeek model for the Agents SDK
 src/aise/orchestrator.py   phase state machine, runs agents, writes artefacts
 src/aise/agents/           one module per agent, each exposes build_agent()
-src/aise/tools/            workspace (files), pytest runner, design check, drift, git
+src/aise/tools/            workspace (files), pytest runner, design check, drift, git, deployment check, Docker check,
+                           bug injection (mutation), code navigation
+src/aise/runner.py         demo runner: drives the orchestrator from demo/<showcase>.txt, writes run-log.md
 src/aise/trace/graph.py    traceability graph (trace.json per showcase)
 src/aise/ui/app.py         Streamlit UI: chat + artefact tabs
-showcases/<name>/          generated artefacts per showcase project
+showcases/<name>/          generated artefacts per showcase project (+ run-log.md, stats.json, llm_calls.jsonl)
+demo/                      one script of developer steps per showcase, for the demo runner
 tests/                     tests for the environment itself (no LLM calls)
 docs/                      decisions, report notes, AI log, architecture (see Documentation duty)
 docs/course/               assignment PDF and our summary (reference only)
@@ -50,6 +54,8 @@ source .venv/bin/activate
 pytest                                   # environment tests, offline
 streamlit run src/aise/ui/app.py         # start the UI
 AISE_MOCK=1 streamlit run src/aise/ui/app.py   # replay cached LLM answers only
+AISE_SELF_CHECK=0 streamlit run src/aise/ui/app.py   # agents without submit tools (state before D40)
+PYTHONPATH=src python -m aise.runner demo/1-putzplan.txt --fresh   # produce a showcase from its script
 ```
 
 `AISE_SHOWCASES_DIR=<folder>` points the environment at another projects folder (used by the UI tests and for demo copies).
@@ -93,7 +99,7 @@ Each showcase demonstrates a different kind of change, so that together they cov
 | Folder | Project | Maintenance change to demonstrate |
 |---|---|---|
 | `1-putzplan` (small, live demo) | *Putzplan-Roulette*: CLI that assigns flat-share chores fairly, with a hall of shame | Requirement change, propagated to design, code, tests, deployment |
-| `2-medium` | tbd (several components, database, web front end) | Design change, reflected in code and tests |
+| `2-wg-kasse` | *WG-Kasse*: shared expenses of a flat share, SQLite, JSON API, web front end (D31, proposed) | Design change, reflected in code and tests |
 | `3-bingo` (larger) | *Buzzword-Bingo Live*: real-time multiplayer bingo for lectures, several services | Hand edit of the code, detected as drift and repaired; plus a bug ticket |
 
 Every folder below `showcases/` appears in the UI.

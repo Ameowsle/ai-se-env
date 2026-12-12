@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- Implements: REQ-9, REQ-15, REQ-17, REQ-25 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3b2eb8">
+  <title>Lecture Bingo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>Lecture Bingo</h1>
+  </header>
+
+  <main class="app-main">
+    <section id="view-start" class="view">
+      <h2>Join a game</h2>
+      <label class="field">
+        <span>Join code</span>
+        <input id="join-code" type="text" inputmode="latin" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="ABC123">
+      </label>
+      <label class="field">
+        <span>Nickname</span>
+        <input id="nickname" type="text" autocomplete="nickname" maxlength="24"
+               placeholder="Your nickname">
+      </label>
+      <button id="join-button" class="primary" type="button">Join game</button>
+      <p id="start-error" class="error" role="alert" hidden></p>
+
+      <details class="host-panel">
+        <summary>Host: open a new game</summary>
+        <label class="field">
+          <span>Topic</span>
+          <select id="topic-select"></select>
+        </label>
+        <button id="create-button" type="button">Open game</button>
+        <div id="host-result" class="host-result" hidden>
+          <p>Join code: <strong id="host-join-code"></strong></p>
+          <p class="token-line">Host token: <code id="host-token"></code></p>
+          <button id="close-game-button" class="danger" type="button">Close game</button>
+        </div>
+        <p id="host-message" class="message" role="status" hidden></p>
+      </details>
+    </section>
+
+    <section id="view-game" class="view" hidden>
+      <div class="game-top">
+        <span id="game-code" class="pill"></span>
+        <span id="game-status" class="pill status-running"></span>
+      </div>
+      <p id="game-message" class="message" role="status" hidden></p>
+      <p id="winner-banner" class="winner" role="status" hidden></p>
+      <div id="card" class="board" role="grid" aria-label="Your bingo card"></div>
+      <div class="controls">
+        <button id="unmark-toggle" type="button" aria-pressed="false">Unmark mode: off</button>
+        <button id="leave-button" type="button">Leave</button>
+      </div>
+      <h2>Leaderboard</h2>
+      <ol id="leaderboard" class="leaderboard"></ol>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+flowchart LR
+  Host((Host))
+  Player((Player))
+  Host --> UC1(["UC-1: Open game for a lecture"])
+  Host --> UC8(["UC-8: Close game"])
+  Player --> UC2(["UC-2: Join game with code and nickname"])
+  Player --> UC4(["UC-4: View own 5x5 card"])
+  Player --> UC5(["UC-5: Mark a word idempotently or unmark it"])
+  Player --> UC7(["UC-7: Poll game state, winner and leaderboard"])
+  UC1 --> UC3(["UC-3: Serve topics and word lists"])
+  UC5 --> UC6(["UC-6: Verify bingo and declare winner"])

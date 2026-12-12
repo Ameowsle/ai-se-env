@@ -1,0 +1,41 @@
+sequenceDiagram
+    actor Flatmate
+    actor BrowserSPA
+    participant RequestHandler
+    participant ApiRouter
+    participant ExpenseService
+    participant MemberRepository
+    participant Money
+    participant ExpenseRepository
+    participant Database
+
+    Flatmate->>BrowserSPA: fill expense form and submit
+    BrowserSPA->>RequestHandler: do_POST()
+    RequestHandler->>ApiRouter: dispatch("POST", "/api/expenses", payload)
+    ApiRouter->>ExpenseService: create_expense(payload)
+    ExpenseService->>ExpenseService: validate(payload)
+    alt invalid input or unknown member
+        ExpenseService-->>ApiRouter: ApiError(400, message)
+        ApiRouter-->>RequestHandler: (400, error)
+        RequestHandler-->>BrowserSPA: 400 JSON error
+    else valid
+        ExpenseService->>MemberRepository: get_member(member_id)
+        MemberRepository->>Database: query(sql, params)
+        Database-->>MemberRepository: rows
+        MemberRepository-->>ExpenseService: members
+        ExpenseService->>Money: split(amount_rappen, participants)
+        Money-->>ExpenseService: shares in Rappen
+        ExpenseService->>ExpenseRepository: insert_expense(payer_id, amount_rappen, description, date, shares)
+        ExpenseRepository->>Database: execute(sql, params)
+        Database-->>ExpenseRepository: expense_id
+        ExpenseRepository-->>ExpenseService: expense
+        ExpenseService-->>ApiRouter: expense with shares
+        ApiRouter-->>RequestHandler: (201, expense)
+        RequestHandler-->>BrowserSPA: 201 JSON expense
+    end
+    loop refresh expenses, balances and settle-up
+        BrowserSPA->>RequestHandler: do_GET()
+        RequestHandler->>ApiRouter: dispatch("GET", path, None)
+        ApiRouter-->>RequestHandler: (200, payload)
+        RequestHandler-->>BrowserSPA: 200 JSON
+    end

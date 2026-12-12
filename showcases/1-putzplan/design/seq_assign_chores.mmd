@@ -1,0 +1,51 @@
+sequenceDiagram
+    actor User
+    participant ChoreCli
+    participant ChoreService
+    participant AssignmentPlanner
+    participant JsonStateStore
+
+    User->>ChoreCli: run(assign --reassign --file data/my.json)
+    activate ChoreCli
+    ChoreCli->>ChoreCli: resolve_data_path(argv)
+    Note over ChoreCli: validate --reassign and resolve --file or the default chores.json
+    ChoreCli->>ChoreService: set_data_path(data/my.json)
+    activate ChoreService
+    ChoreService->>JsonStateStore: set_path(data/my.json)
+    activate JsonStateStore
+    JsonStateStore-->>ChoreService: path configured
+    deactivate JsonStateStore
+    deactivate ChoreService
+    ChoreCli->>ChoreService: assign_current_week(true)
+    activate ChoreService
+    ChoreService->>JsonStateStore: load()
+    activate JsonStateStore
+    JsonStateStore->>JsonStateStore: ensure_initialized()
+    Note over JsonStateStore: create the empty JSON structure when the file is missing
+    JsonStateStore-->>ChoreService: state
+    deactivate JsonStateStore
+    alt no active housemate
+        ChoreService-->>ChoreCli: error: no active housemate
+        ChoreCli->>ChoreCli: print_error(no active housemate)
+        ChoreCli-->>User: stderr message and non-zero exit
+    else week already assigned and not reassigning
+        Note over ChoreService: reuse the stored assignments of the current ISO week, including any swapped pairing
+        ChoreService-->>ChoreCli: existing rows
+        ChoreCli->>ChoreCli: print_table(rows)
+        ChoreCli-->>User: existing assignments unchanged
+    else create or replace current week assignments
+        ChoreService->>AssignmentPlanner: plan_week(state)
+        activate AssignmentPlanner
+        AssignmentPlanner-->>ChoreService: assignments
+        Note over AssignmentPlanner: fewest prior assignments, then oldest last assignment, then name
+        deactivate AssignmentPlanner
+        ChoreService->>JsonStateStore: save(state)
+        activate JsonStateStore
+        JsonStateStore-->>ChoreService: saved
+        deactivate JsonStateStore
+        ChoreService-->>ChoreCli: rows
+        ChoreCli->>ChoreCli: print_table(rows)
+        ChoreCli-->>User: current week assignment table
+    end
+    deactivate ChoreService
+    deactivate ChoreCli

@@ -1,0 +1,78 @@
+classDiagram
+    class ChoreCli {
+        +run(argv)
+        +resolve_data_path(argv)
+        +print_table(rows)
+        +print_error(message)
+    }
+    class ChoreService {
+        +set_store(store)
+        +set_data_path(path)
+        +add_housemate(name)
+        +remove_housemate(name)
+        +add_chore(name)
+        +remove_chore(name)
+        +assign_current_week(reassign)
+        +get_current_assignments()
+        +swap_chores(housemate_a, housemate_b)
+        +mark_done(housemate_name, chore_name, iso_week)
+        +report_skip(housemate_name, chore_name, iso_week)
+        +get_hall_of_shame()
+        +get_history()
+        +get_fairness_counts()
+    }
+    class AssignmentPlanner {
+        +plan_week(state)
+        +select_housemate(state, chore)
+    }
+    class StateStore {
+        +set_path(path)
+        +ensure_initialized()
+        +load()
+        +save(state)
+    }
+    class JsonStateStore {
+        +set_path(path)
+        +ensure_initialized()
+        +load()
+        +save(state)
+    }
+    class Housemate {
+        +is_active()
+        +mark_removed(timestamp)
+        +to_dict()
+        +from_dict(data)
+    }
+    class Chore {
+        +to_dict()
+        +from_dict(data)
+    }
+    class Assignment {
+        +set_housemate(housemate)
+        +to_dict()
+        +from_dict(data)
+    }
+    class ChoreState {
+        +active_housemates()
+        +find_housemate(name)
+        +find_chore(name)
+        +current_week_assignments(iso_week)
+        +assignment_count(housemate_name, chore_name)
+        +last_assignment_time(housemate_name, chore_name)
+        +swapped_this_week(housemate_name, iso_week)
+        +record_swap(housemate_name, iso_week)
+        +swap_current_week_assignments(housemate_a, housemate_b, iso_week)
+        +to_dict()
+        +from_dict(data)
+    }
+    ChoreCli --> ChoreService : set_data_path(path) then command methods
+    ChoreService --> AssignmentPlanner : plan_week(state)
+    ChoreService --> StateStore : set_path(path), ensure_initialized(), load(), save(state)
+    ChoreService --> ChoreState : find_housemate(name), current_week_assignments(iso_week), record_swap(housemate_name, iso_week)
+    AssignmentPlanner --> ChoreState : reads assignment counts and last assignment times
+    StateStore <|-- JsonStateStore
+    ChoreState "1" o-- "*" Housemate
+    ChoreState "1" o-- "*" Chore
+    ChoreState "1" o-- "*" Assignment
+    Assignment --> Housemate
+    Assignment --> Chore

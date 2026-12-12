@@ -1,0 +1,37 @@
+sequenceDiagram
+    actor User
+    participant ChoreCli
+    participant ChoreService
+    participant JsonStateStore
+
+    User->>ChoreCli: run(assign --file data/my.json)
+    activate ChoreCli
+    ChoreCli->>ChoreCli: resolve_data_path(argv)
+    Note over ChoreCli: --file given, otherwise the default chores.json in the working directory
+    alt invalid command or malformed arguments
+        ChoreCli->>ChoreCli: print_error(invalid command)
+        ChoreCli-->>User: stderr message and non-zero exit, JSON file untouched
+    else valid command
+        ChoreCli->>ChoreService: set_data_path(data/my.json)
+        activate ChoreService
+        ChoreService->>JsonStateStore: set_path(data/my.json)
+        activate JsonStateStore
+        JsonStateStore-->>ChoreService: path configured
+        deactivate JsonStateStore
+        ChoreService-->>ChoreCli: store ready
+        deactivate ChoreService
+        ChoreCli->>ChoreService: assign_current_week(false)
+        activate ChoreService
+        ChoreService->>JsonStateStore: load()
+        activate JsonStateStore
+        JsonStateStore->>JsonStateStore: ensure_initialized()
+        Note over JsonStateStore: create the empty JSON structure when the file is missing
+        JsonStateStore-->>ChoreService: state
+        deactivate JsonStateStore
+        Note over ChoreService: semantic validation runs on the loaded state, after the path is configured
+        ChoreService-->>ChoreCli: rows
+        deactivate ChoreService
+        ChoreCli->>ChoreCli: print_table(rows)
+        ChoreCli-->>User: table for the resolved data file
+    end
+    deactivate ChoreCli

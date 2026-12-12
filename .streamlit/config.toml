@@ -1,0 +1,6 @@
+# Read by `streamlit run` from the repository root.
+[theme]
+primaryColor = "#1f6feb"
+
+[browser]
+gatherUsageStats = false

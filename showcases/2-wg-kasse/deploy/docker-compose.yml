@@ -1,0 +1,20 @@
+# One deployable component: a single Python 3 process serving API + static front end.
+services:
+  flatshare:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: flatshare:latest
+    container_name: flatshare
+    ports:
+      - "8000:8000"
+    environment:
+      FLATSHARE_HOST: "0.0.0.0"
+      FLATSHARE_PORT: "8000"
+      FLATSHARE_DB: "/data/data.db"
+    volumes:
+      - flatshare-data:/data
+    restart: unless-stopped
+
+volumes:
+  flatshare-data:

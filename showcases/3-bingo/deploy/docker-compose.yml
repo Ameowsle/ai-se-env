@@ -1,0 +1,16 @@
+# One deployable component: the game service. It serves the mobile web app itself
+# (src/app/static) and contains the word-list module that reads data/wordlists/*.json,
+# so no separate word-list container is needed.
+services:
+  game-service:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: lecture-bingo:latest
+    environment:
+      # All configuration comes from environment variables.
+      BINGO_HOST: "0.0.0.0"
+      BINGO_PORT: "8000"
+    ports:
+      - "8000:8000"
+    restart: unless-stopped

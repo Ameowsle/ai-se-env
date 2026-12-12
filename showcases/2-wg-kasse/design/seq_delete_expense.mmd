@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor Flatmate
+    actor BrowserSPA
+    participant RequestHandler
+    participant ApiRouter
+    participant ExpenseService
+    participant ExpenseRepository
+    participant Database
+
+    Flatmate->>BrowserSPA: click delete and confirm
+    BrowserSPA->>RequestHandler: do_DELETE()
+    RequestHandler->>ApiRouter: dispatch("DELETE", "/api/expenses/42", None)
+    ApiRouter->>ExpenseService: delete_expense(42)
+    ExpenseService->>ExpenseRepository: delete_expense(42)
+    ExpenseRepository->>Database: execute(sql, params)
+    Database-->>ExpenseRepository: rowcount
+    ExpenseRepository-->>ExpenseService: deleted
+    alt expense id unknown
+        ExpenseService-->>ApiRouter: False
+        ApiRouter-->>RequestHandler: (404, error)
+        RequestHandler-->>BrowserSPA: 404 JSON error
+    else deleted
+        ExpenseService-->>ApiRouter: True
+        ApiRouter-->>RequestHandler: (204, None)
+        RequestHandler-->>BrowserSPA: 204 no content
+    end
+    Note over BrowserSPA,RequestHandler: PUT or PATCH on expenses is answered with 405
+    loop refresh expenses, balances and settle-up
+        BrowserSPA->>RequestHandler: do_GET()
+        RequestHandler->>ApiRouter: dispatch("GET", path, None)
+        ApiRouter-->>RequestHandler: (200, payload)
+        RequestHandler-->>BrowserSPA: 200 JSON
+    end

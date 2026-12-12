@@ -1,0 +1,14 @@
+sequenceDiagram
+  actor Host
+  participant GameService
+  participant Game
+  Host->>GameService: close_game(join_code, host_token)
+  GameService->>Game: verify_host(host_token)
+  Game-->>GameService: true or false
+  alt valid host token
+    GameService->>Game: close()
+    Game-->>GameService: status closed
+    GameService-->>Host: game closed
+  else invalid host token
+    GameService-->>Host: readable error message
+  end
