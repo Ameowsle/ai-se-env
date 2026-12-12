@@ -723,3 +723,33 @@ def test_an_update_cannot_drop_requirements_nobody_named(orch, script):
     reply = orch.send("Remove REQ-3, we keep everything in memory.")
     assert "REQ-3" not in orch.ws.read("requirements.md") and "were kept" not in reply
     assert "REQ-3" not in orch.graph.nodes
+
+
+def test_a_green_test_does_not_verify_a_requirement_with_a_declared_gap(tested, script):
+    """D47: seen in a real run: the requirements asked for a browser app, the code was Python with a JSON file, and
+    all tests passed, so the trace showed the requirement as covered."""
+    assert "Requirements verified: 1 of 1" in tested.run_tests() and tested.stats()["requirements verified"] == 1
+
+    from aise.agents.platform import Gap
+    script.add("CoderAgent", CODE_RESULT.model_copy(update={"deviations": [
+        Gap(requirement="REQ-1", reason="localStorage in a browser is not possible; items go to a JSON file")]}))
+    tested.goto(Phase.CODE)
+    reply = tested.send(QUICK[Phase.CODE][1])
+    assert "Not implemented as written" in reply and "REQ-1: localStorage" in reply
+    assert tested.run_tests().endswith("Requirements verified: 0 of 1 (1 not met)")
+
+    script.add("CoderAgent", CODE_RESULT)
+    tested.send(QUICK[Phase.CODE][1])
+    script.add("TesterAgent", TEST_RESULT.model_copy(update={"gaps": [Gap(requirement="REQ-1", reason="no browser")]}))
+    tested.goto(Phase.TEST)
+    assert "1 partly tested" in tested.send(QUICK[Phase.TEST][1])
+    assert tested.verification() == {"REQ-1": "partly tested"} and tested.stats()["requirements verified"] == 0
+
+
+def test_every_planning_agent_is_told_the_target_platform():
+    from aise.agents import coder, deployer, design, requirements
+    from aise.agents.platform import PLATFORM
+    for module, attr in ((requirements, "INSTRUCTIONS"), (design, "INSTRUCTIONS"), (coder, "INSTRUCTIONS"),
+                         (tester, "TEST_INSTRUCTIONS"), (deployer, "INSTRUCTIONS")):
+        assert getattr(module, attr).endswith(PLATFORM)
+    assert "iPhone app" in requirements.INSTRUCTIONS
