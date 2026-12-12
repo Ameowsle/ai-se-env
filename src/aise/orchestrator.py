@@ -576,7 +576,7 @@ class Orchestrator:
         self.ws.write("tests/mutation-report.md", text)
         self._run_tests()                                       # the report shown in the UI is the clean code again
         self._last_agent = "BugInjector"
-        missed = [m for m, r in results if r.ok]
+        missed = [m for m, r in results if mutation.verdict(r) == "missed"]
         summary = text.splitlines()[0]
         if missed:
             summary += "\n\nNot caught:\n" + "\n".join(f"- `{m.label}`" for m in missed)
