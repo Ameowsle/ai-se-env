@@ -17,6 +17,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
+from .testing import clean_env
+
 COPY = re.compile(r"^\s*(?:COPY|ADD)\s+(.+)$", re.M | re.I)
 START = re.compile(r"^\s*(?:CMD|ENTRYPOINT)\b", re.M | re.I)
 COMPOSE_PATH = re.compile(r"^\s*(build|context|dockerfile)\s*:\s*['\"]?([^'\"\s#{}]+)['\"]?\s*$", re.M)
@@ -109,7 +111,7 @@ def smoke_run(root: Path, script: str = "deploy/run.sh", timeout: int = 20) -> R
     path = root / script
     if not path.exists():
         return RunResult(ok=False, summary=f"{script} does not exist")
-    proc = subprocess.Popen(["bash", str(path)], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    proc = subprocess.Popen(["bash", str(path)], cwd=root, env=clean_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         out = proc.communicate(timeout=timeout)[0] or ""
@@ -253,7 +255,7 @@ def start_live(root: Path, tag: str = "", script: str = "deploy/run.sh", wait: f
     stop_live(root)
     if not (root / script).exists():
         raise FileNotFoundError(f"{script} does not exist")
-    env = {**os.environ, "PYTHONUNBUFFERED": "1"}     # so that a printed URL shows up at once
+    env = clean_env(PYTHONUNBUFFERED="1")     # so that a printed URL shows up at once
     var, port = port_setting(root, script)
     note = ""
     if port and port_open(port):
