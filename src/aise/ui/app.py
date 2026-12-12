@@ -19,12 +19,14 @@ import streamlit.components.v1 as components
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aise.config import get_settings  # noqa: E402
-from aise.orchestrator import BUTTON, HAND_EDIT, PHASE_AGENT, PHASES, QUICK, Orchestrator, Phase, implements  # noqa: E402
+from aise.orchestrator import BUTTON, HAND_EDIT, PHASES, QUICK, Orchestrator, Phase, implements  # noqa: E402
 from aise.tools import deploy_check  # noqa: E402
 from aise.tools.code_nav import find_definition, find_test  # noqa: E402
 from aise.tools.design_check import shorten  # noqa: E402
+from aise.ui import look  # noqa: E402
 
-st.set_page_config(page_title="aise", page_icon="🧭", layout="wide")
+st.set_page_config(page_title="aise", page_icon=":material/hub:", layout="wide")
+st.markdown(look.CSS, unsafe_allow_html=True)
 
 TABS = ["Requirements", "Design", "Code", "Tests", "Deploy", "Tickets", "Trace"]
 # What the developer does in each phase, and which artefact view belongs to it.
@@ -46,7 +48,7 @@ GUIDE = {
                         "Hand edits of the code show up as drift.", "Tickets"),
 }
 HINTS = {
-    Phase.REQUIREMENTS: "Describe the software, or answer the questions…",
+    Phase.REQUIREMENTS: "Describe your software here, or answer the agent's questions…",
     Phase.DESIGN: "Ask why, or request changes to the design…",
     Phase.REFINEMENT: "Comment on a diagram or point out a problem…",
     Phase.CODE: "Ask for changes to the code…",
@@ -54,10 +56,12 @@ HINTS = {
     Phase.DEPLOY: "Ask for changes to the deployment (e.g. 'only a run script')…",
     Phase.MAINTENANCE: "Paste a ticket: bug report, change request or new requirement…",
 }
-AVATARS = {
-    "RequirementsAgent": "📝", "DesignAgent": "📐", "DesignReviewer": "🔍", "DesignCheck": "✅", "CoderAgent": "💻",
-    "TesterAgent": "🧪", "TestRunner": "🧪", "TestAnalyst": "🩺", "BugInjector": "🐞", "DeployerAgent": "🚀",
-    "DeployCheck": "🚀", "MaintenanceAgent": "🛠️", "DriftCheck": "⚖️", "Orchestrator": "🧭",
+AVATARS = {   # line icons, no emojis (D51)
+    "RequirementsAgent": ":material/description:", "DesignAgent": ":material/architecture:",
+    "DesignReviewer": ":material/rate_review:", "DesignCheck": ":material/rule:", "CoderAgent": ":material/code:",
+    "TesterAgent": ":material/science:", "TestRunner": ":material/play_circle:", "TestAnalyst": ":material/troubleshoot:",
+    "BugInjector": ":material/bug_report:", "DeployerAgent": ":material/rocket_launch:", "DeployCheck": ":material/task_alt:",
+    "MaintenanceAgent": ":material/build:", "DriftCheck": ":material/compare_arrows:", "Orchestrator": ":material/hub:",
 }
 BUSY = {  # spinner text: which agent is working on what
     Phase.REQUIREMENTS: "RequirementsAgent reads your description…", Phase.DESIGN: "DesignAgent works on the diagrams…",
@@ -65,16 +69,18 @@ BUSY = {  # spinner text: which agent is working on what
     Phase.TEST: "TesterAgent writes and runs the tests…", Phase.DEPLOY: "DeployerAgent writes the deployment…",
     Phase.MAINTENANCE: "MaintenanceAgent analyses the impact of the ticket…",
 }
-STYLE = """<style>
-.block-container, [data-testid="stMainBlockContainer"] {padding-top: 4rem !important}
-.aise-steps {display:flex; flex-wrap:wrap; gap:.35rem; margin:0 0 .4rem 0}
-.aise-step {padding:.2rem .65rem; border-radius:1rem; font-size:.82rem; border:1px solid #c9ccd1; color:#5f6368}
-.aise-step.done {background:#e6f4ea; border-color:#8bc79c; color:#1e6b34}
-.aise-step.now {background:#1f6feb; border-color:#1f6feb; color:#fff; font-weight:600}
-</style>"""
 LANG = {".py": "python", ".sh": "bash", ".yml": "yaml", ".yaml": "yaml", ".json": "json", ".md": "markdown",
         ".html": "html", ".js": "javascript", ".css": "css", ".toml": "toml", ".txt": "text"}
 NAME = re.compile(r"^[\w][\w.-]*$")
+# Mermaid on the dark theme: violet borders, light text (D51)
+MERMAID_THEME = """{darkMode: true, background: 'transparent', fontFamily: 'Geist, Inter, system-ui, sans-serif', fontSize: '14px',
+ primaryColor: '#1E2030', primaryTextColor: '#FCFDFF', primaryBorderColor: '#7B5CFF', secondaryColor: '#24282E',
+ tertiaryColor: '#16191E', lineColor: '#A895FF', textColor: '#E6E8EE', mainBkg: '#1E2030', nodeBorder: '#7B5CFF',
+ clusterBkg: '#16191E', clusterBorder: '#3A3F4B', titleColor: '#FCFDFF', edgeLabelBackground: '#16191E',
+ actorBkg: '#1E2030', actorBorder: '#7B5CFF', actorTextColor: '#FCFDFF', actorLineColor: '#5B6275',
+ signalColor: '#C9BEFF', signalTextColor: '#E6E8EE', labelBoxBkgColor: '#24282E', labelBoxBorderColor: '#7B5CFF',
+ labelTextColor: '#FCFDFF', loopTextColor: '#E6E8EE', noteBkgColor: '#2A2440', noteTextColor: '#FCFDFF',
+ noteBorderColor: '#7B5CFF', activationBkgColor: '#2A2440', activationBorderColor: '#A895FF', classText: '#FCFDFF'}"""
 
 
 def call(fn, *args, **kwargs):
@@ -87,12 +93,15 @@ def mermaid(code: str, height: int | None = None) -> None:
     """Render Mermaid in the browser. The source is escaped, and Mermaid's strict mode sanitizes the labels."""
     # Mermaid measures text while drawing, so a diagram in a hidden tab comes out broken. It is drawn only once
     # its frame has a size, i.e. when the developer opens the tab.
-    page = f"""<pre class="mermaid">{html.escape(code)}</pre>
+    page = f"""<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>body{{margin:0;background:transparent;color:#FCFDFF;font-family:Geist,Inter,system-ui,sans-serif}}
+.mermaid{{margin:0;padding:14px;border-radius:14px;background:rgba(22,25,30,.65);border:1px solid rgba(255,255,255,.08)}}</style>
+<pre class="mermaid">{html.escape(code)}</pre>
 <script type="module">
 import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';
-mermaid.initialize({{ startOnLoad: false, theme: 'neutral', securityLevel: 'strict' }});
+mermaid.initialize({{ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: {MERMAID_THEME} }});
 const visible = () => document.documentElement.clientWidth > 0;
-const draw = () => mermaid.run({{ querySelector: '.mermaid' }});
+const draw = async () => {{ await document.fonts.ready; mermaid.run({{ querySelector: '.mermaid' }}); }};   // measure in Geist
 if (visible()) draw();
 else {{ const timer = setInterval(() => {{ if (visible()) {{ clearInterval(timer); draw(); }} }}, 200); }}
 </script>"""
@@ -138,10 +147,10 @@ def live_status(app: deploy_check.LiveApp) -> None:
     """Where the running app can be opened, or why it is not running."""
     if url := app.url():
         st.success(f"The app runs at [{url}]({url}). It stops when you press *Stop the app*, switch phase or "
-                   "showcase, or quit aise.", icon="🚀")
+                   "showcase, or quit aise.", icon=":material/rocket_launch:")
     elif app.running:
         wait = f"port {app.port}" if app.port else "an address in its output"
-        st.info(f"The app is starting; waiting for {wait}.", icon="⏳")
+        st.info(f"The app is starting; waiting for {wait}.", icon=":material/hourglass_top:")
         st.button("Refresh", key="live-refresh")
     else:
         cli = (" A command-line app runs one command and ends: try `deploy/run.sh` with arguments in a terminal."
@@ -159,21 +168,12 @@ def showcases() -> list[str]:
     return sorted(p.name for p in root.iterdir() if p.is_dir() and not p.name.startswith((".", "_")))
 
 
-def stepper(orch: Orchestrator) -> str:
-    steps, stale = [], orch.stale_phases()
-    for p in PHASES:
-        cls = "now" if p == orch.state.phase else "done" if p in orch.state.approved else ""
-        mark = ("⚠ " if p in stale else "✓ ") if p in orch.state.approved and p != orch.state.phase else ""
-        steps.append(f'<span class="aise-step {cls}">{mark}{html.escape(p)}</span>')
-    return STYLE + '<div class="aise-steps">' + "".join(steps) + "</div>"
-
-
 # ---------------------------------------------------------------- sidebar: project and phases
 if pending := st.session_state.pop("new_showcase", None):
     st.session_state["showcase"] = pending          # select the folder created in the previous run
 
 with st.sidebar:
-    st.title("🧭 aise")
+    st.title("aise")
     st.caption("AI-assisted software engineering · the developer approves every phase")
     names = showcases()
     name = st.selectbox("Showcase", names, key="showcase") if names else None
@@ -199,9 +199,12 @@ live = deploy_check.live_app(orch.ws.root)
 
 with st.sidebar:
     if orch.settings.mock:
-        st.info("Mock mode: replaying recorded LLM answers. Only recorded steps work.", icon="🎞️")
+        st.info("Mock mode: replaying recorded LLM answers. Only recorded steps work.", icon=":material/replay:")
     else:
         st.caption(f"Model: `{orch.settings.model}`")
+    # The agent map takes room and repeats the stepper; it is there to explain the agents and their LLM use (D51)
+    show_map = st.toggle("Show the agent map", key="agent-map")
+    everything = st.toggle("Show the chat of all phases", key="all-phases")
     with st.expander("Jump to phase"):
         target = st.selectbox("Phase", PHASES, index=PHASES.index(phase), label_visibility="collapsed")
         if st.button("Go"):
@@ -211,14 +214,15 @@ with st.sidebar:
         st.table({"": list(orch.stats().keys()), "value": list(orch.stats().values())})
 
 # ---------------------------------------------------------------- header: where am I, what can I do
-st.markdown(stepper(orch), unsafe_allow_html=True)
+st.markdown(look.stepper(orch), unsafe_allow_html=True)
 if stale := orch.stale_phases():
     st.warning(f"Out of date: {', '.join(stale)}. Something they are built from changed after they were approved. "
-               "Generate them again, or jump there and approve them again if they still fit (D48).", icon="⚠️")
-st.markdown(f"#### {AVATARS.get(PHASE_AGENT[phase], '')} {phase} · {PHASE_AGENT[phase]}")
-st.caption(GUIDE[phase][0])
+               "Generate them again, or jump there and approve them again if they still fit (D48).", icon=":material/warning:")
 
 report = orch.state.test_report
+# The deterministic checks (no LLM) on the files as they are now, shown in the decision card and in the tabs
+design_problems = orch.current_design_problems() if orch.ws.files("design", "*.mmd") else None
+drift = orch.drift_report() if orch.ws.files("src") and orch.ws.files("design", "*.mmd") else None
 actions = []   # (label, function, disabled, busy text)
 if phase in QUICK:
     actions.append((QUICK[phase][0], lambda: orch.send(QUICK[phase][1]), False, BUSY[phase]))
@@ -249,47 +253,65 @@ drift_actions = [("Check drift", orch.check_drift, False, ""),
                  ("Update design from code", orch.sync_design_from_code, False, "DesignAgent follows the code…"),
                  ("Update code from design", orch.sync_code_from_design, False, "CoderAgent follows the design…")]
 with_drift = phase in (Phase.CODE, Phase.TEST, Phase.MAINTENANCE)
-cols = button_row(len(actions) + 2)
-for col, (label, fn, disabled, busy) in zip(cols, actions):
-    act(col, label, fn, disabled=disabled, primary=label in (QUICK.get(phase, ("",))[0], "Apply ticket"), busy=busy)
-if with_drift:   # design and code compared by plain code; the developer picks the direction of a repair
-    with cols[-2].popover("⚖️ Drift"):
-        for label, fn, disabled, busy in drift_actions:
-            act(st, label, fn, disabled=disabled, busy=busy)
 missing = orch.missing_for_approval()     # e.g. no requirements yet: every later phase would build on nothing
-act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions, disabled=bool(missing),
-    why=f"Not yet: {missing}." if missing else "")
+
+if show_map:   # who works on the project: the orchestrator and its agents, the one in charge glows (D51)
+    st.markdown(look.agent_map(orch), unsafe_allow_html=True)
+# The card holds the phase's buttons and the approval. With no button and nothing to approve yet (P1 before the
+# first requirement) it would only repeat the chat, so the chat alone tells the developer what to do (D51).
+show_card = bool(actions) or with_drift or not missing
+if show_card:
+    with st.container(key="decision"):   # what the developer decides now, the checks behind it, the actions
+        info_col, act_col = call(st.columns, [5, 4], gap="medium", vertical_alignment="center")
+        info_col.markdown(look.decision_head(orch, GUIDE[phase][0], missing=missing,
+                                             design_problems=design_problems, drift=drift), unsafe_allow_html=True)
+        with act_col:
+            cols = button_row(len(actions) + 2)
+            for col, (label, fn, disabled, busy) in zip(cols, actions):
+                act(col, label, fn, disabled=disabled, primary=label in (QUICK.get(phase, ("",))[0], "Apply ticket"),
+                    busy=busy)
+            if with_drift:   # design and code compared by plain code; the developer picks the direction of a repair
+                with call(cols[-2].popover, "Drift", icon=":material/compare_arrows:"):
+                    for label, fn, disabled, busy in drift_actions:
+                        act(st, label, fn, disabled=disabled, busy=busy)
+            act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions, disabled=bool(missing),
+                why=f"Not yet: {missing}." if missing else "")
 if live:
     live_status(live)
 
 # ---------------------------------------------------------------- main: chat | artefacts
-chat_col, art_col = st.columns([2, 3], gap="medium")
+chat_col, art_col = st.columns([1, 1], gap="medium")   # the chat is where the developer works: half the width
 
 with chat_col:
     # The chat of this phase (design and refinement belong together); the whole history on request.
     group = (Phase.DESIGN, Phase.REFINEMENT) if phase in (Phase.DESIGN, Phase.REFINEMENT) else (phase,)
-    everything = st.toggle("Show the chat of all phases", key="all-phases")
     messages = [m for m in orch.state.chat if everything or m.phase in group]
-    box = call(st.container, height=560, border=True, autoscroll=True)
+    box = call(st.container, height=560, border=True, autoscroll=True, key="chatbox")   # height fits the window (CSS)
     with box:
         if not messages:
-            with st.chat_message("assistant", avatar="🧭"):
-                st.markdown(GUIDE[phase][0])
+            with st.chat_message("assistant", avatar=":material/hub:"):
+                st.markdown(look.FIRST.get(phase, GUIDE[phase][0]))
         for m in messages:
             if m.role == "user":
-                avatar = "✏️" if m.agent == HAND_EDIT else "👆" if m.agent == BUTTON else "🧑‍💻"
+                avatar = (":material/edit:" if m.agent == HAND_EDIT else ":material/touch_app:" if m.agent == BUTTON
+                          else ":material/person:")
             else:
-                avatar = AVATARS.get(m.agent, "🤖")
+                avatar = AVATARS.get(m.agent, ":material/smart_toy:")
             with st.chat_message(m.role, avatar=avatar):
                 if m.agent:
-                    st.caption(f"{m.agent} · {m.phase}")
+                    st.markdown(look.message_head(m), unsafe_allow_html=True)
                 st.markdown(demote(m.content))
+                if m.steps:      # the LLM runs behind this answer (D51)
+                    with call(st.expander, look.steps_label(m.steps), icon=":material/timeline:"):
+                        st.markdown(look.steps_html(m.steps), unsafe_allow_html=True)
 
     # Inside the column, not pinned to the bottom of the page: a pinned input makes Streamlit keep the page
     # scrolled to the bottom, which hides the phase header and its buttons on a small screen.
     hint = HINTS[phase]
     if phase == Phase.MAINTENANCE and orch.state.pending_ticket:
         hint = f"Answer the questions of {orch.state.pending_ticket['id']}, or apply it with the button above…"
+    with st.container(key="fit"):   # sizes the chat box so that the input below it stays on screen
+        components.html(look.FIT_CHAT, height=0)
     if prompt := st.chat_input(hint):
         with st.spinner(BUSY[phase]):
             orch.send(prompt)
@@ -302,20 +324,29 @@ with art_col:
     # -------------------------------------------------------------- requirements
     with tabs["Requirements"]:
         reqs = orch.graph.of_kind("requirement")
-        st.caption(f"{len(reqs)} requirements. Edit and save: the IDs keep the trace links. One per line: "
-                   "`- **REQ-n** (functional, must): The system shall …`")
-        text = st.text_area("requirements.md (editable)", ws.read("requirements.md"), height=440)
-        if st.button("Save requirements"):
-            orch.update_requirements(text)
-            st.rerun()
+        # Read, not edit, by default: an open editor with its own Save button was mistaken for the way to approve
+        if not reqs:
+            st.info("The RequirementsAgent writes the numbered requirements here, once you have described your "
+                    "software in the chat on the left.", icon=":material/chat:")
+        else:
+            st.caption(f"{len(reqs)} requirements. Change them in the chat or by hand; approve above when they fit.")
+        if st.toggle("Edit requirements by hand", key="edit-requirements"):
+            st.caption("One per line: `- **REQ-n** (functional, must): The system shall …`. "
+                       "Keep the IDs: they carry the trace links.")
+            text = st.text_area("requirements.md", ws.read("requirements.md"), height=440)
+            if st.button("Save requirements", type="primary"):
+                orch.update_requirements(text)
+                st.rerun()
+        elif reqs:
+            st.markdown(demote(ws.read("requirements.md")))
 
     # -------------------------------------------------------------- design
     with tabs["Design"]:
         diagrams = orch.design_index()["diagrams"] or [{"id": f.removeprefix("design/").removesuffix(".mmd"),
                                                        "kind": "", "title": f} for f in ws.files("design", "*.mmd")]
         # The deterministic design check (no LLM), run on the files as they are now: the banner cannot be stale.
-        if ws.files("design", "*.mmd"):
-            if problems := orch.current_design_problems():
+        if design_problems is not None:
+            if problems := design_problems:
                 st.warning("Design check: these problems remain. Ask for a fix in the chat, or approve anyway.\n\n"
                            + "\n".join(f"- {p}" for p in shorten(problems)))
             else:
@@ -363,8 +394,7 @@ with art_col:
     with tabs["Code"]:
         files = sorted(ws.files("src"), key=lambda f: f.endswith("__init__.py"))   # empty package files last
         if files:
-            drift = orch.drift_report()
-            if ws.files("design", "*.mmd"):
+            if drift is not None:
                 if drift.in_sync:
                     st.success("Code and class diagram are in sync.")
                 else:
@@ -390,23 +420,22 @@ with art_col:
     # -------------------------------------------------------------- tests
     with tabs["Tests"]:
         if bug := orch.state.injected_bug:
-            st.error(f"🐞 Injected bug in `{bug['path']}` line {bug['line']}: `{bug['before'].strip()}` → "
-                     f"`{bug['after'].strip()}`. Analyse the failures, or undo it.")
+            st.error(f"Injected bug in `{bug['path']}` line {bug['line']}: `{bug['before'].strip()}` → "
+                     f"`{bug['after'].strip()}`. Analyse the failures, or undo it.", icon=":material/bug_report:")
         if report:
             a, b, c = st.columns(3)
             a.metric("Passed", report.passed)
             b.metric("Failed", report.failed)
             c.metric("Errors", report.errors)
             if report.cases:
-                icon = {"passed": "✅", "failed": "❌", "error": "💥", "skipped": "⏭️"}
-                st.dataframe([{"": icon.get(t.outcome, ""), "requirement": t.requirement, "test": t.name,
+                st.dataframe([{"result": t.outcome, "requirement": t.requirement, "test": t.name,
                                "file": t.file, "message": t.message} for t in report.cases],
                              hide_index=True)
             with st.expander("pytest output"):
                 st.code(report.output, language="text")
         tests = ws.files("tests", "*.py")
         if tests and ws.files("src", "*.py"):
-            with st.expander("🐞 Inject a bug: do the tests catch it?"):
+            with call(st.expander, "Inject a bug: do the tests catch it?", icon=":material/bug_report:"):
                 candidates = orch.bug_candidates()
                 if candidates:
                     i = st.selectbox("Where", range(len(candidates)), format_func=lambda k: candidates[k].label)
@@ -488,7 +517,7 @@ with art_col:
                     return "no test"
                 if None in results:
                     return "not run"
-                return "✅" if all(r == "passed" for r in results) else "❌"
+                return "passed" if all(r == "passed" for r in results) else "failed"
 
             st.markdown("**Traceability matrix**: every requirement and what realizes, implements and verifies it")
             st.dataframe([{"requirement": r["id"], "text": r["text"], "design": ", ".join(r["design"]),

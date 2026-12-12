@@ -23,12 +23,18 @@ def project(tmp_path, monkeypatch):
 def test_empty_project_starts_in_p1_and_cannot_be_approved_yet(project):
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
-    approve = next(b for b in at.button if b.label == "Approve P1 Requirements")
-    assert approve.disabled and "no requirements yet" in approve.help
+    # Nothing to approve and no button: the approval card is left out and the chat says what to do (D51)
+    assert "Approve P1 Requirements" not in [b.label for b in at.button]
+    assert any("What should we build?" in m.value for m in at.markdown)
+    assert project.missing_for_approval()
 
     project.update_requirements("# Requirements\n\n- **REQ-1** (functional, must): The system shall add items.\n")
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not next(b for b in at.button if b.label == "Approve P1 Requirements").disabled
+    # The requirements are shown to read; the editor and its Save button only after "Edit requirements by hand"
+    assert "Save requirements" not in [b.label for b in at.button]
+    next(t for t in at.toggle if t.label == "Edit requirements by hand").set_value(True).run()
+    assert "Save requirements" in [b.label for b in at.button]
 
 
 def test_diagrams_tab_shows_check_result_and_review_findings(project):
@@ -150,7 +156,7 @@ def test_new_showcase_from_an_empty_folder(tmp_path, monkeypatch):
     next(b for b in at.button if b.label == "Create showcase").click().run()
     assert not at.exception
     assert at.selectbox[0].value == "2-wg-kasse"
-    assert "Approve P1 Requirements" in [b.label for b in at.button]
+    assert any("What should we build?" in m.value for m in at.markdown)
 
 
 def test_run_and_open_keeps_the_app_running_until_the_developer_moves_on(full):

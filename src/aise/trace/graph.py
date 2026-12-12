@@ -14,8 +14,9 @@ from pydantic import BaseModel, Field
 
 NodeKind = Literal["requirement", "use_case", "class", "diagram", "file", "test", "ticket"]
 KINDS = ["ticket", "requirement", "use_case", "class", "diagram", "file", "test"]     # left to right in a trace
-COLORS = {"ticket": "#f6d6d6", "requirement": "#fff2b3", "use_case": "#d9f2d9", "class": "#d6e6fa",
-          "diagram": "#eeeeee", "file": "#e8dcf5", "test": "#d4f0ee"}
+# Dark tints that keep the kinds apart on the dark UI (D51)
+COLORS = {"ticket": "#40222a", "requirement": "#3d3417", "use_case": "#183a26", "class": "#1a2f4a",
+          "diagram": "#2a2d35", "file": "#2e2346", "test": "#143a37"}
 
 
 def _natural(node_id: str) -> tuple:
@@ -132,8 +133,8 @@ class TraceGraph(BaseModel):
             lines.append(f'    {names[i]}["{label}"]:::k_{self.nodes[i].kind}')    # `class` is a Mermaid keyword
         lines += [f"    {names[l.source]} -->|{l.relation}| {names[l.target]}"
                   for l in self.links if l.source in names and l.target in names]
-        lines += [f"    classDef k_{kind} fill:{color},stroke:#555" for kind, color in COLORS.items()]
-        lines.append(f"    style {names[center]} stroke:#d00,stroke-width:3px")
+        lines += [f"    classDef k_{kind} fill:{color},stroke:#6b7280" for kind, color in COLORS.items()]
+        lines.append(f"    style {names[center]} stroke:#E8834A,stroke-width:3px")
         return "\n".join(lines)
 
     # persistence ------------------------------------------------------------
