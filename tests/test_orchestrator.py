@@ -698,3 +698,18 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     replay = Orchestrator("again", dataclasses.replace(settings, mock=True))
     assert "CLI or web?" in replay.send("I want a to-do app") and len(calls) == 2
     assert "replays only recorded steps" in replay.send("something that was never recorded")
+
+
+def test_every_functional_must_requirement_needs_a_test(tested):
+    """D49: before, a must requirement without a test was only listed after the run."""
+    reqs = tested.ws.read("requirements.md")
+    assert not tested._test_proposal_problems(TEST_RESULT)
+    tested.update_requirements(reqs + "- **REQ-2** (functional, must): The system shall delete items.\n"
+                               "- **REQ-3** (functional, should): The system shall sort items.\n"
+                               "- **REQ-4** (non_functional, must): The code shall use the standard library only.\n")
+    assert tested._test_proposal_problems(TEST_RESULT) == [
+        "1 functional must requirement(s) have no test named test_req_<n>_<what>: REQ-2. Add at least one test for each"]
+    with_test = TEST + "\n\ndef test_req_2_delete_item():\n    assert True\n"
+    suite = TestSuite(files=[TestFile(path="tests/test_todo.py", content=with_test, verifies=["REQ-1", "REQ-2"])],
+                      message="Tests ready.")
+    assert not tested._test_proposal_problems(suite)

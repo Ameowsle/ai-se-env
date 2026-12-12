@@ -907,7 +907,8 @@ class Orchestrator:
 
     def _test_proposal_problems(self, suite) -> list[str]:
         """submit_tests: are there tests, do they parse, is every test named after its requirement (the trace links
-        tests only by name, D5), and can pytest collect and start them? A failing assertion is no problem here:
+        tests only by name, D5), has every functional must requirement a test (D49), and can pytest collect and
+        start them? A failing assertion is no problem here:
         the test may have found a bug in the code."""
         files = {_place(f.path, "tests"): f.content for f in suite.files}
         with self.ws.sandbox(files) as root:
@@ -922,6 +923,13 @@ class Orchestrator:
             if unlinked:
                 problems.append(f"{len(unlinked)} test(s) are not named test_req_<n>_<what>, so they are linked to no "
                                 f"requirement: {', '.join(unlinked[:8])}" + (" ..." if len(unlinked) > 8 else ""))
+            tested = {f"REQ-{n}" for t in tests for _, n in TEST_FN.findall((root / t).read_text(encoding="utf-8"))}
+            untested = [r["id"] for r in parse_requirements(self.ws.read("requirements.md"))
+                        if r["kind"] == "functional" and r["priority"] == "must" and r["id"] not in tested]
+            if untested:                                                     # D49
+                problems.append(f"{len(untested)} functional must requirement(s) have no test named test_req_<n>_<what>: "
+                                + ", ".join(untested[:10]) + (" ..." if len(untested) > 10 else "")
+                                + ". Add at least one test for each")
             report = run_pytest(root)
             if report.broken:
                 problems.append(f"pytest cannot run the tests: {explain(report)}")
