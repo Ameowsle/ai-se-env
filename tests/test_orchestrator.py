@@ -2,6 +2,7 @@
 import dataclasses
 import json
 import os
+import time
 from collections import defaultdict
 from types import SimpleNamespace
 
@@ -821,3 +822,16 @@ def test_generated_tests_go_out_of_date_with_the_code(tested, script):
     tested.goto(Phase.TEST)
     tested.send(QUICK[Phase.TEST][1])
     assert Phase.TEST not in tested.stale_phases()
+
+
+def test_an_answer_carries_the_llm_runs_behind_it(orch):
+    """D51: the UI shows the steps behind an answer, so each answer keeps the runs logged since the last message."""
+    orch._say("user", "Write the requirements.")
+    orch._log_call("RequirementsAgent", time.monotonic(), None, submissions=2)
+    orch._replayed("DesignAgent")
+    orch._say("assistant", "Done.", "RequirementsAgent")
+    steps = orch.state.chat[-1].steps
+    assert [s["agent"] for s in steps] == ["RequirementsAgent", "DesignAgent"]
+    assert steps[0]["submissions"] == 2 and steps[1]["replayed"]
+    orch._say("assistant", "✅ approved.", "Orchestrator")
+    assert orch.state.chat[-1].steps == []

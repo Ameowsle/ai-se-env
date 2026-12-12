@@ -82,6 +82,8 @@ class ChatMessage(BaseModel):
     content: str
     agent: str = ""
     phase: str = ""
+    # The LLM runs behind an answer, as logged in llm_calls.jsonl, so that the UI can show each step (D51)
+    steps: list[dict] = Field(default_factory=list)
 
 
 class State(BaseModel):
@@ -265,6 +267,7 @@ class Orchestrator:
                       if self.ws.state_path.exists() else State())
         self.graph = TraceGraph.load(self.ws.trace_path)
         self._last_agent = "Orchestrator"
+        self._steps: list[dict] = []        # LLM runs since the last chat message, attached to the next answer (D51)
 
     # ------------------------------------------------------------------ public API
     def save(self) -> None:
@@ -1223,7 +1226,13 @@ class Orchestrator:
         self._restore(tickets)
 
     def _say(self, role: str, content: str, agent: str = "") -> None:
-        self.state.chat.append(ChatMessage(role=role, content=content, agent=agent, phase=self.state.phase))
+        steps, self._steps = (self._steps if role == "assistant" else []), []
+        self.state.chat.append(ChatMessage(role=role, content=content, agent=agent, phase=self.state.phase,
+                                           steps=steps))
+
+    def _replayed(self, agent: str) -> None:
+        """A step that mock mode replays from the cache: no model call, nothing in llm_calls.jsonl (D51)."""
+        self._steps.append({"agent": agent, "phase": str(self.state.phase), "replayed": True})
 
     def _run(self, agent: Agent, prompt: str):
         """Run an agent. Every answer is cached; in mock mode only cached answers are replayed."""
@@ -1233,6 +1242,7 @@ class Orchestrator:
         if self.settings.mock:
             if not path.exists():
                 raise RuntimeError(f"Mock mode: no cached answer for {agent.name}. Run once without AISE_MOCK.")
+            self._replayed(agent.name)
             return agent.output_type.model_validate(json.loads(path.read_text())["output"])
         start = time.monotonic()
 
@@ -1288,6 +1298,7 @@ class Orchestrator:
         if self.settings.mock:          # not recorded with a self-check: _run replays the plain answer, if any
             if not path.exists():
                 return None
+            self._replayed(agent.name)
             return SelfCheck.replay(json.loads(path.read_text())["self_check"], agent.output_type, check, tool, what)
         sc = SelfCheck(check=check, tool=tool, what=what)
         checked = selfcheck.with_submit_tool(agent, tool, what)
@@ -1327,6 +1338,7 @@ class Orchestrator:
             call["error"] = error
         with (self.ws.root / "llm_calls.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(call) + "\n")
+        self._steps.append(call)
 
     def _keep_failed(self, agent: str, key: str, e: Exception) -> None:
         """The model's raw answers of a failed run, to see why it failed (.cache is not committed)."""

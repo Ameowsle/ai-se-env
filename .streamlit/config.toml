@@ -1,6 +1,20 @@
-# Read by `streamlit run` from the repository root.
+# Read by `streamlit run` from the repository root. Dark theme with a violet accent and a warm glow, Geist for the
+# interface, Source Serif 4 for headings, Geist Mono only for code (D51).
 [theme]
-primaryColor = "#1f6feb"
+base = "dark"
+primaryColor = "#7B5CFF"
+backgroundColor = "#0E1116"
+secondaryBackgroundColor = "#16191E"
+textColor = "#FCFDFF"
+borderColor = "#262A33"
+baseRadius = "0.75rem"
+font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap"
+headingFont = "Source Serif 4:https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap"
+codeFont = "Geist Mono:https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap"
+
+[theme.sidebar]
+backgroundColor = "#0B0D11"
+secondaryBackgroundColor = "#16191E"
 
 [browser]
 gatherUsageStats = false
