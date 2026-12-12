@@ -698,3 +698,27 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     replay = Orchestrator("again", dataclasses.replace(settings, mock=True))
     assert "CLI or web?" in replay.send("I want a to-do app") and len(calls) == 2
     assert "replays only recorded steps" in replay.send("something that was never recorded")
+
+
+def test_later_phases_go_out_of_date_when_an_earlier_artefact_changes(designed, script):
+    """D48: before, an approval stayed forever, also after the requirements or the design changed."""
+    designed.approve()                                  # P2
+    designed.approve()                                  # P3
+    assert designed.stale_phases() == [] and designed.stats()["phases out of date"] == 0
+    designed.update_requirements(designed.ws.read("requirements.md").replace("add items", "add items with a title"))
+    assert designed.stale_phases() == [Phase.DESIGN, Phase.REFINEMENT]
+
+    designed.goto(Phase.DESIGN)
+    script.add("DesignAgent", design_result(action="update", message="Titles added."))
+    designed.send("Items have a title now; update the design.")
+    assert designed.stale_phases() == []                # generated again from the new requirements
+
+    script.add("CoderAgent", CODE_RESULT)
+    designed.goto(Phase.CODE)
+    designed.send(QUICK[Phase.CODE][1])
+    designed.approve()
+    designed.edit_file("design/classes.mmd", designed.ws.read("design/classes.mmd") + "    class Extra\n")
+    assert designed.stale_phases() == [Phase.CODE]      # a hand edit of the design
+    designed.goto(Phase.CODE)
+    designed.approve()                                  # still fits: approved again
+    assert designed.stale_phases() == []
