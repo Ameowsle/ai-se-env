@@ -85,6 +85,10 @@ div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px
 [data-baseweb="tab-highlight"]{background:var(--violet) !important;box-shadow:0 0 10px var(--violet)}
 /* all seven artefact tabs fit next to the chat on a 1280 px wide screen, without the scroll arrow */
 [data-testid="stTabs"] [role="tablist"]{gap:.5rem !important}
+/* keep the tab bar fixed and scroll only the active artefact section */
+[data-testid="stTabs"]{height:var(--aise-tabs,clamp(300px,calc(100vh - 470px),700px));overflow:hidden}
+[data-testid="stTabs"] [role="tablist"]{flex:0 0 auto}
+[data-testid="stTabs"] [role="tabpanel"]{height:calc(100% - 44px);overflow-y:auto;overflow-x:hidden;padding-right:.35rem}
 [data-testid="stMetricValue"]{font-family:var(--serif)}
 
 /* phase stepper */
@@ -441,6 +445,7 @@ function fit() {
   const top = box.parentElement.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
   const h = Math.max(220, window.parent.innerHeight - top - input.offsetHeight - 36);
   doc.documentElement.style.setProperty('--aise-chat', h + 'px');
+  doc.documentElement.style.setProperty('--aise-tabs', (h + input.offsetHeight + 36) + 'px');
 }
 new ResizeObserver(fit).observe(doc.body);
 window.parent.addEventListener('resize', fit);
