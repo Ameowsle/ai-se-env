@@ -12,6 +12,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
+import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -109,6 +110,18 @@ else {{ const timer = setInterval(() => {{ if (visible()) {{ clearInterval(timer
         st.iframe(page, height=height or "content")
     else:
         components.html(page, height=height or min(900, 180 + 26 * (code.count("\n") + 1)), scrolling=True)
+
+
+@st.dialog("Trace graph", width="large")
+def large_graph(code: str) -> None:
+    """The trace graph in a large window: next to the chat its labels are too small to present."""
+    mermaid(code)
+
+
+def colored(rows: list[dict]):
+    """Test results with a red "failed", so that a failure is seen at once."""
+    colors = {"passed": "color: #4ADE80", "failed": "color: #F06A6A", "error": "color: #F06A6A"}
+    return pd.DataFrame(rows).style.map(lambda r: colors.get(r, ""), subset=["result"])
 
 
 def demote(markdown: str) -> str:
@@ -428,8 +441,8 @@ with art_col:
             b.metric("Failed", report.failed)
             c.metric("Errors", report.errors)
             if report.cases:
-                st.dataframe([{"result": t.outcome, "requirement": t.requirement, "test": t.name,
-                               "file": t.file, "message": t.message} for t in report.cases],
+                st.dataframe(colored([{"result": t.outcome, "requirement": t.requirement, "test": t.name,
+                                       "file": t.file, "message": t.message} for t in report.cases]),
                              hide_index=True)
             with st.expander("pytest output"):
                 st.code(report.output, language="text")
@@ -530,7 +543,10 @@ with art_col:
             sel = st.selectbox("Follow a requirement, class, file or test", ids,
                                format_func=lambda i: f"{i}  {g.nodes[i].label[:60]}")
             linked = g.trace(sel)
-            mermaid(g.to_mermaid(sel, linked))
+            graph = g.to_mermaid(sel, linked)
+            if call(st.button, "Enlarge the graph", icon=":material/open_in_full:"):
+                large_graph(graph)
+            mermaid(graph)
             for kind in ("requirement", "use_case", "class", "diagram", "file", "test", "ticket"):
                 hits = sorted(i for i in linked if g.nodes.get(i) and g.nodes[i].kind == kind)
                 if hits:

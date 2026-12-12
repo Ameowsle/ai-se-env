@@ -83,6 +83,8 @@ div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px
 [data-testid="stChatMessage"]:has([aria-label="Chat message from user"]){background:rgba(123,92,255,.10);border-color:rgba(123,92,255,.28)}
 [data-testid="stExpander"] details{border-color:var(--line) !important;background:rgba(22,25,30,.55);border-radius:12px}
 [data-baseweb="tab-highlight"]{background:var(--violet) !important;box-shadow:0 0 10px var(--violet)}
+/* all seven artefact tabs fit next to the chat on a 1280 px wide screen, without the scroll arrow */
+[data-testid="stTabs"] [role="tablist"]{gap:.5rem !important}
 [data-testid="stMetricValue"]{font-family:var(--serif)}
 
 /* phase stepper */
@@ -106,6 +108,10 @@ div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px
 .ai-bar{flex:1;height:2px;margin-top:17px;background:#2A2F3A;border-radius:2px;min-width:12px}
 .ai-bar.done{background:linear-gradient(90deg,#7B5CFF,#A895FF);box-shadow:0 0 8px rgba(123,92,255,.6)}
 .ai-bar.next{background:linear-gradient(90deg,#A895FF,#2A2F3A)}
+@media (max-width:1400px){   /* the phases share the width instead of running over the edge */
+ .ai-step{flex:0 1 118px;min-width:0}
+ .ai-bar{min-width:6px}
+ .ai-who span{font-size:.64rem;padding:.06rem .25rem}}
 @keyframes aiPulse{0%,100%{box-shadow:0 0 0 4px rgba(123,92,255,.12),0 0 16px rgba(123,92,255,.45)}
  50%{box-shadow:0 0 0 8px rgba(123,92,255,.05),0 0 30px rgba(123,92,255,.85)}}
 
@@ -154,6 +160,7 @@ div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px
 .ai-badge i{width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 .ai-badge.ready{color:#BFF5D2;background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.35)}
 .ai-badge.wait{color:#FFD9A0;background:rgba(245,179,66,.12);border:1px solid rgba(245,179,66,.35)}
+.ai-badge.bad{color:#FFB0B0;background:rgba(240,106,106,.12);border:1px solid rgba(240,106,106,.45)}
 .ai-badge.stale{color:#FFD9A0;background:rgba(245,179,66,.12);border:1px solid rgba(245,179,66,.35)}
 .ai-title{font-family:var(--serif);font-size:1.45rem;font-weight:600;margin:.4rem 0 0;color:var(--fg);line-height:1.15}
 .ai-title span{font-family:var(--ui);font-size:.8rem;color:var(--violet-hi);font-weight:500;margin-left:.4rem}
@@ -306,12 +313,6 @@ def next_step(orch: Orchestrator) -> str:
 def decision_head(orch: Orchestrator, guide: str, *, missing: str, design_problems, drift) -> str:
     phase, ws, g, report = orch.state.phase, orch.ws, orch.graph, orch.state.test_report
     stale = orch.stale_phases()
-    if missing:
-        badge = '<span class="ai-badge wait"><i></i>Your turn</span>'
-    elif stale:
-        badge = '<span class="ai-badge stale"><i></i>Ready, but earlier phases are out of date</span>'
-    else:
-        badge = '<span class="ai-badge ready"><i></i>Ready for your approval</span>'
     chips = []
     reqs = len(g.of_kind("requirement"))
     if phase == Phase.REQUIREMENTS:
@@ -322,14 +323,14 @@ def decision_head(orch: Orchestrator, guide: str, *, missing: str, design_proble
         chips.append(chip(f"{n} diagrams", "ok" if n else ""))
         if design_problems is not None:
             chips.append(chip("design check passed", "ok") if not design_problems
-                         else chip(f"design check: {len(design_problems)} problems", "warn"))
+                         else chip(f"design check: {len(design_problems)} problems", "bad"))
         if orch.state.review:
             chips.append(chip(f"{len(orch.state.review)} review findings open", "warn"))
     if phase == Phase.CODE:
         n = len(ws.files("src", "*.py"))
         chips.append(chip(f"{n} source files", "ok" if n else ""))
     if drift is not None and phase in (Phase.CODE, Phase.TEST, Phase.MAINTENANCE):
-        chips.append(chip("code and class diagram in sync", "ok") if drift.in_sync else chip("drift: code ≠ diagram", "warn"))
+        chips.append(chip("code and class diagram in sync", "ok") if drift.in_sync else chip("drift: code ≠ diagram", "bad"))
     if phase == Phase.TEST:
         if report:
             chips.append(chip(f"{report.passed} passed · {report.failed + report.errors} failing",
@@ -343,17 +344,30 @@ def decision_head(orch: Orchestrator, guide: str, *, missing: str, design_proble
     if phase == Phase.DEPLOY:
         if ws.files("deploy"):
             chips.append(chip("deployment check passed", "ok") if not orch.deployment_problems()
-                         else chip("deployment check: problems", "warn"))
+                         else chip("deployment check: problems", "bad"))
         if smoke := orch.state.smoke:
             chips.append(chip("app started", "ok") if smoke["ok"] else chip("app failed to start", "bad"))
         if docker := orch.state.docker:
-            chips.append(chip("Docker check passed", "ok") if docker["ok"] else chip("Docker check failed", "bad"))
+            chips.append(chip("Docker check passed", "ok") if docker["ok"] else
+                         chip("Docker check failed", "bad") if docker["available"] else chip("Docker not running"))
     if phase == Phase.MAINTENANCE:
+        if report and not report.ok:
+            chips.append(chip(f"{report.failed + report.errors} tests failing", "bad"))
         if t := orch.state.pending_ticket:
             chips.append(chip(f"{t['id']} waiting for apply", "warn"))
         chips.append(chip(f"{orch.state.ticket_count} tickets"))
     if stale:
         chips.append(chip("out of date: " + ", ".join(str(p).split(" ", 1)[0] for p in stale), "warn"))
+
+    if missing:
+        kind, text = "wait", "Your turn"
+    elif any("ai-chip bad" in c for c in chips):   # a failing check does not lock Approve, but it is not "ready"
+        kind, text = "bad", "Checks failing – review before approving"
+    elif stale:
+        kind, text = "stale", "Ready, but earlier phases are out of date"
+    else:
+        kind, text = "ready", "Ready for your approval"
+    badge = f'<span class="ai-badge {kind}"><i></i>{text}</span>'
     return (f'{badge}<div class="ai-next">{esc(next_step(orch))}<i class="ai-info" title="{esc(guide)}">ⓘ</i></div>'
             + (f'<div class="ai-chips">{"".join(chips)}</div>' if chips else ""))
 

@@ -6,6 +6,7 @@ from streamlit.testing.v1 import AppTest
 
 from aise.config import get_settings
 from aise.orchestrator import Orchestrator, Phase
+from aise.tools.testing import TestReport
 
 APP = str(Path(__file__).resolve().parents[1] / "src" / "aise" / "ui" / "app.py")
 
@@ -200,3 +201,21 @@ def test_docker_check_button_shows_its_result_in_the_deploy_tab(full, monkeypatc
     full.goto(Phase.REQUIREMENTS)
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert "Run Docker check" not in [b.label for b in at.button]
+
+
+def test_the_badge_is_not_ready_while_a_check_fails(full):
+    """A failing check turns the badge red, but the developer can still approve."""
+    full.goto(Phase.TEST)
+    full.undo_bug()
+    full.state.test_report = TestReport(passed=3, failed=0, errors=0, output="")
+    full.save()
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not any("Checks failing" in m.value for m in at.markdown)
+
+    full.state.test_report = TestReport(passed=2, failed=1, errors=0, output="")
+    full.save()
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert not at.exception
+    assert any("Checks failing" in m.value for m in at.markdown)
+    assert not any("Ready for your approval" in m.value for m in at.markdown)
+    assert not next(b for b in at.button if b.label == "Approve P5 Testing").disabled
