@@ -98,9 +98,9 @@ class State(BaseModel):
     injected_bug: dict | None = None                            # a bug the developer injected on purpose (C7)
     smoke: dict | None = None                                   # last start of the app with deploy/run.sh
     docker: dict | None = None                                  # last Docker check (D43)
+    basis: dict[str, str] = Field(default_factory=dict)         # phase -> fingerprint of its UPSTREAM (D48)
     code_gaps: list[dict] = Field(default_factory=list)         # requirements the CoderAgent could not meet (D47)
     test_gaps: list[dict] = Field(default_factory=list)         # requirements the TesterAgent could not test (D47)
-    basis: dict[str, str] = Field(default_factory=dict)         # phase -> fingerprint of its UPSTREAM (D48)
 
 
 UNCHANGED = "_Design unchanged._"

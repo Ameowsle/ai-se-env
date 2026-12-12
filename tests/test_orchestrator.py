@@ -700,31 +700,41 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     assert "replays only recorded steps" in replay.send("something that was never recorded")
 
 
-def _reqs(*items):
-    return RequirementsResult(questions=[], assumptions=[], message="Done.", requirements=[
-        RequirementItem(id=f"REQ-{i}", text=t, kind="functional", priority="must") for i, t in items])
+def test_every_functional_must_requirement_needs_a_test(tested):
+    """D49: before, a must requirement without a test was only listed after the run."""
+    reqs = tested.ws.read("requirements.md")
+    assert not tested._test_proposal_problems(TEST_RESULT)
+    tested.update_requirements(reqs + "- **REQ-2** (functional, must): The system shall delete items.\n"
+                               "- **REQ-3** (functional, should): The system shall sort items.\n"
+                               "- **REQ-4** (non_functional, must): The code shall use the standard library only.\n")
+    assert tested._test_proposal_problems(TEST_RESULT) == [
+        "1 functional must requirement(s) have no test named test_req_<n>_<what>: REQ-2. Add at least one test for each"]
+    with_test = TEST + "\n\ndef test_req_2_delete_item():\n    assert True\n"
+    suite = TestSuite(files=[TestFile(path="tests/test_todo.py", content=with_test, verifies=["REQ-1", "REQ-2"])],
+                      message="Tests ready.")
+    assert not tested._test_proposal_problems(suite)
+def test_later_phases_go_out_of_date_when_an_earlier_artefact_changes(designed, script):
+    """D48: before, an approval stayed forever, also after the requirements or the design changed."""
+    designed.approve()                                  # P2
+    designed.approve()                                  # P3
+    assert designed.stale_phases() == [] and designed.stats()["phases out of date"] == 0
+    designed.update_requirements(designed.ws.read("requirements.md").replace("add items", "add items with a title"))
+    assert designed.stale_phases() == [Phase.DESIGN, Phase.REFINEMENT]
 
+    designed.goto(Phase.DESIGN)
+    script.add("DesignAgent", design_result(action="update", message="Titles added."))
+    designed.send("Items have a title now; update the design.")
+    assert designed.stale_phases() == []                # generated again from the new requirements
 
-def test_an_update_cannot_drop_requirements_nobody_named(orch, script):
-    """Seen in a real ticket: the RequirementsAgent returned only the changed REQ-1, and 30 of 31 requirements
-    were gone from requirements.md (D45)."""
-    script.add("RequirementsAgent", _reqs((1, "Add items."), (2, "Delete items."), (3, "Store items.")))
-    orch.send("1. Add items. 2. Delete items. 3. Store items.")
-    script.add("RequirementsAgent", _reqs((2, "Delete items after a confirmation.")))
-    reply = orch.send("Change REQ-2: deleting needs a confirmation.")
-    text = orch.ws.read("requirements.md")
-    assert "Add items." in text and "Store items." in text and "after a confirmation" in text
-    assert text.count("REQ-2") == 1 and "were kept: REQ-1, REQ-3" in reply
-    assert orch._requirements_problems(_reqs((2, "x")), "Change REQ-2") == [
-        "2 requirement(s) of the current list are missing: REQ-1, REQ-3. Return the complete list with every "
-        "current requirement; remove one only when the developer names its id"]
-
-    script.add("RequirementsAgent", _reqs((1, "Add items."), (2, "Delete items after a confirmation.")))
-    reply = orch.send("Remove REQ-3, we keep everything in memory.")
-    assert "REQ-3" not in orch.ws.read("requirements.md") and "were kept" not in reply
-    assert "REQ-3" not in orch.graph.nodes
-
-
+    script.add("CoderAgent", CODE_RESULT)
+    designed.goto(Phase.CODE)
+    designed.send(QUICK[Phase.CODE][1])
+    designed.approve()
+    designed.edit_file("design/classes.mmd", designed.ws.read("design/classes.mmd") + "    class Extra\n")
+    assert designed.stale_phases() == [Phase.CODE]      # a hand edit of the design
+    designed.goto(Phase.CODE)
+    designed.approve()                                  # still fits: approved again
+    assert designed.stale_phases() == []
 def test_a_green_test_does_not_verify_a_requirement_with_a_declared_gap(tested, script):
     """D47: seen in a real run: the requirements asked for a browser app, the code was Python with a JSON file, and
     all tests passed, so the trace showed the requirement as covered."""
@@ -753,45 +763,29 @@ def test_every_planning_agent_is_told_the_target_platform():
                          (tester, "TEST_INSTRUCTIONS"), (deployer, "INSTRUCTIONS")):
         assert getattr(module, attr).endswith(PLATFORM)
     assert "iPhone app" in requirements.INSTRUCTIONS
+def _reqs(*items):
+    return RequirementsResult(questions=[], assumptions=[], message="Done.", requirements=[
+        RequirementItem(id=f"REQ-{i}", text=t, kind="functional", priority="must") for i, t in items])
 
 
-def test_later_phases_go_out_of_date_when_an_earlier_artefact_changes(designed, script):
-    """D48: before, an approval stayed forever, also after the requirements or the design changed."""
-    designed.approve()                                  # P2
-    designed.approve()                                  # P3
-    assert designed.stale_phases() == [] and designed.stats()["phases out of date"] == 0
-    designed.update_requirements(designed.ws.read("requirements.md").replace("add items", "add items with a title"))
-    assert designed.stale_phases() == [Phase.DESIGN, Phase.REFINEMENT]
+def test_an_update_cannot_drop_requirements_nobody_named(orch, script):
+    """Seen in a real ticket: the RequirementsAgent returned only the changed REQ-1, and 30 of 31 requirements
+    were gone from requirements.md (D45)."""
+    script.add("RequirementsAgent", _reqs((1, "Add items."), (2, "Delete items."), (3, "Store items.")))
+    orch.send("1. Add items. 2. Delete items. 3. Store items.")
+    script.add("RequirementsAgent", _reqs((2, "Delete items after a confirmation.")))
+    reply = orch.send("Change REQ-2: deleting needs a confirmation.")
+    text = orch.ws.read("requirements.md")
+    assert "Add items." in text and "Store items." in text and "after a confirmation" in text
+    assert text.count("REQ-2") == 1 and "were kept: REQ-1, REQ-3" in reply
+    assert orch._requirements_problems(_reqs((2, "x")), "Change REQ-2") == [
+        "2 requirement(s) of the current list are missing: REQ-1, REQ-3. Return the complete list with every "
+        "current requirement; remove one only when the developer names its id"]
 
-    designed.goto(Phase.DESIGN)
-    script.add("DesignAgent", design_result(action="update", message="Titles added."))
-    designed.send("Items have a title now; update the design.")
-    assert designed.stale_phases() == []                # generated again from the new requirements
-
-    script.add("CoderAgent", CODE_RESULT)
-    designed.goto(Phase.CODE)
-    designed.send(QUICK[Phase.CODE][1])
-    designed.approve()
-    designed.edit_file("design/classes.mmd", designed.ws.read("design/classes.mmd") + "    class Extra\n")
-    assert designed.stale_phases() == [Phase.CODE]      # a hand edit of the design
-    designed.goto(Phase.CODE)
-    designed.approve()                                  # still fits: approved again
-    assert designed.stale_phases() == []
-
-
-def test_every_functional_must_requirement_needs_a_test(tested):
-    """D49: before, a must requirement without a test was only listed after the run."""
-    reqs = tested.ws.read("requirements.md")
-    assert not tested._test_proposal_problems(TEST_RESULT)
-    tested.update_requirements(reqs + "- **REQ-2** (functional, must): The system shall delete items.\n"
-                               "- **REQ-3** (functional, should): The system shall sort items.\n"
-                               "- **REQ-4** (non_functional, must): The code shall use the standard library only.\n")
-    assert tested._test_proposal_problems(TEST_RESULT) == [
-        "1 functional must requirement(s) have no test named test_req_<n>_<what>: REQ-2. Add at least one test for each"]
-    with_test = TEST + "\n\ndef test_req_2_delete_item():\n    assert True\n"
-    suite = TestSuite(files=[TestFile(path="tests/test_todo.py", content=with_test, verifies=["REQ-1", "REQ-2"])],
-                      message="Tests ready.")
-    assert not tested._test_proposal_problems(suite)
+    script.add("RequirementsAgent", _reqs((1, "Add items."), (2, "Delete items after a confirmation.")))
+    reply = orch.send("Remove REQ-3, we keep everything in memory.")
+    assert "REQ-3" not in orch.ws.read("requirements.md") and "were kept" not in reply
+    assert "REQ-3" not in orch.graph.nodes
 
 
 def test_a_declared_gap_stays_until_the_agent_says_it_is_resolved(tested, script):
