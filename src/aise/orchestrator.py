@@ -108,6 +108,22 @@ ARTEFACT_AGENT = {"requirements": "RequirementsAgent", "design": "DesignAgent", 
                   "tests": "TesterAgent", "deployment": "DeployerAgent"}
 PLACEHOLDER = re.compile(r"[.…\s]*|placeholder|todo|tbd", re.I)
 NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)]\s")      # "1. ..." or "2) ..." in a developer's message
+REQ_ID = re.compile(r"\bREQ-\d+\b")
+
+
+def _dropped(old: list[dict], new: list[dict], text: str) -> list[str]:
+    """Ids of the current requirements that a new list leaves out although the developer did not name them (D45)."""
+    named, ids = set(REQ_ID.findall(text)), {r["id"] for r in new}
+    return [o["id"] for o in old if o["id"] not in ids and o["id"] not in named]
+
+
+def _merge_requirements(old: list[dict], new: list[dict], text: str) -> tuple[list[dict], list[str]]:
+    """The new list plus every current requirement it dropped without the developer naming it, sorted by number.
+    A duplicated id keeps its last entry. Returns the list and the ids kept from the current list (D45)."""
+    kept = _dropped(old, new, text)
+    by_id = {r["id"]: r for r in new} | {o["id"]: o for o in old if o["id"] in kept}
+    number = lambda r: int(m[1]) if (m := re.fullmatch(r"REQ-(\d+)", r["id"])) else 10**6   # noqa: E731
+    return sorted(by_id.values(), key=number), kept
 NOT_APPROVED = "⛔ Cannot approve"    # the runner stops here: every later phase would build on nothing
 
 
@@ -591,7 +607,7 @@ class Orchestrator:
         self.ws.write("tests/mutation-report.md", text)
         self._run_tests()                                       # the report shown in the UI is the clean code again
         self._last_agent = "BugInjector"
-        missed = [m for m, r in results if r.ok]
+        missed = [m for m, r in results if mutation.verdict(r) == "missed"]
         summary = text.splitlines()[0]
         if missed:
             summary += "\n\nNot caught:\n" + "\n".join(f"- `{m.label}`" for m in missed)
@@ -667,11 +683,16 @@ class Orchestrator:
             r = self._run(agent, prompt + _sec("Check", f"Your list has {len(r.requirements)} requirement(s), but the "
                                                f"developer's last message has {points} numbered points. Return the "
                                                "complete list: every point leads to at least one requirement."))
+        kept = []
         if r.requirements:
-            reqs = [q.model_dump() for q in r.requirements]
+            reqs, kept = _merge_requirements(parse_requirements(self.ws.read("requirements.md")),
+                                             [q.model_dump() for q in r.requirements], text)
             self.ws.write("requirements.md", render_requirements(reqs))
             self._sync_requirements(reqs)
         out = [r.message]
+        if kept:
+            out.append(f"⚠️ The answer left out {len(kept)} requirement(s) you did not ask to remove; they were kept: "
+                       + ", ".join(kept) + ". To remove a requirement, name its id.")
         if r.questions:
             out.append("**Questions:**\n" + "\n".join(f"{i}. {q}" for i, q in enumerate(r.questions, 1)))
         if r.assumptions:
@@ -693,6 +714,11 @@ class Orchestrator:
         ids = [q.id for q in r.requirements]
         if dup := sorted({i for i in ids if ids.count(i) > 1}):
             problems.append(f"requirement ids used more than once: {', '.join(dup)}")
+        if r.requirements and (gone := _dropped(parse_requirements(self.ws.read("requirements.md")),
+                                                 [q.model_dump() for q in r.requirements], text)):
+            problems.append(f"{len(gone)} requirement(s) of the current list are missing: {', '.join(gone[:15])}"
+                            + (" ..." if len(gone) > 15 else "") + ". Return the complete list with every current "
+                            "requirement; remove one only when the developer names its id")
         return problems
 
     def _design(self, text: str) -> str:

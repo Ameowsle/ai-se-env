@@ -728,3 +728,26 @@ def test_every_planning_agent_is_told_the_target_platform():
                          (tester, "TEST_INSTRUCTIONS"), (deployer, "INSTRUCTIONS")):
         assert getattr(module, attr).endswith(PLATFORM)
     assert "iPhone app" in requirements.INSTRUCTIONS
+def _reqs(*items):
+    return RequirementsResult(questions=[], assumptions=[], message="Done.", requirements=[
+        RequirementItem(id=f"REQ-{i}", text=t, kind="functional", priority="must") for i, t in items])
+
+
+def test_an_update_cannot_drop_requirements_nobody_named(orch, script):
+    """Seen in a real ticket: the RequirementsAgent returned only the changed REQ-1, and 30 of 31 requirements
+    were gone from requirements.md (D45)."""
+    script.add("RequirementsAgent", _reqs((1, "Add items."), (2, "Delete items."), (3, "Store items.")))
+    orch.send("1. Add items. 2. Delete items. 3. Store items.")
+    script.add("RequirementsAgent", _reqs((2, "Delete items after a confirmation.")))
+    reply = orch.send("Change REQ-2: deleting needs a confirmation.")
+    text = orch.ws.read("requirements.md")
+    assert "Add items." in text and "Store items." in text and "after a confirmation" in text
+    assert text.count("REQ-2") == 1 and "were kept: REQ-1, REQ-3" in reply
+    assert orch._requirements_problems(_reqs((2, "x")), "Change REQ-2") == [
+        "2 requirement(s) of the current list are missing: REQ-1, REQ-3. Return the complete list with every "
+        "current requirement; remove one only when the developer names its id"]
+
+    script.add("RequirementsAgent", _reqs((1, "Add items."), (2, "Delete items after a confirmation.")))
+    reply = orch.send("Remove REQ-3, we keep everything in memory.")
+    assert "REQ-3" not in orch.ws.read("requirements.md") and "were kept" not in reply
+    assert "REQ-3" not in orch.graph.nodes

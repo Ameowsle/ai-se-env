@@ -8,7 +8,7 @@ import pytest
 from aise.tools import deploy_check, mutation
 from aise.tools.code_nav import find_definition, find_test
 from aise.tools.drift import classes_from_python, detect_drift
-from aise.tools.testing import explain, run_pytest, syntax_errors
+from aise.tools.testing import TestReport, explain, run_pytest, syntax_errors
 from aise.trace.graph import TraceGraph
 
 CODE = '''# Implements: REQ-1, CLS-Counter
@@ -59,9 +59,9 @@ def test_mutants_flip_operators_in_place_and_skip_entry_point_and_imports(tmp_pa
     root = project(tmp_path)
     found = mutation.find_mutants(root, ["src/app/counter.py"])
     assert [(m.line, m.old, m.new) for m in found] == [
-        (10, "<", ">="), (11, "False", "True"), (12, "+=", "-="), (13, "True", "False")]
+        (10, "<", "<="), (11, "False", "True"), (12, "+=", "-="), (13, "True", "False")]
     first = found[0]
-    assert first.after == "        if k >= 0:  # negative steps are ignored"     # the comment stays
+    assert first.after == "        if k <= 0:  # negative steps are ignored"     # the comment stays
     changed = first.apply(CODE)
     assert changed.splitlines()[0] == "# Implements: REQ-1, CLS-Counter"
     assert changed.count("\n") == CODE.count("\n")
@@ -75,11 +75,16 @@ def test_spread_is_deterministic_and_bounded():
     assert picked[0].line == 1 and picked[-1].line == 28
 
 
-def test_injected_bug_is_caught_and_the_file_is_always_restored(tmp_path):
+def test_a_boundary_bug_needs_a_test_of_the_edge_and_the_file_is_always_restored(tmp_path):
+    """D46: `k < 0` to `k <= 0` passes tests of 2 and -1; only a test of 0 catches it."""
     root = project(tmp_path)
     caught = mutation.find_mutants(root, ["src/app/counter.py"])[0]
     report = mutation.run_with_mutant(root, caught, lambda: run_pytest(root))
-    assert not report.ok and "test_req_2_negative_is_ignored" in report.failing()
+    assert report.ok and mutation.verdict(report) == "missed"
+    edge = "\n\ndef test_req_1_zero_is_a_step():\n    assert Counter().add(0) is True\n"
+    (root / "tests/test_counter.py").write_text(TESTS + edge)
+    report = mutation.run_with_mutant(root, caught, lambda: run_pytest(root))
+    assert mutation.verdict(report) == "caught" and report.failing() == ["test_req_1_zero_is_a_step"]
     assert (root / "src/app/counter.py").read_text() == CODE
 
     def crash():
@@ -91,6 +96,19 @@ def test_injected_bug_is_caught_and_the_file_is_always_restored(tmp_path):
     assert (root / "src/app/counter.py").read_text() == CODE
     text = mutation.report_markdown([(caught, report)])
     assert "1 of 1 caught" in text and "`src/app/counter.py:10" in text
+
+
+def test_a_timeout_or_a_crash_is_not_counted_as_caught(tmp_path):
+    """D46: before, any run that was not green counted as caught, a timeout too."""
+    root = project(tmp_path)
+    m = mutation.find_mutants(root, ["src/app/counter.py"])[0]
+    timeout = TestReport(passed=0, failed=0, errors=1, output="Timeout after 120s", exit_code=-1)
+    crashed = TestReport(passed=0, failed=0, errors=1, output="ImportError", exit_code=2)
+    green = run_pytest(root)
+    assert [mutation.verdict(r) for r in (timeout, crashed, green)] == ["not counted", "not counted", "missed"]
+    text = mutation.report_markdown([(m, timeout), (m, crashed), (m, green)])
+    assert text.startswith("**Injected bugs: 0 of 1 caught by the generated tests** (2 more not counted")
+    assert "| not counted | timeout |" in text
 
 
 # ---------------------------------------------------------------- pytest results
@@ -300,3 +318,18 @@ def test_a_command_line_app_ends_and_its_output_is_kept(tmp_path):
     app = deploy_check.start_live(tmp_path, wait=5)
     assert not app.running and app.exit_code == 0 and app.url() == "" and "Usage" in app.output()
     deploy_check.stop_live()
+
+
+def test_generated_code_cannot_read_our_api_key(tmp_path, monkeypatch):
+    """D44: tests and run scripts are written by a model; they run without our key and our settings."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret")
+    monkeypatch.setenv("AISE_MOCK", "auto")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_env.py").write_text(
+        "import os\n\ndef test_req_1_no_key():\n"
+        "    assert 'OPENROUTER_API_KEY' not in os.environ and 'AISE_MOCK' not in os.environ\n")
+    assert run_pytest(tmp_path).ok
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "run.sh").write_text('test -z "$OPENROUTER_API_KEY"\n')
+    assert deploy_check.smoke_run(tmp_path).ok
