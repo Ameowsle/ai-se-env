@@ -5,6 +5,7 @@ from agents import Agent
 from pydantic import BaseModel, Field
 
 from ..llm import get_model
+from .platform import PLATFORM
 
 
 class DeployFile(BaseModel):
@@ -32,7 +33,7 @@ Rules (checked automatically after you answer, and the app is started with deplo
   command of the CoderAgent, passing its arguments on ("$@"). For a command-line app, run.sh without arguments
   shows the app's --help and exits 0; for a server it starts the server. It calls `python3`, never `python`
   (macOS has no `python`).
-"""
+""" + PLATFORM
 
 
 def build_agent() -> Agent:

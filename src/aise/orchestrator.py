@@ -94,6 +94,8 @@ class State(BaseModel):
     injected_bug: dict | None = None                            # a bug the developer injected on purpose (C7)
     smoke: dict | None = None                                   # last start of the app with deploy/run.sh
     docker: dict | None = None                                  # last Docker check (D43)
+    code_gaps: list[dict] = Field(default_factory=list)         # requirements the CoderAgent could not meet (D47)
+    test_gaps: list[dict] = Field(default_factory=list)         # requirements the TesterAgent could not test (D47)
 
 
 UNCHANGED = "_Design unchanged._"
@@ -107,6 +109,19 @@ ARTEFACT_AGENT = {"requirements": "RequirementsAgent", "design": "DesignAgent", 
 PLACEHOLDER = re.compile(r"[.…\s]*|placeholder|todo|tbd", re.I)
 NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)]\s")      # "1. ..." or "2) ..." in a developer's message
 NOT_APPROVED = "⛔ Cannot approve"    # the runner stops here: every later phase would build on nothing
+
+
+def _gap_list(title: str, gaps: list[dict]) -> str:
+    """The gaps an agent declared, for its reply (D47)."""
+    return f"\n\n⚠️ {title}:\n" + "\n".join(f"- {g['requirement']}: {g['reason']}" for g in gaps) if gaps else ""
+
+
+def verification_line(verdicts: dict[str, str]) -> str:
+    """'Requirements verified: 5 of 8 (2 no test, 1 not met)' (D47)."""
+    counts = {v: list(verdicts.values()).count(v) for v in ("failing", "no test", "partly tested", "not met")}
+    rest = ", ".join(f"{n} {v}" for v, n in counts.items() if n)
+    return (f"Requirements verified: {list(verdicts.values()).count('verified')} of {len(verdicts)}"
+            + (f" ({rest})" if rest else ""))
 
 
 def _sec(title: str, body: str) -> str:
@@ -628,6 +643,7 @@ class Orchestrator:
             "tests": report.total if report else 0,
             "tests passing": report.passed if report else 0,
             "tests linked to a requirement": len(self.graph.of_kind("test")),
+            "requirements verified": list(self.verification().values()).count("verified"),     # D47
             "tickets": self.state.ticket_count,
             "LLM calls": len(calls),
             "failed LLM calls": sum(1 for c in calls if c.get("error")),
@@ -848,6 +864,8 @@ class Orchestrator:
                       "the design:\n" + drift.summary())
         if sc:
             check += f"\n\n{sc.summary()}"
+        self.state.code_gaps = [g.model_dump() for g in r.deviations]
+        check += _gap_list("Not implemented as written, so not counted as met", self.state.code_gaps)
         return f"{r.message}\n\n**Files:** {', '.join(written) or 'none'}\n\n{check}\n\nRun: `{self.state.run_command}`"
 
     def _write_code(self, r) -> list[str]:
@@ -903,7 +921,9 @@ class Orchestrator:
             for f in r.files:
                 self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
-        return f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
+        self.state.test_gaps = [g.model_dump() for g in r.gaps]
+        return (f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
+                + _gap_list("Not tested, or only partly, so not counted as verified", self.state.test_gaps))
 
     def _test_proposal_problems(self, suite) -> list[str]:
         """submit_tests: are there tests, do they parse, is every test named after its requirement (the trace links
@@ -1057,7 +1077,27 @@ class Orchestrator:
         uncovered = self.graph.uncovered("requirement", "test")
         if uncovered:
             msg += f"\n\nRequirements without tests: {', '.join(uncovered)}"
+        if verdicts := self.verification():
+            msg += "\n\n" + verification_line(verdicts)
         return msg
+
+    def verification(self) -> dict[str, str]:
+        """Per requirement: verified (it has tests and all of them pass), failing, no test, partly tested (the
+        TesterAgent declared a gap) or not met (the CoderAgent declared a deviation). Only verified counts (D47)."""
+        report = self.state.test_report
+        outcomes: dict[str, list[str]] = {}
+        for c in report.cases if report else []:
+            if c.requirement:
+                outcomes.setdefault(c.requirement, []).append(c.outcome)
+        not_met = {g["requirement"] for g in self.state.code_gaps}
+        partly = {g["requirement"] for g in self.state.test_gaps}
+        verdicts = {}
+        for node in self.graph.of_kind("requirement"):
+            got = outcomes.get(node.id, [])
+            verdicts[node.id] = ("not met" if node.id in not_met else "partly tested" if node.id in partly
+                                 else "no test" if not got else "verified" if all(o == "passed" for o in got)
+                                 else "failing")
+        return verdicts
 
     def _drift(self) -> DriftReport:
         return detect_drift(self._drift_diagrams(), self.ws.root / "src")
