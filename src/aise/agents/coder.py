@@ -5,6 +5,7 @@ from agents import Agent
 from pydantic import BaseModel, Field
 
 from ..llm import get_model
+from .platform import PLATFORM, Gap
 
 
 class SourceFile(BaseModel):
@@ -16,6 +17,8 @@ class SourceFile(BaseModel):
 class CodeResult(BaseModel):
     files: list[SourceFile]
     run_command: str = Field(description="How to start the app from the project root")
+    deviations: list[Gap] = Field(default_factory=list, description="Requirements you could not implement as "
+                                  "written, each with the reason; empty if every requirement is implemented")
     message: str
 
 
@@ -31,7 +34,10 @@ Rules (checked automatically after you answer):
 - Every file must be valid Python.
 - Prefer the standard library. Keep it small and readable. Do not write tests; the TesterAgent does that.
 - When you get a change, return the complete content of every file you modify (unchanged files may be omitted).
-"""
+- If a requirement cannot be implemented as written (another platform, a contradiction with the design), implement
+  the closest form and declare it in `deviations` with the reason. A requirement listed there does not count as met;
+  never hide a deviation in a comment.
+""" + PLATFORM
 
 
 def build_agent() -> Agent:

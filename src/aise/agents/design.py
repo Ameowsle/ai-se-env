@@ -7,6 +7,7 @@ from agents import Agent
 from pydantic import BaseModel, Field
 
 from ..llm import get_model
+from .platform import PLATFORM
 
 
 class Diagram(BaseModel):
@@ -64,7 +65,7 @@ Rules that are checked automatically after you answer:
 
 Consistency: a renamed class or method changes the class diagram AND every sequence diagram, the component
 diagram and the elements that use it. Keep the design as simple as the requirements allow.
-"""
+""" + PLATFORM
 
 
 def build_agent() -> Agent:
