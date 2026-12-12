@@ -300,3 +300,18 @@ def test_a_command_line_app_ends_and_its_output_is_kept(tmp_path):
     app = deploy_check.start_live(tmp_path, wait=5)
     assert not app.running and app.exit_code == 0 and app.url() == "" and "Usage" in app.output()
     deploy_check.stop_live()
+
+
+def test_generated_code_cannot_read_our_api_key(tmp_path, monkeypatch):
+    """D44: tests and run scripts are written by a model; they run without our key and our settings."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret")
+    monkeypatch.setenv("AISE_MOCK", "auto")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_env.py").write_text(
+        "import os\n\ndef test_req_1_no_key():\n"
+        "    assert 'OPENROUTER_API_KEY' not in os.environ and 'AISE_MOCK' not in os.environ\n")
+    assert run_pytest(tmp_path).ok
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy" / "run.sh").write_text('test -z "$OPENROUTER_API_KEY"\n')
+    assert deploy_check.smoke_run(tmp_path).ok

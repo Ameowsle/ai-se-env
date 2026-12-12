@@ -14,6 +14,14 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 REQ_OF_TEST = re.compile(r"test_req_(\d+)_")
+SECRET_PREFIXES = ("OPENROUTER_", "AISE_", "OPENAI_", "ANTHROPIC_")
+
+
+def clean_env(**extra: str) -> dict[str, str]:
+    """The environment for generated code (tests, run scripts): ours without the API key and our own settings.
+    Generated code is written by a model; it must not be able to read or send our key (D44)."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(SECRET_PREFIXES)}
+    return {**env, **extra}
 
 
 class TestCase(BaseModel):
@@ -100,7 +108,7 @@ def run_pytest(showcase_root: Path, timeout: int = 120) -> TestReport:
     for sub in ("src", "tests"):
         for cache in (showcase_root / sub).rglob("__pycache__"):
             shutil.rmtree(cache, ignore_errors=True)
-    env = {**os.environ, "PYTHONPATH": str(showcase_root / "src"), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = clean_env(PYTHONPATH=str(showcase_root / "src"), PYTHONDONTWRITEBYTECODE="1")
     with tempfile.TemporaryDirectory() as tmp:
         junit = Path(tmp) / "junit.xml"
         # The project is the root, with an empty configuration: otherwise pytest takes the first pytest config it
