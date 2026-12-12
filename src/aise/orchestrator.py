@@ -48,6 +48,10 @@ PHASE_AGENT = {
     Phase.CODE: "CoderAgent", Phase.TEST: "TesterAgent", Phase.DEPLOY: "DeployerAgent",
     Phase.MAINTENANCE: "MaintenanceAgent",
 }
+# What each phase is built from: once a phase is approved, a change here makes it out of date (D48)
+UPSTREAM = {Phase.DESIGN: ("requirements.md",), Phase.REFINEMENT: ("requirements.md",),
+            Phase.CODE: ("requirements.md", "design/"), Phase.TEST: ("requirements.md", "design/", "src/"),
+            Phase.DEPLOY: ("design/", "src/")}
 IMPLEMENTS = re.compile(r"(?:#|//|/\*|<!--)\s*Implements:\s*(.+)")
 TRACE_ID = re.compile(r"\b(?:REQ|UC)-\d+\b|\bCLS-\w+")
 # Generated front ends are code too: the trace and the size of a showcase count them.
@@ -96,6 +100,7 @@ class State(BaseModel):
     docker: dict | None = None                                  # last Docker check (D43)
     code_gaps: list[dict] = Field(default_factory=list)         # requirements the CoderAgent could not meet (D47)
     test_gaps: list[dict] = Field(default_factory=list)         # requirements the TesterAgent could not test (D47)
+    basis: dict[str, str] = Field(default_factory=dict)         # phase -> fingerprint of its UPSTREAM (D48)
 
 
 UNCHANGED = "_Design unchanged._"
@@ -294,6 +299,7 @@ class Orchestrator:
             self._sync_requirements(parse_requirements(self.ws.read("requirements.md")))
         if phase not in self.state.approved:
             self.state.approved.append(phase)
+        self._record_basis(phase)
         note = ""
         if self.settings.autocommit:
             note = " (" + commit_as_agent(self.ws.root, PHASE_AGENT[phase], f"{self.showcase}: {phase} approved") + ")"
@@ -301,6 +307,22 @@ class Orchestrator:
         if i + 1 < len(PHASES):
             self.state.phase = PHASES[i + 1]
         return f"✅ {phase} approved{note}. Now: {self.state.phase}."
+
+    def stale_phases(self) -> list[Phase]:
+        """Approved phases whose inputs changed since they were approved or last generated (D48): a later edit of
+        the requirements, the design or the code, by an agent, a ticket or the developer's hand."""
+        return [p for p in PHASES if p in self.state.approved and p in self.state.basis
+                and self.state.basis[p] != self._fingerprint(UPSTREAM[p])]
+
+    def _fingerprint(self, areas: tuple[str, ...]) -> str:
+        files = sorted((f, c) for f, c in self._artefacts().items() if f.startswith(areas))
+        return hashlib.sha256(json.dumps(files).encode()).hexdigest()[:16]
+
+    def _record_basis(self, *phases: Phase) -> None:
+        """The phase is now built from the current state of its inputs: approved again, or generated anew."""
+        for p in phases:
+            if p in UPSTREAM:
+                self.state.basis[p] = self._fingerprint(UPSTREAM[p])
 
     def update_requirements(self, markdown: str) -> None:
         """Developer edited requirements.md directly in the UI."""
@@ -661,6 +683,7 @@ class Orchestrator:
             "tests linked to a requirement": len(self.graph.of_kind("test")),
             "requirements verified": list(self.verification().values()).count("verified"),     # D47
             "tickets": self.state.ticket_count,
+            "phases out of date": len(self.stale_phases()),                       # D48
             "LLM calls": len(calls),
             "failed LLM calls": sum(1 for c in calls if c.get("error")),
             "self-checks": sum(1 for c in calls if c.get("submissions")),          # D40
@@ -790,6 +813,7 @@ class Orchestrator:
             self.ws.write(f"design/{d.id}.mmd", texts[d.id])
         self.ws.write("design/index.json", json.dumps(index, indent=2) + "\n")
         self._relink_design()
+        self._record_basis(Phase.DESIGN, Phase.REFINEMENT)
 
     def _design_proposal_problems(self, r) -> list[str]:
         """submit_design: the design check (D16) on the design as it would be after this answer. A question
@@ -905,6 +929,7 @@ class Orchestrator:
         if r.run_command:
             self.state.run_command = r.run_command
         self._relink_code()
+        self._record_basis(Phase.CODE)
         return written
 
     def _code_problems(self, written: list[str], follow_design: bool, root: Path | None = None) -> list[str]:
@@ -947,6 +972,7 @@ class Orchestrator:
             for f in r.files:
                 self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
+        self._record_basis(Phase.TEST)
         self.state.test_gaps = [g.model_dump() for g in r.gaps]
         return (f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
                 + _gap_list("Not tested, or only partly, so not counted as verified", self.state.test_gaps))
@@ -1015,6 +1041,7 @@ class Orchestrator:
             self.ws.write(path, f.content)
             if path.endswith(".sh"):
                 (self.ws.root / path).chmod(0o755)
+        self._record_basis(Phase.DEPLOY)
 
     def _ticket(self, text: str) -> str:
         """P7. A new ticket gets an impact analysis. While a ticket is pending, a message answers its questions:
