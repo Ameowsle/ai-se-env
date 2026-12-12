@@ -1,69 +1,51 @@
 classDiagram
   class GameService {
-    +get_topics()
-    +create_game(topic)
+    +create_game(topic_id)
     +join_game(join_code, nickname)
-    +get_card(join_code, nickname)
-    +mark_word(join_code, nickname, word, marked)
-    +get_leaderboard(join_code)
-    +get_game_state(join_code)
+    +get_state(join_code, nickname)
+    +mark_word(join_code, nickname, word)
+    +unmark_word(join_code, nickname, word)
     +close_game(join_code, host_token)
   }
   class Game {
-    +initialize(join_code, host_token, topic, words)
-    +add_player(nickname)
-    +mark_word(nickname, word, marked, now)
-    +get_card(nickname)
-    +leaderboard()
+    +String join_code
+    +String topic_id
+    +String host_token
+    +String status
+    +String winner_nickname
+    +List leaderboard
+    +create(join_code, topic_id, host_token, words)
+    +add_player(nickname, words)
+    +find_player(nickname)
+    +is_running()
+    +check_bingo(session)
+    +record_bingo(session)
     +snapshot()
-    +close(host_token)
+    +verify_host(host_token)
+    +close()
   }
-  class GamePlayer {
-    +record_bingos(new_bingos)
-    +bingo_count()
-    +latest_bingo_time()
-  }
-  class BingoCard {
-    +create(words)
+  class PlayerSession {
+    +String nickname
+    +Card card
+    +Set marks
+    +create(nickname, words)
     +mark(word)
     +unmark(word)
-    +evaluate_bingos(now)
-    +contains(word)
-    +to_dict()
+    +snapshot()
   }
-  class Bingo {
-    +line_type
-    +line_index
-    +completed_at
+  class Card {
+    +List squares
+    +build(words)
+    +contains(word)
+    +is_bingo(marks)
     +reset_marks()
   }
-  class Leaderboard {
-    +update(players)
-    +entries()
-  }
-  class LeaderboardEntry {
-    +nickname
-    +bingo_count
-    +latest_bingo_at
-  }
-  class JoinCodeGenerator {
-    +generate(open_codes)
-  }
-  class HostTokenGenerator {
-    +generate()
-  }
-  class WordListClient {
+  class WordListService {
     +get_topics()
-    +fetch_words(topic)
+    +get_words(topic_id)
   }
-  note for BingoCard "mark(word) is idempotent - a marked word stays marked until unmark(word) is called explicitly"
-  note for Game "mark_word takes the desired state from the client and never toggles the stored cell"
-  GameService ..> WordListClient : uses
-  GameService ..> JoinCodeGenerator : uses
-  GameService ..> HostTokenGenerator : uses
-  GameService *-- Game : manages
-  Game *-- GamePlayer : has
-  GamePlayer *-- BingoCard : owns
-  GamePlayer *-- Bingo : records
-  Game *-- Leaderboard : maintains
-  Leaderboard *-- LeaderboardEntry : contains
+  GameService --> Game
+  GameService --> WordListService
+  Game --> PlayerSession
+  PlayerSession --> Card
+  note for PlayerSession "mark adds a mark and never clears one, so marking the same word twice keeps the mark and returns the unchanged marks; only unmark removes a mark."

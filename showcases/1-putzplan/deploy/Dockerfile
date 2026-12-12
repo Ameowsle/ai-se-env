@@ -1,25 +1,28 @@
-# Dockerfile for the FlatShare CLI (single deployable component, see design/components.mmd).
-# Build context is the project root:  docker build -f deploy/Dockerfile -t flatshare .
+# Build context is the project root: docker build -f deploy/Dockerfile .
+#
+# The application is a single deployable component (the ChoreCli command line
+# program) implemented with the Python standard library only, so there is no
+# deploy/requirements.txt and nothing to pip install.
 FROM python:3.12-slim
 
-LABEL org.opencontainers.image.title="flatshare"
-LABEL org.opencontainers.image.description="Local chore-rotation CLI (no GUI, no network access)"
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app/src
 
-# The CLI is a pure Python standard-library application: no pip install step is required.
 WORKDIR /app
 
-ENV PYTHONPATH=/app/src \
-    PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+# Only files that really exist in the project are copied.
+COPY src/ /app/src/
+COPY deploy/run.sh /app/deploy/run.sh
 
-# Build context = project root, so the package lives at src/app/.
-COPY src/ ./src/
+RUN chmod +x /app/deploy/run.sh
 
-# State (flatshare.json, REQ-7/REQ-28) is kept on a volume so it survives the container.
-RUN mkdir -p /app/data
-VOLUME ["/app/data"]
+# The JSON state file defaults to chores.json in the working directory (/app),
+# which is ephemeral inside the container.  Mount a host directory and pass
+# --file to keep the history between container runs, e.g.
+#   docker run --rm -v "$PWD/data:/data" chores --file /data/chores.json assignments
+VOLUME ["/data"]
 
-# Run command of the CoderAgent:  python -m app.main
-ENTRYPOINT ["python", "-m", "app.main"]
-# A CLI container started without arguments shows --help and exits 0 (REQ-1).
-CMD ["--help"]
+# run.sh without arguments prints the usage help and exits 0; every argument is
+# forwarded to the CLI, e.g. `docker run --rm chores housemate add Alice`.
+ENTRYPOINT ["/app/deploy/run.sh"]

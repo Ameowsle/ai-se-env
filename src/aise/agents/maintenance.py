@@ -26,15 +26,18 @@ class ImpactAnalysis(BaseModel):
 
 
 INSTRUCTIONS = """You are the MaintenanceAgent. You receive a ticket (bug report, change request or new
-requirement) for an existing project, with its requirements, design, design elements, code and test names.
-Return which artefacts must change, in order requirements → design → code →
-tests → deployment, so that all artefacts stay aligned. A bug in the code may need no requirement change,
+requirement) for an existing project, together with its requirements, design, code and traceability matrix:
+everything you need, so answer right away. Return which artefacts must change, in order requirements → design →
+code → tests → deployment, so that all artefacts stay aligned. A bug in the code may need no requirement change,
 but always needs a test that reproduces it. Ask questions if the ticket is unclear; the developer's answers
-are appended to the ticket as lines starting with "Developer:". Use the exact IDs you are given (REQ-n, UC-n,
-CLS-Name, file paths). Unless you ask questions, never return an empty list of changes: every ticket changes
-at least the tests.
+are appended to the ticket as lines starting with "Developer:". Use the exact IDs from the matrix (REQ-n, UC-n,
+CLS-Name, file paths). Unless you ask questions, never return an empty list of changes: every ticket
+changes at least the tests.
 """
 
 
 def build_agent() -> Agent:
+    # No read tools, as for the TestAnalyst (D37): with tools and a structured answer, DeepSeek sometimes answered
+    # with nothing usable (D38). The prompt carries the code and the traceability matrix instead. The orchestrator
+    # adds the submit tool `submit_impact_analysis`, which checks the analysis for placeholders (D40).
     return Agent(name="MaintenanceAgent", instructions=INSTRUCTIONS, model=get_model(), output_type=ImpactAnalysis)

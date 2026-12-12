@@ -1,5 +1,7 @@
 # C2: artefacts stay aligned under change
 
+> Earlier runs by Amelia on 2026-12-11, before the final runs. The showcases in `showcases/` are the final runs; the artefacts of these earlier runs are in the history of PR #19 (commit 203b4ca).
+
 Date: 2026-12-11. Model: DeepSeek v4.1 Flash via OpenRouter. Each showcase was produced with the demo runner
 (`PYTHONPATH=src python -m aise.runner demo/<showcase>.txt --fresh`); every step and reply is in
 `showcases/<showcase>/run-log.md`, every ticket in `showcases/<showcase>/tickets/`.
@@ -56,5 +58,5 @@ the command, and the swap is shown in the weekly table."
   Fixed on the same day: the code step now ignores files of other phases and says so. The stray file was removed.
 - Bingo: the fixed file `player.html` is not in the trace graph, because only Python files carry `# Implements:`
   links.
-- Putzplan, first full run before the fixes of D33: the ticket changed no file at all, because the MaintenanceAgent
+- Putzplan, first full run before the fixes of D37 and D38: the ticket changed no file at all, because the MaintenanceAgent
   returned an empty analysis. See `docs/report-notes.md` (P7).

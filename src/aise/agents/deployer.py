@@ -30,7 +30,8 @@ Rules (checked automatically after you answer, and the app is started with deplo
   `dockerfile: deploy/Dockerfile`.
 - deploy/run.sh is valid bash, runs from the project root, sets PYTHONPATH=src and starts the app with the run
   command of the CoderAgent, passing its arguments on ("$@"). For a command-line app, run.sh without arguments
-  shows the app's --help and exits 0; for a server it starts the server.
+  shows the app's --help and exits 0; for a server it starts the server. It calls `python3`, never `python`
+  (macOS has no `python`).
 """
 
 

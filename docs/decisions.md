@@ -6,7 +6,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 
 ---
 
-**D1 Own orchestration with the OpenAI Agents SDK** · 2026-12-03 · accepted
+**D1 Own orchestration with the OpenAI Agents SDK** · 2026-12-03 · accepted, refined by D40
 - Context: We need a multi-agent system, not "a fixed script with a few prompts" (C4).
 - Decision: Own orchestrator + agents built with the OpenAI Agents SDK. Coding agents like Codex or Claude Code are not the core of the environment.
 - Why: We can explain every agent, tool and handoff. The SDK is model agnostic (any OpenAI-compatible endpoint) and supports structured outputs and tools.
@@ -21,7 +21,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 **D3 Agents propose, the orchestrator persists** · 2026-12-03 · accepted
 - Decision: Agents return Pydantic objects (structured output). Only the orchestrator writes files and updates the trace graph.
 - Why: Deterministic, testable without LLM, every write passes one place where traceability is maintained.
-- Consequences: Agents cannot freely edit files; tool use is limited to reading (`read_file`, `trace`) and running tests. Since D33 no agent has tools: the orchestrator puts the files into the prompt.
+- Consequences: Agents cannot freely edit files; tool use is limited to reading (`read_file`, `trace`) and running tests. Since D37 and D38 no agent has tools: the orchestrator puts the files into the prompt.
 
 **D4 UML in Mermaid** · 2026-12-03 · accepted
 - Why: Text that agents can read and write, rendered directly in the UI, diffable in git.
@@ -80,7 +80,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Why: Two people work in parallel with AI assistants that change many files; issues split the work, CI catches breakage, the history shows who did what for the reports.
 - Consequences: Slight overhead; tiny fixes may go straight to `main`.
 
-**D16 Design check in plain code, one automatic correction, then a warning** · 2026-12-03 · accepted
+**D16 Design check in plain code, one automatic correction, then a warning** · 2026-12-03 · accepted, refined by D40
 - Context: LLM-written Mermaid often fails to render or contradicts itself across diagrams (C7), and P3 demands that a change stays consistent across all diagrams.
 - Decision: After every design change `tools/design_check.py` checks Mermaid structure, that every sequence participant is an actor or a class, that every call in a sequence diagram is a method of the class diagram, and that every requirement is realized. Problems go back to the DesignAgent exactly once. What remains is shown to the developer, who may ask for a fix or approve anyway.
 - Why: Deterministic and explainable; one retry bounds cost and time; the developer, not the agent, decides what is good enough (D7).
@@ -116,7 +116,7 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: `impact(id)` goes up to the requirements behind a node and takes everything below them. The Trace tab and the coverage queries keep the strict `trace`.
 - Consequences: Two queries to explain instead of one. A class that realizes several requirements pulls in the tests of all of them, which is intended.
 
-**D23 Code and deployment get the same check-and-correct-once loop as the design** · 2026-12-10 · accepted, extends D16
+**D23 Code and deployment get the same check-and-correct-once loop as the design** · 2026-12-10 · accepted, extends D16, refined by D40
 - Context: P4 to P6 had no check at all. Typical LLM mistakes (a file without `# Implements:`, a syntax error, a `COPY requirements.txt` of a file that does not exist) would only show up later, or in the demo.
 - Decision: After P4 a plain-code check runs: the code parses, every file has an `# Implements:` line, and the code matches the class diagram. After P6: every `COPY` source and compose path exists, `run.sh` parses (`bash -n`), the Dockerfile has a `CMD`. Problems go back to the agent once; the rest is a warning. "Start the app" runs `deploy/run.sh` (exit 0, or still running after 20 s for a server).
 - Why: Same pattern as D16, so one sentence explains all three phases. Running the app is the only real proof that a deployment "works" (P6).
@@ -163,27 +163,87 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Decision: WG-Kasse, shared expenses of a flat share: web front end, JSON API with `http.server`, SQLite, settle-up with the fewest transfers. Its maintenance change is a design change (extract a `SettlementCalculator`).
 - Why: Fits the flat-share theme of the small showcase, has several components and persistent data, and a design change that has to reach code and tests (C2).
 
-**D32 The real Mermaid parser is the reference for the design check** · 2026-12-04, recorded 2026-12-11 · accepted, refines D16
+**D32 A phase is approved only when its artefact exists** · 2026-12-11 · accepted
+- Context: First real runs (2026-12-11). In Putzplan the RequirementsAgent answered three times with questions only; the script approved P1 anyway, so the design, code and tests were built on no requirements and the run "succeeded" without showing anything.
+- Decision: `approve` refuses a phase without its artefact (P1 requirements, P2/P3 a class diagram, P4 code, P5 tests, P6 deployment files) and says why. The UI disables the Approve button and shows the reason; the runner stops at a refused approval. The RequirementsAgent now asks one round of questions only, then writes the full list and turns open points into assumptions the developer can correct.
+- Why: The developer approves every phase (D4); an approval of nothing is no approval. Asking forever is as unhelpful as guessing.
+
+**D33 The orchestrator checks a fix before keeping it; bugs go only into green tests** · 2026-12-11 · accepted, refines D26
+- Context: In WG-Kasse the TestAnalyst proposed `expenses.py` with the content "placeholder". After the fix not a single test ran (pytest could not import the conftest), and the report said "0 passed, 0 failed, 0 errors". The mutation check then counted all 10 bugs as "caught", because every run failed anyway.
+- Decision: A fix is applied, tested and undone when fewer tests pass than before or nothing runs any more. pytest's exit code is kept: when no test ran, the report counts an error and says why (e.g. "pytest could not start (exit code 4): ModuleNotFoundError ..."). "Inject a bug" and the mutation check first run the tests and refuse unless they are green. The TestAnalyst now gets the code and the failing test files in its prompt.
+- Why: Agents propose, the orchestrator checks (D2). A quality number from a broken suite is worse than none.
+
+**D34 One HTTP client per agent run; an empty answer is asked again once** · 2026-12-11 · accepted, refines D29
+- Context: The automatic code correction in WG-Kasse failed with `RuntimeError`, and each run ended with "Event loop is closed". Each agent call runs in its own event loop (`asyncio.run`), but the correction reused the agent, and with it an HTTP client bound to the previous, closed loop. In Bingo, DeepSeek answered the detailed P1 message with an empty message and one invented requirement in German ("Kein KI-/Claim-Check"); the design that followed was a claim-submission system.
+- Decision: `_run` gives every run a fresh model from `llm.model_session()` and closes its client when the run ends. An answer of the RequirementsAgent, TestAnalyst, DesignReviewer or MaintenanceAgent whose `message` (or `cause`) is empty is asked once more; tokens of both calls are logged. Answers that carry files (code, tests, design) are not repeated for an empty message: they are long and costly.
+- Why: Both failures are invisible in offline tests with stand-in agents; they only showed with the real model.
+- Consequences: A deployment script that calls `python` failed on macOS (exit 127). The deployment check now flags `python` in shell scripts and the DeployerAgent is told to use `python3`.
+
+**D35 Answers are checked for completeness and placeholders; two checks of our own were wrong** · 2026-12-11 · accepted, refines D33 and D34
+- Context: Second real runs, with D32 to D34. Putzplan and Bingo went through P1 to P7. WG-Kasse got "Full requirements list below" with one requirement for five numbered answers, built an item list instead of an expense tracker, and stopped correctly at P5 because the TesterAgent returned only a `conftest.py`. Other answers held placeholders: an impact analysis made of "..." and "REQ-...", a TestAnalyst answer without text. Two defects were ours: a diagram id echoed as a path ("design/classes.mmd") was written to `design/design/classes.mmd.mmd`, and the drift check skipped exception classes in the code but not in the diagram, so it reported "ChoresError only in design". The CoderAgent then rewrote `ChoresError` as `class ChoresError:` re-bound with `type()` to pass the check, instead of questioning it.
+- Decision: P1 asks once more when the list has fewer requirements than the developer's message has numbered points. P5 asks once more when no `tests/test_*.py` file has a test function; the TestAnalyst is not called when pytest collected nothing. "...", "placeholder", "TODO" count as empty (D34); a placeholder impact analysis is not kept as a plan and a ticket without analysis cannot be applied. Diagram ids are normalised to the file name. An exception class drawn in the diagram and defined in the code is in sync.
+- Why: Checks that catch a broken answer and ask once are cheap; an answer that only looks complete costs a whole run. A wrong check is worse than none: the agent optimises for passing it.
+
+**D36 Front-end files are part of the trace and of the size** · 2026-12-11 · accepted, refines D29
+- Context: Writing the C5 evidence for Bingo. The bug of its ticket (a second tap unmarked a word) was in `src/app/static/app.js`, which the ticket fixed, but the trace of REQ-10 did not show that file: only `# Implements:` comments in `.py` files were read. The generated `app.js`, `index.html` and `style.css` carried their own `// Implements:`, `<!-- Implements: -->` and `/* Implements: */` comments, so the information was there. The size of a showcase also counted Python only (Bingo: 569 instead of 1487 lines).
+- Decision: `Implements:` is read in any of these comment forms, in `.py`, `.js`, `.ts`, `.html`, `.css` and similar source files under `src/`, and only ids (REQ-n, UC-n, CLS-Name) are taken from it. The size of a showcase counts the same files.
+- Why: A trace that hides the file where the bug was cannot connect the developer to the code (C5).
+
+**D37 The TestAnalyst gets no tool; failed LLM calls are counted** · 2026-12-11 · accepted, refines D33 and D34; tools refined by D40
+- Context: Third real runs, with D32 to D36. Putzplan and WG-Kasse went through P1 to P4 cleanly (26 and 27 requirements, 104 and 102 tests) and both stopped at the first TestAnalyst call in P5. In Putzplan, one generated test failed and the analyst called its `read_file` tool until the turn limit (`MaxTurnsExceeded`, 12 turns). In WG-Kasse, after the injected bug, its answer was not the expected JSON, twice (`ModelBehaviorError`), and again when the step was resumed. In the second runs the same agent had answered with an empty text. The TestAnalyst and the MaintenanceAgent are the only agents with both a tool and a structured answer, and the analyst already got the code and the failing tests in its prompt (D33). The run log said "0 LLM call(s)" for these steps although they ran for 20 s: only successful calls were logged.
+- Decision: The TestAnalyst has no tool; its prompt has the pytest output (shortened to 15,000 characters, start and end), the code, the failing test files and the conftest files. Every LLM call is logged, a failed one with its error and the tokens it used ("failed LLM calls" in the size table), and the model's raw answers of a failed run are kept in `.cache/llm/failed/` to see why it failed.
+- Why: The simplest change that removes both failure modes: no tool, no loop. The MaintenanceAgent keeps its tools for now: its impact analysis worked in three of four runs and needs the trace.
+
+**D38 The MaintenanceAgent gets no tools; agents see the front-end code** · 2026-12-11 · accepted, refines D37; tools refined by D40
+- Context: Third real runs, resumed with D37. Putzplan finished all 28 steps, including the new-requirement ticket. WG-Kasse finished P5 and P6, but its design-change ticket (extract a `SettlementCalculator`) got no usable impact analysis, even when asked twice, so nothing was changed. The MaintenanceAgent was the last agent with tools (`read_file`, `trace`) and a structured answer; it had failed the same way in the second Putzplan run (placeholders). Looking at its prompt we also found that the code section of every agent prompt held `.py` files only: no agent ever saw `app.js`, which explains why the Bingo ticket rewrote the whole front end (347 lines out, 549 in) to fix one function.
+- Decision: The MaintenanceAgent has no tools. Its prompt holds the ticket, the requirements, the design, all source files and the traceability matrix (per requirement: design elements, files, test names). The code section of every agent prompt holds all source files of D36, not only Python.
+- Why: Same reason as D37, and an agent can only change code it has seen.
+- Consequences: Prompts of projects with a front end change, so their recorded P4 to P7 answers no longer replay in mock mode; the UI still shows their state.
+
+**D39 A ticket is linked to what it created** · 2026-12-11 · accepted, refines D25
+- Context: Writing C2 and C5. The trace links a ticket to the ids its impact analysis names, but only to ids that exist at analysis time. So the trace did not know that REQ-27 of Putzplan came from TICKET-1, and the Bingo ticket had no link to `app.js`, the file it fixed.
+- Decision: After a ticket is applied, it is also linked to everything that is new in the trace (requirements, use cases, classes, files, tests) and to every source file it changed.
+- Why: "Where did this requirement come from?" is a question the trace should answer (C5).
+
+**D40 Agents check their own answer with a submit tool** · 2026-12-11 · accepted, refines D1, D16, D23, D37 and D38
+- Context: After D37 and D38 no agent had a tool any more: each agent was one LLM call with a structured answer, and the orchestrator called every check. That worked in the final runs, but it comes close to "a fixed script with a few prompts in it" (C4), and the course hint asks for external actions as tools that the agents call. The two failures behind D37 and D38 were specific: an agent that explored with `read_file` until the turn limit, and a structured answer next to a tool that did not parse or came back empty.
+- Decision: Every agent that produces an artefact (Requirements, Design, Coder, Tester, TestAnalyst, Deployer, Maintenance) hands its answer in through one tool, `submit_<artefact>`, whose parameters are its output model (`agents/selfcheck.py`). The tool runs the deterministic check of the phase on the proposal, in memory or in a temporary copy of the project (`Workspace.sandbox`), and returns the problems; the TestAnalyst's tool runs the tests with its fix. The agent may hand in twice; the run ends after an accepted answer or the second one, without another model call (`tool_use_behavior`, `tool_choice=required`). The tool writes nothing: the orchestrator writes the last answer and checks it again (D3). There are no read tools and no structured output next to the tool. If the run gives no usable answer (an error, plain text, an empty answer), the agent answers without a tool as before and the orchestrator corrects once (D16, D23). `AISE_SELF_CHECK=0` switches the tools off. The DesignReviewer keeps no tool: it produces no artefact.
+- Why: The agent sees the result of the check and decides how to fix it, which is what a tool is for (C4); the check itself stays plain code (D6, D16). The budget is the same as before, at most two checked answers per artefact, so cost and time do not grow. The fallback keeps the state of the final runs one switch away, three days before the demo.
+- Consequences: Tested offline in the real Agents SDK loop with a stand-in model (12 tests), and with DeepSeek in one Putzplan run from P1 to P7 (2026-12-11, after D41): DeepSeek accepted `tool_choice=required`, every agent handed in through its tool (17 self-checks), and every first answer passed, so a second answer was never needed in a real run yet; the TestAnalyst's two fixes were tested in a copy before the developer saw them. The TesterAgent's check also asks for `test_req_<n>_` names (WG-Kasse: 63 of 108 tests linked to a requirement) and for tests that pytest can collect and start; a failing assertion is not a problem, it may have found a bug. Self-checked answers are cached separately (`*-checked.json`), so recorded runs without self-checks still replay in mock mode. The orchestrator still decides which agent runs next: no handoffs.
+
+**D41 pytest runs with the project as its root** · 2026-12-11 · accepted, fixes D33
+- Context: First real run with D40 (Putzplan in `.cache/d40-showcases/`): "Analyse failures" stopped with "ValueError: Path escapes the workspace: /cache/d40-showcases/1-putzplan/tests/test_week.py". pytest looks for a configuration above the folder it runs in, found our own `pyproject.toml` and made the repository its root, so every test file was reported relative to the repository. Under `showcases/` that gave `showcases/1-putzplan/tests/...`, a path that does not exist in the project: in all earlier real runs the TestAnalyst got none of the failing test files D33 promised it (only the conftest files), and the Tests tab named files that do not exist. Under `.cache/`, where the demo plan puts its copy of the showcases, the dot of `.cache` made it an absolute path and the analysis crashed. The offline tests could not see it: their projects live in a temporary folder with no configuration above.
+- Decision: `run_pytest` gives pytest an empty configuration and the project as its root (`-c`, `--rootdir`). The analysis takes only failing test files that exist in the project, so a report from before this fix does not stop it.
+- Consequences: pytest output names `tests/...` instead of `showcases/<name>/tests/...`, so recorded TestAnalyst answers from older runs do not replay in mock mode; the rehearsal before the demo records new ones. An offline test runs a project inside `.cache/` below a `pyproject.toml` with a pytest section.
+
+**D42 "Run and open" keeps the generated app running for the developer** · 2026-12-11 · accepted, extends D23
+- Context: Trying P6 ourselves: "Start the app" ran `deploy/run.sh` and reported "still running after 20 s", but localhost:8000 showed nothing, because the smoke test stops the app after 20 s by design (D23). A developer who wants to click through the generated app had to start it in a terminal.
+- Decision: Next to the smoke test, P6 and P7 have "Run and open": the UI starts `deploy/run.sh` in the background (`deploy_check.start_live`), waits until the app answers on its port (a URL it prints, or the port from the run script, the compose file or the Dockerfile), shows the link and opens it in the browser. "Stop the app" stops it with everything it started. The app also stops when the developer switches showcase or phase and when aise ends, so no forgotten server keeps its port. If the port is taken and the run script sets it with a variable (`FLATSHARE_PORT="${FLATSHARE_PORT:-8000}"`), the app gets a free port instead. A command-line app simply ends; its output is shown.
+- Why: The developer should see the software they built without leaving the environment (C3), and in the demo a finished showcase can be shown running from P7 without a jump back to P6. Only the UI and the deployment tool change: no agent, no prompt, so recorded runs still replay in mock mode.
+- Consequences: The app runs as a child of the UI process, one per showcase. `AISE_OPEN_BROWSER=0` keeps the browser closed (the UI tests use it).
+
+**D43 Docker check: build, start, ask over HTTP, remove** · 2026-12-12 · accepted, extends D23 and D42
+- Context: P6 generated a Dockerfile and a compose file, but nothing ever started them: the static check reads them, "Build Docker image" stops after the build, and the smoke test runs `deploy/run.sh` outside Docker and counts "still running after 20 s" as started, also for a server that answers nothing. Another group of the course starts its stack in Docker and asks the health URLs; we took the idea, not the code.
+- Decision: "Run Docker check" in the Deploy tab (P6 and P7, `tools/docker_check.py`, no LLM) builds the images, starts the stack with Docker Compose, asks the app over HTTP until it answers (at most 45 s), keeps the end of the container log, and removes everything again. It asks the path of the stack's own health check, else `/`. Without a compose file the Dockerfile becomes a stack of one service with its `EXPOSE` port (or the port of D42). A stack without a port is a command-line app and passes when its container ends with exit code 0. The check runs on a copy of the project and isolates the stack: own Compose project, free host ports, no fixed container, image or volume names, no restart policy.
+- Why: Only a request shows that a server works. An open port does not, because Docker opens it before the app listens. The isolation lets the check run next to a started app on port 8000 and keeps it away from the developer's own containers, images and data. No agent and no prompt changed, so recorded runs still replay in mock mode.
+- Consequences: The result is information for the developer, not a gate, and does not go back to the DeployerAgent. If Docker is missing or not running, the tab says so and the check does not count as failed. The button is not shown in P1, because the P1 chat is part of the RequirementsAgent's prompt. The smoke test, "Build Docker image" and "Run and open" are unchanged.
+
+**D44 The real Mermaid parser is the reference for the design check** · 2026-12-04, recorded 2026-12-11 · accepted, refines D16
 - Context: In the first run against DeepSeek a sequence diagram passed our check and did not render: a semicolon in a note ends the statement in Mermaid.
 - Decision: The check stays a set of rules in Python (no parser, no extra dependency). After a run with the real model we open the Diagrams tab; a diagram that passed the check and fails there becomes a new rule with a test and a line in the DesignAgent's instructions.
 - Why: Rules are easy to explain and cost nothing per run, but they only know the failures we have seen.
 - Consequences: "Design check passed" does not prove that a diagram renders. A changed rule can change a recorded run: record the demo (D9) after the last change to the check.
 
-**D33 No tools for agents: the orchestrator puts the files into the prompt** · 2026-12-11 · accepted, refines D3
-- Context: In the first full run with the real model (Putzplan, 2026-12-11) the two agents with tools returned empty answers: the TestAnalyst gave no cause and no fix, the MaintenanceAgent wrote "I will inspect the linked artefacts first" and listed no change, so the ticket changed no file. Both answered with 76 to 274 output tokens; the agents without tools answered fully. With structured output DeepSeek returned the final JSON instead of calling `read_file` or `trace`.
-- Decision: The TestAnalyst and the MaintenanceAgent get the requirements, the code and the tests (the MaintenanceAgent also the design and its elements) in the prompt, like the CoderAgent. An empty analysis is shown as a warning, and a ticket that names no artefact is not applied.
-- Why: Same pattern for all eight agents, deterministic prompts (mock replay), and the projects are small enough (about 1000 lines) for the whole code to fit in the prompt.
-- Consequences: Prompts grow with the project; for a large project the orchestrator would have to select the files from the trace graph. Rerun with the real model: the TestAnalyst named both real causes (a test that did not clear its captured output, a regular expression that rejected `2025-W7`), its fix made all 129 tests pass, and the swap ticket changed 15 files with 157 tests passing.
-
-**D34 Replay mode for the live demo** · 2026-12-11 · accepted, refines D9
+**D45 Replay mode for the live demo** · 2026-12-11 · accepted, refines D9
 - Context: Mock mode replays only recorded steps, so a question from the audience fails. Without mock mode every step waits for the model (up to two minutes for the code) and depends on network and budget.
 - Decision: `AISE_MOCK=auto` uses a recorded answer when the step was recorded and calls the model otherwise.
 - Why: The rehearsed steps of the demo take a second, and anything new still gets a real answer. One line in `_run`.
 - Consequences: A recorded answer is reused even if an agent's instructions changed since, because the cache key is the prompt: record the demo after the last change to the agents.
+- Since D40: the answers checked through a submit tool are replayed too.
 
-**D35 A bug counts as caught only if a test fails that passed before** · 2026-12-11 · accepted, refines D26
-- Context: Found by an independent review of the P4 to P7 work: "Try 10 bugs" and "Inject a bug" never ran the tests on the unchanged code. In the real Putzplan run two tests were already red, so every bug counted as caught and the report said "10 of 10", which was wrong evidence for C7.
-- Decision: Both first run the tests on the unchanged code. A bug is caught only if a test fails that passed there (or the number of failures or errors grows). The report names the tests that failed before. A mutant gets 20 s instead of 120 s, since a flipped operator in a loop can run forever.
-- Why: Otherwise the number measures the old failures, not the tests.
-- Consequences: One more pytest run per check (about a second for the showcases).
+**D46 A mutant gets 20 seconds** · 2026-12-11 · accepted, refines D33
+- Context: Found by an independent review of the P4 to P7 work (Amelia). A flipped operator in a loop can make a test run forever, and "Try 10 bugs" waited 120 s for each such mutant.
+- Decision: pytest gets 20 s per mutant in the mutation check. A test run that times out counts as caught.
+- Why: The generated test suites run in about a second; 20 s is far above that.
+- Consequences: The review also proposed counting a bug as caught only if a test fails that passed before. D33 (bugs only into green tests) already ensures that, so that part was not merged.
 

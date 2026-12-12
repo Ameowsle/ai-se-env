@@ -8,17 +8,12 @@
     {
       "id": "classes",
       "kind": "class",
-      "title": "Class model"
+      "title": "Class diagram"
     },
     {
-      "id": "seq_create_game",
+      "id": "seq_open_game",
       "kind": "sequence",
-      "title": "Create game"
-    },
-    {
-      "id": "seq_browse_topics",
-      "kind": "sequence",
-      "title": "Browse topics"
+      "title": "Open game"
     },
     {
       "id": "seq_join_game",
@@ -28,12 +23,17 @@
     {
       "id": "seq_mark_word",
       "kind": "sequence",
-      "title": "Mark or unmark word with explicit desired state"
+      "title": "Mark word"
     },
     {
-      "id": "seq_view_state",
+      "id": "seq_unmark_word",
       "kind": "sequence",
-      "title": "View card and leaderboard"
+      "title": "Unmark word"
+    },
+    {
+      "id": "seq_poll_state",
+      "kind": "sequence",
+      "title": "Poll game state"
     },
     {
       "id": "seq_close_game",
@@ -43,86 +43,88 @@
     {
       "id": "components",
       "kind": "component",
-      "title": "Components and deployment"
+      "title": "Components"
     }
   ],
   "elements": [
     {
       "id": "UC-1",
       "kind": "use_case",
-      "name": "Create game",
+      "name": "Open game for a lecture",
       "realizes": [
         "REQ-1",
-        "REQ-2",
-        "REQ-3",
         "REQ-5",
-        "REQ-6",
-        "REQ-19",
-        "REQ-22",
-        "REQ-28"
+        "REQ-23"
       ]
     },
     {
       "id": "UC-2",
       "kind": "use_case",
-      "name": "Browse topics and word lists",
+      "name": "Join game with code and nickname",
       "realizes": [
+        "REQ-2",
+        "REQ-3",
         "REQ-4",
-        "REQ-6",
-        "REQ-19"
+        "REQ-24"
       ]
     },
     {
       "id": "UC-3",
       "kind": "use_case",
-      "name": "Join game",
+      "name": "Serve topics and word lists",
       "realizes": [
-        "REQ-7",
-        "REQ-8",
-        "REQ-9",
-        "REQ-10",
-        "REQ-11",
-        "REQ-19",
-        "REQ-28"
+        "REQ-6"
       ]
     },
     {
       "id": "UC-4",
       "kind": "use_case",
-      "name": "Mark or unmark word with explicit desired state",
+      "name": "View own 5x5 card",
       "realizes": [
-        "REQ-12",
-        "REQ-13",
-        "REQ-14",
-        "REQ-15",
-        "REQ-17",
-        "REQ-19",
-        "REQ-27",
-        "REQ-29",
-        "REQ-30"
+        "REQ-7",
+        "REQ-8",
+        "REQ-9",
+        "REQ-17"
       ]
     },
     {
       "id": "UC-5",
       "kind": "use_case",
-      "name": "View card and leaderboard",
+      "name": "Mark a word idempotently or unmark it",
       "realizes": [
-        "REQ-16",
-        "REQ-17",
-        "REQ-18",
-        "REQ-19",
-        "REQ-20",
-        "REQ-21",
-        "REQ-27",
-        "REQ-30"
+        "REQ-9",
+        "REQ-10",
+        "REQ-12",
+        "REQ-25"
       ]
     },
     {
       "id": "UC-6",
       "kind": "use_case",
+      "name": "Verify bingo and declare winner",
+      "realizes": [
+        "REQ-11",
+        "REQ-12",
+        "REQ-13"
+      ]
+    },
+    {
+      "id": "UC-7",
+      "kind": "use_case",
+      "name": "Poll game state, winner and leaderboard",
+      "realizes": [
+        "REQ-13",
+        "REQ-14",
+        "REQ-15",
+        "REQ-16",
+        "REQ-22"
+      ]
+    },
+    {
+      "id": "UC-8",
+      "kind": "use_case",
       "name": "Close game",
       "realizes": [
-        "REQ-22",
         "REQ-23"
       ]
     },
@@ -132,25 +134,15 @@
       "name": "GameService",
       "realizes": [
         "REQ-1",
-        "REQ-2",
-        "REQ-5",
-        "REQ-7",
-        "REQ-8",
-        "REQ-9",
-        "REQ-12",
+        "REQ-3",
+        "REQ-10",
         "REQ-13",
-        "REQ-14",
-        "REQ-17",
+        "REQ-16",
         "REQ-18",
         "REQ-19",
+        "REQ-21",
         "REQ-22",
-        "REQ-23",
-        "REQ-24",
-        "REQ-25",
-        "REQ-26",
-        "REQ-27",
-        "REQ-28",
-        "REQ-29"
+        "REQ-23"
       ]
     },
     {
@@ -159,100 +151,41 @@
       "name": "Game",
       "realizes": [
         "REQ-2",
-        "REQ-5",
-        "REQ-8",
+        "REQ-4",
+        "REQ-12",
+        "REQ-14",
+        "REQ-19"
+      ]
+    },
+    {
+      "id": "CLS-PlayerSession",
+      "kind": "class",
+      "name": "PlayerSession",
+      "realizes": [
         "REQ-9",
         "REQ-10",
-        "REQ-13",
-        "REQ-15",
-        "REQ-16",
-        "REQ-22",
-        "REQ-23",
         "REQ-24",
-        "REQ-27"
+        "REQ-25"
       ]
     },
     {
-      "id": "CLS-GamePlayer",
+      "id": "CLS-Card",
       "kind": "class",
-      "name": "GamePlayer",
+      "name": "Card",
       "realizes": [
+        "REQ-7",
         "REQ-8",
-        "REQ-10",
-        "REQ-15",
-        "REQ-16",
-        "REQ-17",
-        "REQ-28"
+        "REQ-11"
       ]
     },
     {
-      "id": "CLS-BingoCard",
+      "id": "CLS-WordListService",
       "kind": "class",
-      "name": "BingoCard",
+      "name": "WordListService",
       "realizes": [
-        "REQ-10",
-        "REQ-11",
-        "REQ-12",
-        "REQ-13",
-        "REQ-14",
-        "REQ-15",
-        "REQ-27"
-      ]
-    },
-    {
-      "id": "CLS-Bingo",
-      "kind": "class",
-      "name": "Bingo",
-      "realizes": [
-        "REQ-14",
-        "REQ-15",
-        "REQ-16"
-      ]
-    },
-    {
-      "id": "CLS-Leaderboard",
-      "kind": "class",
-      "name": "Leaderboard",
-      "realizes": [
-        "REQ-16",
-        "REQ-17"
-      ]
-    },
-    {
-      "id": "CLS-LeaderboardEntry",
-      "kind": "class",
-      "name": "LeaderboardEntry",
-      "realizes": [
-        "REQ-16"
-      ]
-    },
-    {
-      "id": "CLS-JoinCodeGenerator",
-      "kind": "class",
-      "name": "JoinCodeGenerator",
-      "realizes": [
-        "REQ-2",
-        "REQ-3"
-      ]
-    },
-    {
-      "id": "CLS-HostTokenGenerator",
-      "kind": "class",
-      "name": "HostTokenGenerator",
-      "realizes": [
-        "REQ-2",
-        "REQ-28"
-      ]
-    },
-    {
-      "id": "CLS-WordListClient",
-      "kind": "class",
-      "name": "WordListClient",
-      "realizes": [
-        "REQ-4",
         "REQ-5",
         "REQ-6",
-        "REQ-25"
+        "REQ-20"
       ]
     }
   ]

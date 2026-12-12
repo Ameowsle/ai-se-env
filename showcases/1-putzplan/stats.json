@@ -1,14 +1,16 @@
 {
-  "requirements": 40,
-  "use cases": 9,
-  "classes": 12,
-  "diagrams": 12,
-  "source files": 10,
-  "lines of code": 1183,
-  "tests": 108,
-  "tests passing": 108,
+  "requirements": 28,
+  "use cases": 12,
+  "classes": 9,
+  "diagrams": 16,
+  "source files": 12,
+  "lines of code": 905,
+  "tests": 134,
+  "tests passing": 134,
+  "tests linked to a requirement": 107,
   "tickets": 1,
   "LLM calls": 19,
-  "LLM seconds": 1283,
-  "tokens": 504750
+  "failed LLM calls": 0,
+  "LLM seconds": 1108,
+  "tokens": 496864
 }

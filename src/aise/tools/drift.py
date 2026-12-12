@@ -41,20 +41,28 @@ def _is_exception(node: ast.ClassDef) -> bool:
     return any(n.endswith(("Error", "Exception")) for n in names)
 
 
-def classes_from_python(src_dir: Path) -> dict[str, set[str]]:
-    """Public classes and their public methods. `_helpers` and `__dunders__` are implementation details (D6)."""
-    classes: dict[str, set[str]] = {}
+def _class_nodes(src_dir: Path):
     for file in src_dir.rglob("*.py"):
         try:
             tree = ast.parse(file.read_text(encoding="utf-8"))
         except SyntaxError:
             continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef) and not node.name.startswith("_") and not _is_exception(node):
-                classes[node.name] = {
-                    f.name for f in node.body
-                    if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and not f.name.startswith("_")
-                }
+        yield from (node for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
+
+
+def exception_classes(src_dir: Path) -> set[str]:
+    return {node.name for node in _class_nodes(src_dir) if _is_exception(node)}
+
+
+def classes_from_python(src_dir: Path) -> dict[str, set[str]]:
+    """Public classes and their public methods. `_helpers` and `__dunders__` are implementation details (D6)."""
+    classes: dict[str, set[str]] = {}
+    for node in _class_nodes(src_dir):
+        if not node.name.startswith("_") and not _is_exception(node):
+            classes[node.name] = {
+                f.name for f in node.body
+                if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and not f.name.startswith("_")
+            }
     return classes
 
 
@@ -85,9 +93,12 @@ class DriftReport(BaseModel):
 
 
 def detect_drift(class_diagram: str, src_dir: Path) -> DriftReport:
-    # a method named like its class is the constructor (`+StateStore(path)`), i.e. __init__ in the code
-    design = {c: {m for m in ms if not m.startswith("_") and m != c} for c, ms in classes_from_mermaid(class_diagram).items()
-              if not c.startswith("_") and not c.endswith(("Error", "Exception"))}   # as on the code side (D25)
+    # An exception class drawn in the diagram and defined in the code is in sync. Before, it was ignored only on
+    # the code side, so the check reported "ChoresError only in design", and a CoderAgent hid the base class to pass.
+    # A method named like its class is the constructor (`+StateStore(path)`), i.e. __init__ in the code.
+    errors = exception_classes(src_dir)
+    design = {c: {m for m in ms if not m.startswith("_") and m != c}
+              for c, ms in classes_from_mermaid(class_diagram).items() if c not in errors and not c.startswith("_")}
     code = classes_from_python(src_dir)
     shared = design.keys() & code.keys()
     return DriftReport(

@@ -1,19 +1,40 @@
 sequenceDiagram
     actor User
-    participant FlatShareCLI
-    participant StateStore
-    participant FlatShareState
-    participant Chore
-    User->>FlatShareCLI: run(add-chore dishes)
-    FlatShareCLI->>StateStore: load(path)
-    StateStore-->>FlatShareCLI: state
-    FlatShareCLI->>FlatShareState: add_chore(dishes)
-    alt existing inactive chore
-        FlatShareState->>Chore: reactivate()
-        Chore-->>FlatShareState: None
+    participant ChoreCli
+    participant ChoreService
+    participant JsonStateStore
+
+    User->>ChoreCli: run(chore add Kitchen --file data/my.json)
+    activate ChoreCli
+    ChoreCli->>ChoreCli: resolve_data_path(argv)
+    Note over ChoreCli: validate the command line; --file or the default chores.json
+    ChoreCli->>ChoreService: set_data_path(data/my.json)
+    activate ChoreService
+    ChoreService->>JsonStateStore: set_path(data/my.json)
+    activate JsonStateStore
+    JsonStateStore-->>ChoreService: path configured
+    deactivate JsonStateStore
+    deactivate ChoreService
+    ChoreCli->>ChoreService: add_chore(Kitchen)
+    activate ChoreService
+    ChoreService->>JsonStateStore: load()
+    activate JsonStateStore
+    JsonStateStore->>JsonStateStore: ensure_initialized()
+    Note over JsonStateStore: create the empty JSON structure when the file is missing
+    JsonStateStore-->>ChoreService: state
+    deactivate JsonStateStore
+    alt duplicate chore name
+        ChoreService-->>ChoreCli: error: duplicate chore
+        ChoreCli->>ChoreCli: print_error(duplicate chore)
+        ChoreCli-->>User: stderr message and non-zero exit
+    else unique chore name
+        ChoreService->>JsonStateStore: save(state)
+        activate JsonStateStore
+        JsonStateStore-->>ChoreService: saved
+        deactivate JsonStateStore
+        ChoreService-->>ChoreCli: chore added
+        ChoreCli->>ChoreCli: print_table(rows)
+        ChoreCli-->>User: confirmation
     end
-    FlatShareState->>FlatShareState: bump_active_set_version()
-    FlatShareState-->>FlatShareCLI: chore
-    FlatShareCLI->>StateStore: save(path, state)
-    StateStore-->>FlatShareCLI: None
-    FlatShareCLI-->>User: exit 0 and confirmation
+    deactivate ChoreService
+    deactivate ChoreCli

@@ -1,393 +1,376 @@
-// Implements: REQ-6, REQ-7, REQ-15, REQ-16, REQ-17, REQ-20, REQ-22, REQ-30, REQ-31
+/* Implements: REQ-7, REQ-22, REQ-23, REQ-24, REQ-25 */
 (function () {
   "use strict";
 
-  var state = {
-    flatmates: [],
-    currentUserId: null,
-    activeView: "expenses"
+  const state = {
+    members: [],
+    selectedMemberId: null,
+    expenses: [],
+    balances: [],
+    settleUp: [],
+    settlements: [],
   };
 
-  function byId(id) {
-    return document.getElementById(id);
-  }
+  const $ = (id) => document.getElementById(id);
 
   function todayIso() {
-    var now = new Date();
-    var month = String(now.getMonth() + 1).padStart(2, "0");
-    var day = String(now.getDate()).padStart(2, "0");
-    return now.getFullYear() + "-" + month + "-" + day;
-  }
-
-  function parseChfToRappen(text) {
-    var cleaned = String(text === null || text === undefined ? "" : text).trim().replace(",", ".");
-    if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
-      return null;
-    }
-    var parts = cleaned.split(".");
-    var whole = parseInt(parts[0], 10);
-    var fraction = parts.length > 1 ? (parts[1] + "00").slice(0, 2) : "00";
-    return whole * 100 + parseInt(fraction, 10);
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    return `${now.getFullYear()}-${month}-${day}`;
   }
 
   function formatChf(rappen) {
-    var value = Number(rappen) || 0;
-    var negative = value < 0;
-    var abs = Math.abs(value);
-    return (negative ? "-" : "") + "CHF " + Math.floor(abs / 100) + "." + String(abs % 100).padStart(2, "0");
+    return (Number(rappen) / 100).toFixed(2) + " CHF";
   }
 
-  function api(path, options) {
-    return fetch(path, options || {}).then(function (response) {
-      if (response.status === 204) {
-        return null;
-      }
-      return response.text().then(function (text) {
-        var payload = null;
-        if (text) {
-          try {
-            payload = JSON.parse(text);
-          } catch (error) {
-            payload = null;
-          }
-        }
-        if (!response.ok) {
-          var message = payload && payload.error ? payload.error : "Request failed (" + response.status + ")";
-          throw new Error(message);
-        }
-        return payload;
-      });
-    });
+  function formatSignedChf(rappen) {
+    const value = Number(rappen);
+    return (value > 0 ? "+" : "") + formatChf(value);
   }
 
-  function flatmateName(flatmateId) {
-    for (var index = 0; index < state.flatmates.length; index += 1) {
-      if (state.flatmates[index].id === flatmateId) {
-        return state.flatmates[index].name;
+  function memberName(memberId) {
+    const member = state.members.find((entry) => entry.id === memberId);
+    return member ? member.name : `Member ${memberId}`;
+  }
+
+  function showError(message) {
+    const box = $("error");
+    box.textContent = message;
+    box.hidden = false;
+  }
+
+  function clearError() {
+    const box = $("error");
+    box.textContent = "";
+    box.hidden = true;
+  }
+
+  async function api(path, options) {
+    const response = await fetch(path, options || {});
+    if (response.status === 204) {
+      return null;
+    }
+    const text = await response.text();
+    let payload = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (error) {
+        payload = null;
       }
     }
-    return "Unknown";
+    if (!response.ok) {
+      const message = payload && payload.error ? payload.error : `Request failed (${response.status})`;
+      throw new Error(message);
+    }
+    return payload;
   }
 
-  function emptyMessage(text) {
-    var item = document.createElement("li");
-    item.className = "empty";
-    item.textContent = text;
-    return item;
+  function fillMemberSelect(select, selectedId) {
+    select.innerHTML = "";
+    state.members.forEach((member) => {
+      const option = document.createElement("option");
+      option.value = String(member.id);
+      option.textContent = member.name;
+      select.appendChild(option);
+    });
+    if (selectedId !== null && selectedId !== undefined) {
+      select.value = String(selectedId);
+    }
   }
 
-  // --- flatmate roster ---------------------------------------------------
-
-  function renderFlatmates() {
-    var currentUser = byId("current-user");
-    currentUser.innerHTML = "";
-    var placeholder = document.createElement("option");
+  function renderMembers() {
+    const nameSelect = $("name-select");
+    nameSelect.innerHTML = "";
+    const placeholder = document.createElement("option");
     placeholder.value = "";
-    placeholder.textContent = "Select your name";
-    currentUser.appendChild(placeholder);
-
-    var payer = byId("payer");
-    payer.innerHTML = "";
-
-    var sharers = byId("sharers");
-    sharers.innerHTML = "";
-
-    state.flatmates.forEach(function (flatmate) {
-      var option = document.createElement("option");
-      option.value = String(flatmate.id);
-      option.textContent = flatmate.name;
-      currentUser.appendChild(option);
-
-      var payerOption = document.createElement("option");
-      payerOption.value = String(flatmate.id);
-      payerOption.textContent = flatmate.name;
-      payer.appendChild(payerOption);
-
-      var label = document.createElement("label");
-      label.className = "sharer";
-      var checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.value = String(flatmate.id);
-      checkbox.checked = true;
-      label.appendChild(checkbox);
-      label.appendChild(document.createTextNode(" " + flatmate.name));
-      sharers.appendChild(label);
+    placeholder.textContent = "- select your name -";
+    nameSelect.appendChild(placeholder);
+    state.members.forEach((member) => {
+      const option = document.createElement("option");
+      option.value = String(member.id);
+      option.textContent = member.name;
+      nameSelect.appendChild(option);
     });
-
-    if (state.currentUserId !== null) {
-      currentUser.value = String(state.currentUserId);
-      payer.value = String(state.currentUserId);
+    if (state.selectedMemberId !== null) {
+      nameSelect.value = String(state.selectedMemberId);
     }
+
+    fillMemberSelect($("expense-payer"), state.selectedMemberId);
+    fillMemberSelect($("settlement-from"), state.selectedMemberId);
+    fillMemberSelect($("settlement-to"), null);
+
+    const container = $("expense-participants");
+    container.innerHTML = "";
+    state.members.forEach((member) => {
+      const label = document.createElement("label");
+      label.className = "participant";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = String(member.id);
+      checkbox.dataset.memberId = String(member.id);
+      checkbox.className = "participant-checkbox";
+      checkbox.checked = state.selectedMemberId === member.id;
+      label.appendChild(checkbox);
+      label.appendChild(document.createTextNode(" " + member.name));
+      container.appendChild(label);
+    });
   }
 
-  function handleCurrentUserChange() {
-    var value = byId("current-user").value;
-    state.currentUserId = value ? Number(value) : null;
-    if (state.currentUserId !== null) {
-      byId("payer").value = String(state.currentUserId);
-    }
+  function selectParticipant(memberId) {
+    document.querySelectorAll(".participant-checkbox").forEach((checkbox) => {
+      if (checkbox.dataset.memberId === String(memberId)) {
+        checkbox.checked = true;
+      }
+    });
   }
 
-  // --- expense list ------------------------------------------------------
-
-  function renderExpenses(expenses) {
-    var list = byId("expense-list");
+  function renderExpenses() {
+    const list = $("expense-list");
     list.innerHTML = "";
-    if (!expenses || !expenses.length) {
-      list.appendChild(emptyMessage("No expenses yet."));
+    if (!state.expenses.length) {
+      const empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "No expenses yet.";
+      list.appendChild(empty);
       return;
     }
-    expenses.forEach(function (expense) {
-      var item = document.createElement("li");
-      item.className = "expense";
+    state.expenses.forEach((expense) => {
+      const item = document.createElement("li");
 
-      var header = document.createElement("div");
-      header.className = "expense-header";
-      var title = document.createElement("span");
+      const title = document.createElement("div");
       title.className = "expense-title";
-      title.textContent = expense.description;
-      var amount = document.createElement("span");
-      amount.className = "expense-amount";
-      amount.textContent = formatChf(expense.amount_rappen);
-      header.appendChild(title);
-      header.appendChild(amount);
+      const payerName = expense.payer_name || memberName(expense.payer_id);
+      title.textContent = `${expense.description} - ${formatChf(expense.amount_rappen)} - paid by ${payerName} on ${expense.date}`;
+      item.appendChild(title);
 
-      var meta = document.createElement("div");
-      meta.className = "expense-meta";
-      meta.textContent = expense.date + " \u00b7 paid by " + flatmateName(expense.payer_id);
-
-      var shares = document.createElement("div");
+      const shares = document.createElement("div");
       shares.className = "expense-shares";
-      var shareTexts = (expense.sharers || []).map(function (flatmateId) {
-        var share = expense.shares ? expense.shares[String(flatmateId)] : 0;
-        return flatmateName(flatmateId) + " " + formatChf(share);
-      });
-      shares.textContent = "shared by " + shareTexts.join(", ");
-
-      var remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "delete";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", function () {
-        requestDelete(expense);
-      });
-
-      item.appendChild(header);
-      item.appendChild(meta);
+      const parts = (expense.participants || []).map(
+        (participant) => `${participant.name || memberName(participant.id)} ${formatChf(participant.share_rappen)}`
+      );
+      shares.textContent = "Shares: " + parts.join(", ");
       item.appendChild(shares);
-      item.appendChild(remove);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "delete";
+      button.textContent = "Delete";
+      button.addEventListener("click", () => deleteExpense(expense));
+      item.appendChild(button);
+
       list.appendChild(item);
     });
   }
 
-  function loadExpenses() {
-    return api("/api/expenses").then(function (expenses) {
-      renderExpenses(expenses);
+  function renderBalances() {
+    const list = $("balance-list");
+    list.innerHTML = "";
+    if (!state.balances.length) {
+      const empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "No balances yet.";
+      list.appendChild(empty);
+      return;
+    }
+    state.balances.forEach((entry) => {
+      const item = document.createElement("li");
+      if (state.selectedMemberId !== null && entry.id === state.selectedMemberId) {
+        item.className = "highlight";
+      }
+      const name = document.createElement("span");
+      name.textContent = entry.name;
+      const amount = document.createElement("span");
+      amount.textContent = formatSignedChf(entry.balance_rappen);
+      item.appendChild(name);
+      item.appendChild(amount);
+      list.appendChild(item);
     });
   }
 
-  function requestDelete(expense) {
-    var confirmed = window.confirm('Delete "' + expense.description + '"? This cannot be undone.');
+  function renderSettleUp() {
+    const list = $("settle-up-list");
+    list.innerHTML = "";
+    if (!state.settleUp.length) {
+      const empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "Everyone is settled up.";
+      list.appendChild(empty);
+      return;
+    }
+    state.settleUp.forEach((transfer) => {
+      const item = document.createElement("li");
+      const fromName = transfer.from_name || memberName(transfer.from);
+      const toName = transfer.to_name || memberName(transfer.to);
+      item.textContent = `${fromName} pays ${toName} ${formatChf(transfer.amount)}`;
+      list.appendChild(item);
+    });
+  }
+
+  function renderSettlements() {
+    const list = $("settlement-list");
+    list.innerHTML = "";
+    if (!state.settlements.length) {
+      const empty = document.createElement("li");
+      empty.className = "empty";
+      empty.textContent = "No settlements recorded yet.";
+      list.appendChild(empty);
+      return;
+    }
+    state.settlements.forEach((settlement) => {
+      const item = document.createElement("li");
+      const fromName = settlement.from_name || memberName(settlement.from_id);
+      const toName = settlement.to_name || memberName(settlement.to_id);
+      const text = document.createElement("div");
+      text.textContent = `${fromName} paid ${toName} ${formatChf(settlement.amount_rappen)} on ${settlement.date}`;
+      item.appendChild(text);
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "delete";
+      button.textContent = "Delete";
+      button.addEventListener("click", () => deleteSettlement(settlement));
+      item.appendChild(button);
+
+      list.appendChild(item);
+    });
+  }
+
+  async function deleteExpense(expense) {
+    const confirmed = confirm(
+      `Delete expense "${expense.description}" (${formatChf(expense.amount_rappen)})?\nThis cannot be undone.`
+    );
     if (!confirmed) {
       return;
     }
-    api("/api/expenses/" + expense.id, { method: "DELETE" })
-      .then(function () {
-        return refreshAfterChange();
-      })
-      .catch(function (error) {
-        window.alert(error.message);
-      });
+    try {
+      await api("/api/expenses/" + expense.id, { method: "DELETE" });
+      clearError();
+      await refresh();
+    } catch (error) {
+      showError("Could not delete expense: " + error.message);
+    }
   }
 
-  // --- balances ----------------------------------------------------------
-
-  function renderBalances(balances) {
-    var list = byId("balance-list");
-    list.innerHTML = "";
-    if (!balances || !balances.length) {
-      list.appendChild(emptyMessage("No flatmates found."));
+  async function deleteSettlement(settlement) {
+    const confirmed = confirm(
+      `Delete settlement of ${formatChf(settlement.amount_rappen)}?\nThis cannot be undone.`
+    );
+    if (!confirmed) {
       return;
     }
-    balances.forEach(function (balance) {
-      var item = document.createElement("li");
-      item.className = "balance" + (balance.net_rappen < 0 ? " owing" : balance.net_rappen > 0 ? " getting-back" : " settled");
-      var name = document.createElement("span");
-      name.className = "balance-name";
-      name.textContent = balance.name;
-      var amount = document.createElement("span");
-      amount.className = "balance-amount";
-      amount.textContent = formatChf(balance.net_rappen);
-      var label = document.createElement("span");
-      label.className = "balance-label";
-      if (balance.net_rappen < 0) {
-        label.textContent = "owes money";
-      } else if (balance.net_rappen > 0) {
-        label.textContent = "gets money back";
-      } else {
-        label.textContent = "settled up";
-      }
-      item.appendChild(name);
-      item.appendChild(amount);
-      item.appendChild(label);
-      list.appendChild(item);
-    });
-  }
-
-  function loadBalances() {
-    return api("/api/balances").then(function (balances) {
-      renderBalances(balances);
-    });
-  }
-
-  // --- settle up ---------------------------------------------------------
-
-  function renderTransfers(transfers) {
-    var list = byId("transfer-list");
-    list.innerHTML = "";
-    if (!transfers || !transfers.length) {
-      list.appendChild(emptyMessage("Everyone is settled up."));
-      return;
+    try {
+      await api("/api/settlements/" + settlement.id, { method: "DELETE" });
+      clearError();
+      await refresh();
+    } catch (error) {
+      showError("Could not delete settlement: " + error.message);
     }
-    transfers.forEach(function (transfer) {
-      var item = document.createElement("li");
-      item.className = "transfer";
-      item.textContent = flatmateName(transfer.from_id) + " pays " + flatmateName(transfer.to_id) + " " + formatChf(transfer.amount_rappen);
-      list.appendChild(item);
-    });
   }
 
-  function loadSettleUp() {
-    return api("/api/settle-up").then(function (transfers) {
-      renderTransfers(transfers);
-    });
+  async function refresh() {
+    try {
+      const results = await Promise.all([
+        api("/api/expenses"),
+        api("/api/balances"),
+        api("/api/settle-up"),
+        api("/api/settlements"),
+      ]);
+      state.expenses = Array.isArray(results[0]) ? results[0] : [];
+      state.balances = Array.isArray(results[1]) ? results[1] : [];
+      state.settleUp = Array.isArray(results[2]) ? results[2] : [];
+      state.settlements = Array.isArray(results[3]) ? results[3] : [];
+      renderExpenses();
+      renderBalances();
+      renderSettleUp();
+      renderSettlements();
+    } catch (error) {
+      showError("Could not refresh data: " + error.message);
+    }
   }
 
-  // --- form --------------------------------------------------------------
+  $("name-select").addEventListener("change", (event) => {
+    state.selectedMemberId = event.target.value ? Number(event.target.value) : null;
+    if (state.selectedMemberId !== null) {
+      $("expense-payer").value = String(state.selectedMemberId);
+      $("settlement-from").value = String(state.selectedMemberId);
+      selectParticipant(state.selectedMemberId);
+    }
+    renderBalances();
+  });
 
-  function showFormError(message) {
-    byId("form-error").textContent = message || "";
-  }
+  $("expense-payer").addEventListener("change", (event) => {
+    selectParticipant(event.target.value);
+  });
 
-  function selectedSharerIds() {
-    var checkboxes = byId("sharers").querySelectorAll("input[type=checkbox]");
-    var ids = [];
-    Array.prototype.forEach.call(checkboxes, function (checkbox) {
-      if (checkbox.checked) {
-        ids.push(Number(checkbox.value));
-      }
-    });
-    return ids;
-  }
-
-  function handleSubmit(event) {
+  $("expense-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    showFormError("");
-
-    var amountRappen = parseChfToRappen(byId("amount").value);
-    if (amountRappen === null) {
-      showFormError("Enter a valid amount in CHF, for example 12.50");
-      return;
-    }
-    if (amountRappen <= 0) {
-      showFormError("Amount must be greater than zero");
-      return;
-    }
-    var description = byId("description").value.trim();
-    if (!description) {
-      showFormError("Description is required");
-      return;
-    }
-    var date = byId("date").value;
-    if (!date) {
-      showFormError("Date is required");
-      return;
-    }
-    var sharers = selectedSharerIds();
-    if (!sharers.length) {
-      showFormError("Select at least one flatmate to share the expense");
-      return;
-    }
-
-    var payload = {
-      payer_id: Number(byId("payer").value),
-      amount_rappen: amountRappen,
-      description: description,
-      date: date,
-      sharers: sharers
+    const participants = Array.from(document.querySelectorAll(".participant-checkbox:checked"))
+      .map((checkbox) => Number(checkbox.value));
+    const payload = {
+      payer: Number($("expense-payer").value),
+      amount: $("expense-amount").value.trim(),
+      description: $("expense-description").value.trim(),
+      date: $("expense-date").value || todayIso(),
+      participants: participants,
     };
-
-    api("/api/expenses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    })
-      .then(function () {
-        byId("amount").value = "";
-        byId("description").value = "";
-        return refreshAfterChange();
-      })
-      .catch(function (error) {
-        showFormError(error.message);
+    try {
+      await api("/api/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
       });
-  }
-
-  // --- view handling ------------------------------------------------------
-
-  function showView(view) {
-    state.activeView = view;
-    var tabs = document.querySelectorAll(".tab");
-    Array.prototype.forEach.call(tabs, function (tab) {
-      tab.classList.toggle("active", tab.getAttribute("data-view") === view);
-    });
-    var views = document.querySelectorAll(".view");
-    Array.prototype.forEach.call(views, function (section) {
-      section.classList.toggle("active", section.id === "view-" + view);
-    });
-    refreshAfterChange();
-  }
-
-  function refreshAfterChange() {
-    var tasks = [loadExpenses()];
-    if (state.activeView === "balances") {
-      tasks.push(loadBalances());
-    } else if (state.activeView === "settle-up") {
-      tasks.push(loadSettleUp());
+      clearError();
+      $("expense-form").reset();
+      $("expense-date").value = todayIso();
+      fillMemberSelect($("expense-payer"), state.selectedMemberId);
+      if (state.selectedMemberId !== null) {
+        selectParticipant(state.selectedMemberId);
+      }
+      await refresh();
+    } catch (error) {
+      showError("Could not add expense: " + error.message);
     }
-    return Promise.all(tasks).catch(function (error) {
-      showFormError(error.message);
-    });
-  }
+  });
 
-  function loadFlatmates() {
-    return api("/api/flatmates").then(function (flatmates) {
-      state.flatmates = flatmates || [];
-      renderFlatmates();
-    });
-  }
-
-  function bindEvents() {
-    byId("expense-form").addEventListener("submit", handleSubmit);
-    byId("current-user").addEventListener("change", handleCurrentUserChange);
-    var tabs = document.querySelectorAll(".tab");
-    Array.prototype.forEach.call(tabs, function (tab) {
-      tab.addEventListener("click", function () {
-        showView(tab.getAttribute("data-view"));
+  $("settlement-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = {
+      from: Number($("settlement-from").value),
+      to: Number($("settlement-to").value),
+      amount: $("settlement-amount").value.trim(),
+      date: $("settlement-date").value || todayIso(),
+    };
+    try {
+      await api("/api/settlements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
       });
-    });
+      clearError();
+      $("settlement-form").reset();
+      $("settlement-date").value = todayIso();
+      fillMemberSelect($("settlement-from"), state.selectedMemberId);
+      fillMemberSelect($("settlement-to"), null);
+      await refresh();
+    } catch (error) {
+      showError("Could not record settlement: " + error.message);
+    }
+  });
+
+  async function init() {
+    $("expense-date").value = todayIso();
+    $("settlement-date").value = todayIso();
+    try {
+      const members = await api("/api/members");
+      state.members = Array.isArray(members) ? members : [];
+      renderMembers();
+    } catch (error) {
+      showError("Could not load members: " + error.message);
+    }
+    await refresh();
   }
 
-  function init() {
-    byId("date").value = todayIso();
-    bindEvents();
-    loadFlatmates()
-      .then(function () {
-        return loadExpenses();
-      })
-      .catch(function (error) {
-        showFormError(error.message);
-      });
-  }
-
-  document.addEventListener("DOMContentLoaded", init);
+  init();
 })();

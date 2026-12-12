@@ -4,11 +4,14 @@ flowchart LR
     UC2(["UC-2: Remove housemate"])
     UC3(["UC-3: Add chore"])
     UC4(["UC-4: Remove chore"])
-    UC5(["UC-5: Generate weekly assignments"])
-    UC6(["UC-6: Record skipped task"])
-    UC7(["UC-7: Show hall of shame"])
-    UC8(["UC-8: Start application and load data"])
-    UC9(["UC-9: Swap weekly chores"])
+    UC5(["UC-5: Assign chores for current week"])
+    UC6(["UC-6: Show current week assignments"])
+    UC7(["UC-7: Mark assignment done"])
+    UC8(["UC-8: Report skipped chore"])
+    UC9(["UC-9: Show hall of shame"])
+    UC10(["UC-10: Show full history"])
+    UC11(["UC-11: Show fairness counts"])
+    UC12(["UC-12: Swap two housemates' chores for current week"])
     User --> UC1
     User --> UC2
     User --> UC3
@@ -18,3 +21,6 @@ flowchart LR
     User --> UC7
     User --> UC8
     User --> UC9
+    User --> UC10
+    User --> UC11
+    User --> UC12

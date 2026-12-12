@@ -1,18 +1,18 @@
-# Implements: REQ-1, REQ-2, REQ-3, CLS-Server
-"""Entry point: python3 src/app/main.py"""
+# Implements: REQ-1, REQ-2, CLS-AppServer
+"""Entry point: python3 src/app/main.py (or PYTHONPATH=src python3 -m app.main)."""
 
-import os
 import sys
+from pathlib import Path
 
-_APP_DIR = os.path.dirname(os.path.abspath(__file__))
-if _APP_DIR not in sys.path:
-    sys.path.insert(0, _APP_DIR)
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-try:  # pragma: no cover - depends on whether this runs as a script or a module
-    from .server import Server
-except ImportError:  # pragma: no cover
-    from server import Server
+from app.app_server import AppServer
+
+
+def main():
+    AppServer().run()
 
 
 if __name__ == "__main__":
-    Server.main()
+    main()

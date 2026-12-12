@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Non-Docker alternative: run the flatmate expense app locally with plain Python 3.
-# Usage: ./deploy/run.sh            -> starts the server on http://127.0.0.1:8000/
-#        PORT=9000 ./deploy/run.sh  -> starts the server on http://127.0.0.1:9000/
+# Non-Docker alternative: starts the flat-share server from the project root.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-cd "${PROJECT_ROOT}"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$PROJECT_ROOT"
 
-export PYTHONPATH="${PROJECT_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
-export PORT="${PORT:-8000}"
-if [ -z "${EXPENSE_DB:-}" ]; then
-  export EXPENSE_DB="${PROJECT_ROOT}/expenses.db"
-fi
+export PYTHONPATH="src"
 
+# App configuration comes from environment variables (overridable by CLI flags):
+#   FLATSHARE_HOST (default 127.0.0.1), FLATSHARE_PORT (default 8000),
+#   FLATSHARE_DB   (default src/app/data.db)
+export FLATSHARE_HOST="${FLATSHARE_HOST:-127.0.0.1}"
+export FLATSHARE_PORT="${FLATSHARE_PORT:-8000}"
+
+# Extra arguments (e.g. --port 8080, --db /tmp/data.db) are passed straight through.
 exec python3 src/app/main.py "$@"

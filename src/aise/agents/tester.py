@@ -7,7 +7,6 @@ from agents import Agent
 from pydantic import BaseModel, Field
 
 from ..llm import get_model
-from ..tools.workspace import Workspace
 from .coder import SourceFile
 
 
@@ -42,10 +41,12 @@ SEQUENCE DIAGRAMS, not from the code alone.
   complete content of every test file you change; files you leave out stay as they are.
 """
 
-ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get the failing pytest output, the requirements, the code
-and the tests. Find the root cause and decide whether the code, the test or the requirement is wrong: the
-requirements decide what is right. Name the cause in `cause` (which file, which line, why), never leave it empty.
-Propose a minimal fix as complete file contents. Explain it in two sentences for the developer in `message`.
+ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output, the code, the failing test
+files and the conftest files: everything you need, so answer right away. Find the root cause and decide whether the
+code, the test or the requirement is wrong: the requirements decide what is right. Name the cause in `cause`
+(which file, which line, why). Several failures often share one cause, e.g. a missing fixture.
+Propose a minimal fix: for every file you change, its complete new content (the whole file, never an excerpt or a
+placeholder). Explain it in two sentences for the developer. The fix is applied only if the tests get better.
 """
 
 
@@ -54,5 +55,7 @@ def build_agent() -> Agent:
 
 
 def build_analyst() -> Agent:
-    return Agent(name="TestAnalyst", instructions=ANALYSIS_INSTRUCTIONS, model=get_model(),
-                 output_type=FailureAnalysis)
+    # No read tool: with a tool and a structured answer, DeepSeek kept calling the tool until the turn limit or
+    # answered with text that was not the expected JSON (third real runs, D37). The prompt carries the files instead.
+    # The orchestrator adds the submit tool `submit_analysis`, which runs the tests with the proposed fix (D40).
+    return Agent(name="TestAnalyst", instructions=ANALYSIS_INSTRUCTIONS, model=get_model(), output_type=FailureAnalysis)

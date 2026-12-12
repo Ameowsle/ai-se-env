@@ -1,236 +1,188 @@
-# Implements: REQ-1, REQ-4, REQ-19, REQ-20, REQ-21, REQ-25, REQ-26, REQ-29
+# Implements: REQ-15, REQ-16, REQ-17, REQ-18, REQ-21, REQ-22, CLS-GameService
+"""Entry point: standard-library HTTP JSON API plus the static mobile web app."""
+
+import argparse
 import json
-import mimetypes
-import os
-import urllib.parse
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 
-try:
-    from .game_service import GameService
-    from .word_list_client import WordListClient
-    from .word_list_service import start_word_list_service
-    from .errors import GameError, UnauthorizedError, NotFoundError, WordListError
-except ImportError:  # pragma: no cover - supports python src/app/main.py
-    from game_service import GameService
-    from word_list_client import WordListClient
-    from word_list_service import start_word_list_service
-    from errors import GameError, UnauthorizedError, NotFoundError, WordListError
+if __package__ in (None, ""):  # allow `python src/app/main.py`
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from app.game_service import GameError, GameService
+else:
+    from .game_service import GameError, GameService
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
+
+ROUTES = (
+    ("POST", r"^/api/games$", "_create_game"),
+    ("GET", r"^/api/topics$", "_get_topics"),
+    ("GET", r"^/api/topics/(?P<topic>[^/]+)/words$", "_get_words"),
+    ("POST", r"^/api/games/(?P<code>[^/]+)/join$", "_join_game"),
+    ("GET", r"^/api/games/(?P<code>[^/]+)/state$", "_get_state"),
+    ("POST", r"^/api/games/(?P<code>[^/]+)/mark$", "_mark_word"),
+    ("POST", r"^/api/games/(?P<code>[^/]+)/unmark$", "_unmark_word"),
+    ("POST", r"^/api/games/(?P<code>[^/]+)/close$", "_close_game"),
+)
+
+_SERVICE = GameService()
 
 
-def _parse_bool(value):
-    """Read the explicit desired mark state from a JSON payload.
+class _GameHandler(BaseHTTPRequestHandler):
+    """HTTP handler for the API and the static web app."""
 
-    Only genuine true-ish values become True; the string "false" (or any
-    other value) is treated as False so a client can never turn an unmark
-    into a mark by accident.
-    """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return value != 0
-    if isinstance(value, str):
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    return False
-
-
-class _GameRequestHandler(BaseHTTPRequestHandler):
-    def do_OPTIONS(self):
-        self._send_empty(204)
+    server_version = "BingoGameService/1.0"
+    protocol_version = "HTTP/1.1"
 
     def do_GET(self):
-        self._handle("GET")
+        self._dispatch("GET")
 
     def do_POST(self):
-        self._handle("POST")
+        self._dispatch("POST")
 
-    def do_PUT(self):
-        self._handle("PUT")
-
-    def _handle(self, method):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
-        service = self.server.service
-
-        try:
-            if method == "GET" and path in ("/", "/index.html"):
-                return self._serve_static("index.html")
-            if method == "GET" and path in ("/player", "/player.html"):
-                return self._serve_static("player.html")
-            if method == "GET" and path in ("/host", "/host.html"):
-                return self._serve_static("host.html")
-            if method == "GET" and path.startswith("/static/"):
-                return self._serve_static(path[len("/static/"):])
-
-            if method == "GET" and path == "/topics":
-                return self._send_json(200, {"topics": service.get_topics()})
-
-            if method == "POST" and path == "/games":
-                body = self._read_json()
-                return self._send_json(200, service.create_game(body.get("topic")))
-
-            parts = [part for part in path.split("/") if part]
-            if len(parts) >= 2 and parts[0] == "games":
-                join_code = urllib.parse.unquote(parts[1])
-
-                if len(parts) == 2 and method == "GET":
-                    return self._send_json(200, service.get_game_state(join_code))
-
-                if len(parts) == 3:
-                    action = parts[2]
-
-                    if action == "join" and method == "POST":
-                        body = self._read_json()
-                        return self._send_json(
-                            200,
-                            service.join_game(join_code, body.get("nickname")),
-                        )
-
-                    if action == "card" and method == "GET":
-                        nickname = self._query_one(query, "nickname")
-                        return self._send_json(
-                            200,
-                            service.get_card(join_code, nickname),
-                        )
-
-                    if action == "mark" and method in ("POST", "PUT"):
-                        body = self._read_json()
-                        return self._send_json(
-                            200,
-                            service.mark_word(
-                                join_code,
-                                body.get("nickname"),
-                                body.get("word"),
-                                _parse_bool(body.get("marked")),
-                            ),
-                        )
-
-                    if action == "leaderboard" and method == "GET":
-                        return self._send_json(
-                            200,
-                            {"leaderboard": service.get_leaderboard(join_code)},
-                        )
-
-                    if action == "state" and method == "GET":
-                        return self._send_json(200, service.get_game_state(join_code))
-
-                    if action == "close" and method == "POST":
-                        body = self._read_json()
-                        return self._send_json(
-                            200,
-                            service.close_game(join_code, body.get("host_token")),
-                        )
-
-            self._send_json(404, {"error": "not found"})
-        except UnauthorizedError as exc:
-            self._send_json(401, {"error": str(exc)})
-        except NotFoundError as exc:
-            self._send_json(404, {"error": str(exc)})
-        except WordListError as exc:
-            self._send_json(400, {"error": str(exc)})
-        except GameError as exc:
-            self._send_json(400, {"error": str(exc)})
-        except Exception as exc:
-            self._send_json(500, {"error": str(exc)})
-
-    def _read_json(self):
-        length = int(self.headers.get("Content-Length", "0") or "0")
-        if length <= 0:
-            return {}
-        raw = self.rfile.read(length)
-        if not raw:
-            return {}
-        data = json.loads(raw.decode("utf-8"))
-        if not isinstance(data, dict):
-            raise GameError("JSON object expected")
-        return data
-
-    def _query_one(self, query, name):
-        values = query.get(name, [])
-        return values[0] if values else None
-
-    def _send_empty(self, status):
-        self.send_response(status)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-        self.end_headers()
-
-    def _send_json(self, status, data):
-        payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def _serve_static(self, relative):
-        static_dir = self.server.static_dir
-        safe_name = os.path.basename(relative)
-        if not safe_name or safe_name != relative:
-            return self._send_json(404, {"error": "not found"})
-
-        path = os.path.join(static_dir, safe_name)
-        if not os.path.isfile(path):
-            return self._send_json(404, {"error": "not found"})
-
-        with open(path, "rb") as handle:
-            payload = handle.read()
-
-        content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def log_message(self, format, *args):
+    def log_message(self, format, *args):  # noqa: A002 - silence the 1/second polling log
         return
 
+    # -- routing ---------------------------------------------------------
 
-def _start_game_service(host, port, service, static_dir):
-    server = ThreadingHTTPServer((host, port), _GameRequestHandler)
-    server.service = service
-    server.static_dir = static_dir
-    return server
+    def _dispatch(self, method):
+        parsed = urlparse(self.path)
+        path = parsed.path or "/"
+        try:
+            if path.startswith("/api/"):
+                self._handle_api(method, path, parse_qs(parsed.query))
+            elif method == "GET":
+                self._serve_static(path)
+            else:
+                self._send_json(404, {"error": "Not found."})
+        except GameError as error:
+            self._send_json(400, {"error": str(error)})
+        except Exception as error:  # pragma: no cover - defensive
+            self._send_json(500, {"error": "Internal server error: %s" % error})
+
+    def _handle_api(self, method, path, query):
+        for route_method, pattern, handler_name in ROUTES:
+            match = re.match(pattern, path)
+            if match and route_method == method:
+                body = self._read_json() if method == "POST" else {}
+                getattr(self, handler_name)(body, query, match.groupdict())
+                return
+        self._send_json(404, {"error": "Not found."})
+
+    # -- API actions -----------------------------------------------------
+
+    def _create_game(self, body, query, params):
+        self._send_json(200, _SERVICE.create_game(body.get("topic_id")))
+
+    def _get_topics(self, body, query, params):
+        self._send_json(200, {"topics": _SERVICE.word_list_service.get_topics()})
+
+    def _get_words(self, body, query, params):
+        topic_id = unquote(params["topic"])
+        try:
+            words = _SERVICE.word_list_service.get_words(topic_id)
+        except ValueError as error:
+            raise GameError(str(error))
+        self._send_json(200, {"topic_id": topic_id, "words": words})
+
+    def _join_game(self, body, query, params):
+        self._send_json(
+            200, _SERVICE.join_game(params["code"], body.get("nickname"))
+        )
+
+    def _get_state(self, body, query, params):
+        nickname = (query.get("nickname") or [""])[0]
+        self._send_json(200, _SERVICE.get_state(params["code"], nickname))
+
+    def _mark_word(self, body, query, params):
+        self._send_json(
+            200,
+            _SERVICE.mark_word(params["code"], body.get("nickname"), body.get("word")),
+        )
+
+    def _unmark_word(self, body, query, params):
+        self._send_json(
+            200,
+            _SERVICE.unmark_word(params["code"], body.get("nickname"), body.get("word")),
+        )
+
+    def _close_game(self, body, query, params):
+        self._send_json(
+            200, _SERVICE.close_game(params["code"], body.get("host_token"))
+        )
+
+    # -- helpers ---------------------------------------------------------
+
+    def _read_json(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if not length:
+            return {}
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise GameError("The request body must be valid JSON.")
+        if not isinstance(data, dict):
+            raise GameError("The request body must be a JSON object.")
+        return data
+
+    def _send_json(self, status, payload):
+        body = json.dumps(payload).encode("utf-8") if payload is not None else b""
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _serve_static(self, path):
+        relative = unquote(path).lstrip("/") or "index.html"
+        root = STATIC_DIR.resolve()
+        target = (root / relative).resolve()
+        if root not in target.parents and target != root:
+            self._send_json(404, {"error": "Not found."})
+            return
+        if not target.is_file():
+            self._send_json(404, {"error": "Not found."})
+            return
+        data = target.read_bytes()
+        content_type = CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
 
-def main():
-    bind_host = os.environ.get("BIND_HOST", "0.0.0.0")
-    client_host = os.environ.get("CLIENT_HOST", "127.0.0.1")
-    word_list_port = int(os.environ.get("WORD_LIST_PORT", "8001"))
-    game_port = int(os.environ.get("GAME_PORT", "8000"))
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Lecture Bingo game service")
+    parser.add_argument("--host", default="0.0.0.0", help="bind address (default: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=8000, help="port (default: 8000)")
+    args = parser.parse_args(argv)
 
-    base_dir = os.path.dirname(__file__)
-    word_lists_dir = os.path.join(base_dir, "word_lists")
-    static_dir = os.path.join(base_dir, "static")
-
-    word_list_server = start_word_list_service(
-        bind_host,
-        word_list_port,
-        word_lists_dir,
-    )
-    service = GameService(
-        WordListClient(base_url=f"http://{client_host}:{word_list_port}")
-    )
-    game_server = _start_game_service(bind_host, game_port, service, static_dir)
-
-    print(f"Word list service: http://{bind_host}:{word_list_port}")
-    print(f"Game service: http://{bind_host}:{game_port}")
-
+    server = ThreadingHTTPServer((args.host, args.port), _GameHandler)
+    server.daemon_threads = True
+    print("Lecture Bingo running on http://%s:%d" % (args.host, args.port), flush=True)
     try:
-        game_server.serve_forever()
+        server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("\nStopping.")
     finally:
-        game_server.shutdown()
-        game_server.server_close()
-        word_list_server.shutdown()
-        word_list_server.server_close()
+        server.server_close()
 
 
 if __name__ == "__main__":

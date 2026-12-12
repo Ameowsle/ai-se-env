@@ -1,10 +1,21 @@
 flowchart LR
-    User((Flatmate))
-    subgraph LOCAL["Local machine 127.0.0.1"]
-        FE["Web Front End<br/>HTML CSS JavaScript"]
-        API["JSON HTTP API<br/>Python http.server"]
-        DB[("SQLite Database File")]
+    Operator["Operator"]
+    Browser["Browser: HTML, CSS and JavaScript SPA, no build step"]
+    subgraph Process["One Python 3 process, standard library only"]
+        HTTP["RequestHandler on http.server HTTPServer"]
+        Static["StaticFiles"]
+        Router["ApiRouter"]
+        Services["ExpenseService, SettlementService, BalanceService, SettlementCalculator"]
+        Repos["MemberRepository, ExpenseRepository, SettlementRepository"]
+        Data["Database with guarded sqlite3 connection"]
     end
-    User --> FE
-    FE -->|"JSON over HTTP same port"| API
-    API --> DB
+    DB[("SQLite file: data.db next to server.py")]
+    Operator -->|"python3 server.py"| HTTP
+    Browser -->|"GET / and static assets"| HTTP
+    Browser -->|"JSON API calls"| HTTP
+    HTTP --> Static
+    HTTP --> Router
+    Router --> Services
+    Services --> Repos
+    Repos --> Data
+    Data --> DB

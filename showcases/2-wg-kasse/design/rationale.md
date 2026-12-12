@@ -1,18 +1,18 @@
 # Design rationale
 
-
-
-## Change
-- REQ-10 speaks of an ordering, so the ordering became an explicit operation, order_sharers, instead of an implicit assumption inside split.
-- Sorting by flatmate id is deterministic, stable across restarts and matches the roster order the UI shows, so a user can predict which sharer gets the extra Rappen.
-- split now documents its contract as a map sharer_id to share_rappen, which makes the sum-equals-amount guarantee checkable and keeps the caller from depending on list position.
-- Calculation stays pure and derived on read (no stored balances), so REQ-21 and REQ-25 keep holding without extra write paths.
-- No other diagram or element changes, because the class name, the collaborators and the API shape are untouched.
+Keep the class diagram as the single source of truth: every solid message in a sequence diagram must be a declared method, so the start sequence uses build_server() instead of an undeclared serve_forever().
+The request loop belongs to http.server's HTTPServer, so it is documented as a note rather than modelled as a method of AppServer.
+No new class or method is needed; the rest of the design already satisfies the requirement coverage check (REQ-1 to REQ-27).
 
 ## Change
-- REQ-22/23/24 describe one cohesive algorithm with no dependency on expense storage, so it gets its own class SettlementCalculator and BalanceCalculator shrinks to the per-flatmate net computation (REQ-19/20/21).
-- The two computations stay separate pure steps: calculate_balances(flatmates, expenses) then suggest_transfers(balances), so the settle-up logic can be unit-tested on hand-made Balance lists without a database (tests/test_settlement_calculator.py).
-- BalanceCalculator.suggest_transfers is kept as a thin delegation to SettlementCalculator so existing callers and tests keep working, exactly as the impact analysis asks; the sequence diagram shows ExpenseApp calling SettlementCalculator directly so there is only one path used in production.
-- ExpenseApp wires a single SettlementCalculator instance into BalanceCalculator, so no state is duplicated and no database write is added, leaving REQ-25 and REQ-29 untouched.
-- Assumption: the Transfer model and the JSON shape of the settle-up response stay unchanged, so only the class and sequence diagrams plus the code and tests move, and no requirement or other diagram changes.
-- Assumption: the HTTP layer (RequestHandler) is unchanged, hence components.mmd, seq_create_expense, seq_delete_expense, seq_select_current_user, seq_view_expenses and seq_view_balances are untouched.
+- REQ-19 needs the same money rules as expenses (positive amount, Rappen, date defaulting to today), so SettlementService reuses Money instead of duplicating parsing logic.
+- The amount check runs before any database access, so an invalid amount fails fast with 400 and never touches the repositories.
+- The date default is expressed as a note: it is a local decision inside create_settlement(payload) and not a call to another class, so no phantom method is introduced.
+- The class diagram stays the single source of truth: every solid message in seq_record_settlement (create_settlement, valid_amount, to_rappen, get_member, insert_settlement) exists as a declared method.
+
+## Change
+- TICKET-2 moves the greedy settle-up computation out of the service facade into a pure class SettlementCalculator, so the algorithm is testable on a plain balances list without repositories or database.
+- BalanceService owns the balances, so it is the natural owner of the delegation point: suggest_transfers() takes no arguments, derives balances() and passes them to the calculator.
+- SettleUpService is removed instead of kept as a second facade: it would only forward to BalanceService.suggest_transfers(), and the requirements are equally served with one class less. ApiRouter talks to BalanceService directly and GET /api/settle-up keeps its response shape.
+- 'Fewest transfers' is interpreted as the existing REQ-18 greedy result (at most n-1 transfers, all balances zero), so no requirement text changes and the algorithm stays deterministic.
+- No new module dependency, no schema change and no port/command change, so the component and start-up diagrams stay as they are.

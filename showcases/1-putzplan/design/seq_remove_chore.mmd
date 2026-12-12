@@ -1,17 +1,40 @@
 sequenceDiagram
     actor User
-    participant FlatShareCLI
-    participant StateStore
-    participant FlatShareState
-    participant Chore
-    User->>FlatShareCLI: run(remove-chore dishes)
-    FlatShareCLI->>StateStore: load(path)
-    StateStore-->>FlatShareCLI: state
-    FlatShareCLI->>FlatShareState: remove_chore(dishes)
-    FlatShareState->>Chore: deactivate()
-    Chore-->>FlatShareState: None
-    FlatShareState->>FlatShareState: bump_active_set_version()
-    FlatShareState-->>FlatShareCLI: chore
-    FlatShareCLI->>StateStore: save(path, state)
-    StateStore-->>FlatShareCLI: None
-    FlatShareCLI-->>User: exit 0 and confirmation
+    participant ChoreCli
+    participant ChoreService
+    participant JsonStateStore
+
+    User->>ChoreCli: run(chore remove Kitchen --file data/my.json)
+    activate ChoreCli
+    ChoreCli->>ChoreCli: resolve_data_path(argv)
+    Note over ChoreCli: validate the command line; --file or the default chores.json
+    ChoreCli->>ChoreService: set_data_path(data/my.json)
+    activate ChoreService
+    ChoreService->>JsonStateStore: set_path(data/my.json)
+    activate JsonStateStore
+    JsonStateStore-->>ChoreService: path configured
+    deactivate JsonStateStore
+    deactivate ChoreService
+    ChoreCli->>ChoreService: remove_chore(Kitchen)
+    activate ChoreService
+    ChoreService->>JsonStateStore: load()
+    activate JsonStateStore
+    JsonStateStore->>JsonStateStore: ensure_initialized()
+    Note over JsonStateStore: create the empty JSON structure when the file is missing
+    JsonStateStore-->>ChoreService: state
+    deactivate JsonStateStore
+    alt chore appears in assignment history
+        ChoreService-->>ChoreCli: error: chore has assignment history
+        ChoreCli->>ChoreCli: print_error(chore has assignment history)
+        ChoreCli-->>User: stderr message and non-zero exit
+    else unused chore
+        ChoreService->>JsonStateStore: save(state)
+        activate JsonStateStore
+        JsonStateStore-->>ChoreService: saved
+        deactivate JsonStateStore
+        ChoreService-->>ChoreCli: chore removed
+        ChoreCli->>ChoreCli: print_table(rows)
+        ChoreCli-->>User: confirmation
+    end
+    deactivate ChoreService
+    deactivate ChoreCli

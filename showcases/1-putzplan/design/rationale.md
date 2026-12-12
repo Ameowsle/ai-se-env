@@ -1,20 +1,24 @@
 # Design rationale
 
-- FlatShareCLI is a thin command dispatcher and plain-text presenter so the application stays a local, non-GUI CLI.
-- FlatShareState owns validation, active-entity filtering, week lookup, and skip rules, keeping commands consistent and atomic.
-- AssignmentGenerator implements deterministic ISO-week rotation using only active housemates and chores, with fair per-week load balancing.
-- StateStore centralizes the single flatshare.json file, startup creation, atomic saves, and error handling without overwriting invalid data.
-- WeekLabel isolates ISO-8601 YYYY-Www parsing and current-week selection.
-- HallOfShameReport is display-only and builds all-time skips including inactive housemates, without affecting future assignments.
+- ChoreCli is deliberately thin: it parses CLI input, prints tables/errors, and delegates all state changes to ChoreService.
+- ChoreService centralizes validation, soft-delete rules, persistence orchestration, and row generation so every command shares the same error behavior.
+- AssignmentPlanner isolates ISO-week handling and the fairness rule (fewest prior assignments, oldest last assignment, then name).
+- JsonStateStore owns loading, initialization, atomic save, and alternate-path support; no command state lives only in process memory.
+- Housemate, Chore, Assignment, and ChoreState keep removed housemates and historical assignments intact while still exposing active-only helper queries.
 
 ## Change
-The finding is applied with one global epoch instead of per-entity active_since. REQ-12 restarts rotation for every chore whenever either active set changes, so a single active_set_version on the aggregate is the exact marker: it is persisted in flatshare.json, bumped by every add, remove and reactivate, and copied onto each generated Assignment. history is now defined precisely as the assignments whose active_set_version equals the current one, which FlatShareState returns from history_for_active_set(); the generator therefore never sees rotation credit from before the most recent set change, and a reactivated housemate enters the rotation with a clean slate (REQ-34) while all older assignments stay in the file untouched (REQ-18, REQ-26). Per-entity active_since was rejected as redundant: it would only matter if chores rotated on staggered per-entity clocks, which REQ-12 does not ask for.
+- The --file flag stays a CLI concern: ChoreCli resolves the path only after the command line is validated, then pushes it down through ChoreService.set_data_path(path) to JsonStateStore.set_path(path), so no service or planner ever reads the option itself.
+- ChoreService keeps the single dependency on JsonStateStore; ChoreCli does not construct or touch the store, which preserves the thin-CLI split and keeps every state read/write behind one seam.
+- File creation is a shown step inside load(): ensure_initialized() runs only after the path is configured, i.e. after CLI syntax validation, so an invalid or malformed command exits before any file access.
+- Semantic validation (unknown housemate/chore, no active housemate, history-protected chore) still happens on the loaded state, so existing file content is never modified on a rejected command; a missing file may only be created for an otherwise well-formed command, as REQ-12 requires.
+- All ambiguous or invalid outcomes terminate in the same error path (print_error + non-zero exit), which keeps REQ-20 behaviour identical across commands.
 
 ## Change
-The developer accepted keeping persistence in its own class, so the existing structure is confirmed rather than simplified. StateStore is the only unit that touches the data file, AssignmentGenerator stays pure in-memory, and FlatShareState keeps the invariants. This is what makes REQ-14 testable without a filesystem while REQ-7, REQ-8, REQ-29 and REQ-30 stay in one place.
+JSON reading and writing stays in one class, now behind a small StateStore port, so ChoreService and AssignmentPlanner can be tested against an in-memory state while JsonStateStore remains the single owner of file I/O, initialization and atomic rename.
 
 ## Change
-- SwapRecord stores one participation record per week for the two housemates, which enforces at most one swap per housemate per ISO week.
-- FlatShareState owns the swap transaction so validation, assignment exchange, skip movement, and swap persistence happen before any save.
-- Swap does not bump active_set_version because REQ-38 keeps the active-set version and REQ-40 wants post-swap owners to feed the existing rotation history.
-- Assignment and SkipRecord expose reassign so owner changes stay on the value objects, while the CLI only renders the resulting sorted table.
+- The swap is a pure edit of the stored current-week assignments: AssignmentPlanner is untouched, so the fairness rule (fewest counts, oldest last assignment, then name) stays exactly as approved (REQ-6/REQ-16/REQ-28).
+- The once-per-week limit is bookkeeping, not domain data of a single assignment, so it lives in ChoreState keyed by housemate + ISO week and is serialized inside the JSON state; ensure_initialized/from_dict tolerate files without it, so old chores.json files keep working.
+- All swap rejections (unknown/removed housemate, same name twice, no current-week assignment, already swapped) happen before any save, so the atomic StateStore.save is called only on success and the JSON file stays byte-identical on error (REQ-20).
+- Because the swap rewrites the housemate on the assignments, the weekly table, the fairness counts and the skip counts automatically attribute that week to the post-swap holders; no extra query code is needed.
+- ChoreService keeps orchestration and error messages, ChoreCli stays a thin parser/printer, and the new command needs no new component.

@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import html
 import inspect
+import os
 import re
 import sys
+import webbrowser
 from pathlib import Path
 
 import streamlit as st
@@ -17,7 +19,8 @@ import streamlit.components.v1 as components
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from aise.config import get_settings  # noqa: E402
-from aise.orchestrator import BUTTON, HAND_EDIT, IMPLEMENTS, PHASE_AGENT, PHASES, QUICK, Orchestrator, Phase  # noqa: E402
+from aise.orchestrator import BUTTON, HAND_EDIT, PHASE_AGENT, PHASES, QUICK, Orchestrator, Phase, implements  # noqa: E402
+from aise.tools import deploy_check  # noqa: E402
 from aise.tools.code_nav import find_definition, find_test  # noqa: E402
 from aise.tools.design_check import shorten  # noqa: E402
 
@@ -115,12 +118,39 @@ def language(path: str) -> str:
     return "docker" if Path(path).name.startswith("Dockerfile") else LANG.get(Path(path).suffix, "text")
 
 
-def act(col, label: str, fn, *, disabled: bool = False, primary: bool = False, busy: str = "") -> None:
+def act(col, label: str, fn, *, disabled: bool = False, primary: bool = False, busy: str = "", why: str = "") -> None:
     """A button that runs one developer action, then shows the new state."""
-    if col.button(label, disabled=disabled, type="primary" if primary else "secondary", key=f"act-{label}"):
+    if col.button(label, disabled=disabled, type="primary" if primary else "secondary", key=f"act-{label}",
+                  help=why or None):
         with st.spinner(busy or f"{label}…"):
             fn()
         st.rerun()
+
+
+def run_and_open(root: Path, tag: str) -> None:
+    """Start the generated app in the background and open it in the browser once it answers (D42)."""
+    app = deploy_check.start_live(root, tag=tag)
+    if (url := app.url()) and os.getenv("AISE_OPEN_BROWSER", "1") == "1":
+        webbrowser.open(url)
+
+
+def live_status(app: deploy_check.LiveApp) -> None:
+    """Where the running app can be opened, or why it is not running."""
+    if url := app.url():
+        st.success(f"The app runs at [{url}]({url}). It stops when you press *Stop the app*, switch phase or "
+                   "showcase, or quit aise.", icon="🚀")
+    elif app.running:
+        wait = f"port {app.port}" if app.port else "an address in its output"
+        st.info(f"The app is starting; waiting for {wait}.", icon="⏳")
+        st.button("Refresh", key="live-refresh")
+    else:
+        cli = (" A command-line app runs one command and ends: try `deploy/run.sh` with arguments in a terminal."
+               if app.exit_code == 0 else "")
+        st.warning(f"The app ended with exit code {app.exit_code}.{cli}")
+    if app.note:
+        st.caption(app.note)
+    with st.expander("Output of the running app"):
+        st.code(app.output() or "(no output yet)", language="text")
 
 
 def showcases() -> list[str]:
@@ -163,6 +193,9 @@ if name is None:
 
 orch = Orchestrator(name)
 phase = orch.state.phase
+# A started app runs only while the developer stays in the showcase and phase where it was started (D42).
+deploy_check.stop_live_except(orch.ws.root, str(phase))
+live = deploy_check.live_app(orch.ws.root)
 
 with st.sidebar:
     if orch.settings.mock:
@@ -204,6 +237,13 @@ if phase == Phase.MAINTENANCE:
     ticket = orch.state.pending_ticket
     actions += [("Apply ticket", orch.apply_ticket, not ticket, "Propagating the ticket through all artefacts…"),
                 ("Discard ticket", orch.discard_ticket, not ticket, "")]
+if phase in (Phase.DEPLOY, Phase.MAINTENANCE) and orch.ws.files("deploy"):
+    # The smoke test above stops the app after 20 s; this one keeps it running for the developer to try (D42).
+    if live and live.running:
+        actions.append(("Stop the app", lambda: deploy_check.stop_live(orch.ws.root), False, "Stopping the app…"))
+    else:
+        actions.append(("Run and open", lambda: run_and_open(orch.ws.root, str(phase)),
+                        not orch.ws.read("deploy/run.sh"), "Starting deploy/run.sh and waiting for the app…"))
 drift_actions = [("Check drift", orch.check_drift, False, ""),
                  ("Update design from code", orch.sync_design_from_code, False, "DesignAgent follows the code…"),
                  ("Update code from design", orch.sync_code_from_design, False, "CoderAgent follows the design…")]
@@ -215,7 +255,11 @@ if with_drift:   # design and code compared by plain code; the developer picks t
     with cols[-2].popover("⚖️ Drift"):
         for label, fn, disabled, busy in drift_actions:
             act(st, label, fn, disabled=disabled, busy=busy)
-act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions)
+missing = orch.missing_for_approval()     # e.g. no requirements yet: every later phase would build on nothing
+act(cols[-1], f"Approve {phase}", orch.approve, primary=not actions, disabled=bool(missing),
+    why=f"Not yet: {missing}." if missing else "")
+if live:
+    live_status(live)
 
 # ---------------------------------------------------------------- main: chat | artefacts
 chat_col, art_col = st.columns([2, 3], gap="medium")
@@ -327,8 +371,7 @@ with art_col:
                                + "\n".join(f"- {line}" for line in drift.summary().splitlines()))
             f = st.selectbox("File", files)
             content = ws.read(f)
-            if m := IMPLEMENTS.search(content):
-                ids = [i.strip() for i in m[1].split(",")]
+            if ids := implements(content):
                 st.markdown("**Implements:** " + " · ".join(
                     f"`{i}` {orch.graph.nodes[i].label[:70]}" if i in orch.graph.nodes else f"`{i}` (unknown)" for i in ids))
             if st.toggle("Edit by hand", key=f"edit-{f}"):
@@ -394,6 +437,18 @@ with art_col:
                 (st.success if smoke["ok"] else st.error)(f"Last start with deploy/run.sh: {smoke['summary']}.")
                 with st.expander("Output of the app"):
                     st.code(smoke["output"] or "(no output)", language="text")
+            # Only in P6 and P7: the result goes to the chat, and the P1 chat is part of the RequirementsAgent's prompt.
+            if phase in (Phase.DEPLOY, Phase.MAINTENANCE):
+                act(st, "Run Docker check", orch.check_docker,
+                    busy="Building the image, starting the container and asking the app…",
+                    why="Builds deploy/Dockerfile (or the compose stack), starts it on a free port, checks that the "
+                        "app answers, then removes the containers, images and volumes of the check.")
+            if docker := orch.state.docker:
+                show = st.success if docker["ok"] else st.error if docker["available"] else st.info
+                show(f"Last Docker check: {docker['summary']}.")
+                if docker["output"]:
+                    with st.expander("Container log"):
+                        st.code(docker["output"], language="text")
         for f in deploy_files:
             with st.expander(f, expanded=len(deploy_files) <= 3):
                 st.code(ws.read(f), language=language(f))

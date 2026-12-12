@@ -1,88 +1,78 @@
 classDiagram
-    class FlatShareCLI {
+    class ChoreCli {
         +run(argv)
-        +render_assignments(assignments)
+        +resolve_data_path(argv)
+        +print_table(rows)
+        +print_error(message)
     }
-    class StateStore {
-        +load(path)
-        +save(path, state)
-    }
-    class FlatShareState {
-        +active_set_version
-        +swaps
+    class ChoreService {
+        +set_store(store)
+        +set_data_path(path)
         +add_housemate(name)
         +remove_housemate(name)
         +add_chore(name)
         +remove_chore(name)
-        +assignments_for(week_label)
-        +generate_assignments(week_label)
-        +record_skip(housemate_name, chore_name, week_label)
-        +swap_chores(housemate_a, housemate_b, week_label)
-        +validate_swap(housemate_a, housemate_b, week_label)
-        +swap_for_housemate(week_label, housemate_name)
-        +active_housemates()
-        +active_chores()
-        +history_for_active_set()
-        +bump_active_set_version()
+        +assign_current_week(reassign)
+        +get_current_assignments()
+        +swap_chores(housemate_a, housemate_b)
+        +mark_done(housemate_name, chore_name, iso_week)
+        +report_skip(housemate_name, chore_name, iso_week)
+        +get_hall_of_shame()
+        +get_history()
+        +get_fairness_counts()
+    }
+    class AssignmentPlanner {
+        +plan_week(state)
+        +select_housemate(state, chore)
+    }
+    class StateStore {
+        +set_path(path)
+        +ensure_initialized()
+        +load()
+        +save(state)
+    }
+    class JsonStateStore {
+        +set_path(path)
+        +ensure_initialized()
+        +load()
+        +save(state)
     }
     class Housemate {
-        +name
-        +active
-        +deactivate()
-        +reactivate()
+        +is_active()
+        +mark_removed(timestamp)
+        +to_dict()
+        +from_dict(data)
     }
     class Chore {
-        +name
-        +active
-        +deactivate()
-        +reactivate()
+        +to_dict()
+        +from_dict(data)
     }
     class Assignment {
-        +week_label
-        +housemate_name
-        +chore_name
-        +active_set_version
-        +reassign(new_housemate_name)
+        +set_housemate(housemate)
+        +to_dict()
+        +from_dict(data)
     }
-    class SkipRecord {
-        +week_label
-        +housemate_name
-        +chore_name
-        +reassign(new_housemate_name)
+    class ChoreState {
+        +active_housemates()
+        +find_housemate(name)
+        +find_chore(name)
+        +current_week_assignments(iso_week)
+        +assignment_count(housemate_name, chore_name)
+        +last_assignment_time(housemate_name, chore_name)
+        +swapped_this_week(housemate_name, iso_week)
+        +record_swap(housemate_name, iso_week)
+        +swap_current_week_assignments(housemate_a, housemate_b, iso_week)
+        +to_dict()
+        +from_dict(data)
     }
-    class SwapRecord {
-        +week_label
-        +housemate_a
-        +housemate_b
-        +create(week_label, housemate_a, housemate_b)
-    }
-    class AssignmentGenerator {
-        +generate(active_housemates, active_chores, history, week_label, active_set_version)
-    }
-    class HallOfShameReport {
-        +build(state)
-        +render(rows)
-    }
-    class WeekLabel {
-        +parse(text)
-        +current()
-        +as_string()
-    }
-    class FlatShareError
-    FlatShareCLI --> StateStore
-    FlatShareCLI --> FlatShareState
-    FlatShareCLI --> WeekLabel
-    FlatShareCLI --> HallOfShameReport
-    StateStore --> FlatShareState
-    FlatShareState *-- Housemate
-    FlatShareState *-- Chore
-    FlatShareState *-- Assignment
-    FlatShareState *-- SkipRecord
-    FlatShareState *-- SwapRecord
-    FlatShareState --> AssignmentGenerator
-    FlatShareState --> WeekLabel
-    HallOfShameReport --> FlatShareState
-    note for StateStore "sole file I/O boundary - reads and atomically writes the JSON data file, so rotation and rules are tested without files"
-    note for FlatShareState "active_set_version is bumped on every add, remove or reactivate of a housemate or chore, but never by a swap"
-    note for SwapRecord "a swap rewrites assignment owners for one week and moves skip records with their chores"
-    note for AssignmentGenerator "history holds only the assignments stamped with the current active_set_version, using post-swap owners"
+    ChoreCli --> ChoreService : set_data_path(path) then command methods
+    ChoreService --> AssignmentPlanner : plan_week(state)
+    ChoreService --> StateStore : set_path(path), ensure_initialized(), load(), save(state)
+    ChoreService --> ChoreState : find_housemate(name), current_week_assignments(iso_week), record_swap(housemate_name, iso_week)
+    AssignmentPlanner --> ChoreState : reads assignment counts and last assignment times
+    StateStore <|-- JsonStateStore
+    ChoreState "1" o-- "*" Housemate
+    ChoreState "1" o-- "*" Chore
+    ChoreState "1" o-- "*" Assignment
+    Assignment --> Housemate
+    Assignment --> Chore

@@ -1,2 +1,2 @@
-# Implements: REQ-1, CLS-Server
-"""Flatmate expense app (Python standard library only)."""
+# Implements: REQ-1
+"""Flat-share expense application (standard library only)."""

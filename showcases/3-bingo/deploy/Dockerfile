@@ -1,41 +1,31 @@
-# Implements: REQ-19, REQ-20, REQ-21, REQ-25, REQ-26
-# Single-container deployment of the one deployable component from the component diagram:
-# the Python standard-library game service, which starts the word-list service in-process
-# (internal port 8001) and serves the static web front end (player view + host view).
+# Lecture Bingo - game service image.
 #
-# TICKET-1: no API/config change was needed for the idempotent-mark fix, but the fix lives in
-# the front-end assets (src/app/static/player.html, player.js) as well as in the service, so the
-# whole src/ tree - service, word lists and static assets - is baked into the image and shipped
-# together. Rebuilding/redeploying therefore delivers the fixed mark handler to all clients.
+# The build context is the project root (see deploy/docker-compose.yml: context: ..),
+# so the whole project is available here: src/app (the standard-library HTTP JSON API plus
+# the static mobile web app in src/app/static) and data/wordlists (the JSON word lists read
+# by the word-list module). The app uses the Python standard library only, so there is no
+# requirements.txt and no package installation step.
+
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV PYTHONPATH=/app/src \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/src \
-    BIND_HOST=0.0.0.0 \
-    CLIENT_HOST=127.0.0.1 \
-    GAME_PORT=8000 \
-    WORD_LIST_PORT=8001
+    PYTHONDONTWRITEBYTECODE=1 \
+    BINGO_HOST=0.0.0.0 \
+    BINGO_PORT=8000
 
 WORKDIR /app
 
-# Run as an unprivileged user; all state is in memory (REQ-24), nothing needs to be writable.
-RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
+# Everything the service needs at runtime lives in the project root:
+#   src/app/main.py        entry point (API + static web app)
+#   src/app/static/        index.html and app.js served to the phone
+#   data/wordlists/*.json  topics and word lists (REQ-6)
+COPY . /app
 
-# Build context is the project root (see docker-compose.yml), so sources are copied from src/.
-# src/app/static/ holds the HTML/JS front end and src/app/word_lists/ the local JSON word lists
-# (REQ-6); both are copied here together with the code. The package uses only the Python
-# standard library (REQ-25), so there is no requirements.txt to install.
-COPY --chown=app:app src/ /app/src/
+EXPOSE 8000
 
-USER app
+# Minimal container health check without extra packages (the slim image has no curl).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python3", "-c", "import os, sys, urllib.request; port = os.environ.get('BINGO_PORT', '8000'); sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/api/topics' % port, timeout=4).status == 200 else 1)"]
 
-# 8000 = game service + web front end, 8001 = word-list service (internal only)
-EXPOSE 8000 8001
-
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('GAME_PORT', '8000') + '/topics', timeout=2)"
-
-# Same run command as the CoderAgent: python -m src.app.main
-CMD ["python", "-m", "src.app.main"]
+CMD ["sh", "-c", "exec python3 src/app/main.py --host \"${BINGO_HOST:-0.0.0.0}\" --port \"${BINGO_PORT:-8000}\""]

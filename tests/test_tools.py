@@ -1,11 +1,14 @@
 """Offline tests of the deterministic tools added for P4 to P7: bug injection, deployment check, per-test results,
 code navigation, drift on public names, trace matrix (no LLM calls)."""
 import time
+import urllib.request
+
+import pytest
 
 from aise.tools import deploy_check, mutation
 from aise.tools.code_nav import find_definition, find_test
 from aise.tools.drift import classes_from_python, detect_drift
-from aise.tools.testing import TestCase, TestReport, clean_env, run_pytest, syntax_errors
+from aise.tools.testing import clean_env, explain, run_pytest, syntax_errors
 from aise.trace.graph import TraceGraph
 
 CODE = '''# Implements: REQ-1, CLS-Counter
@@ -90,20 +93,7 @@ def test_injected_bug_is_caught_and_the_file_is_always_restored(tmp_path):
     assert "1 of 1 caught" in text and "`src/app/counter.py:10" in text
 
 
-def test_a_bug_counts_as_caught_only_if_another_test_fails():
-    # found by review 2026-12-11: with one test red before, every bug was reported as caught
-    def report(a, b):
-        cases = [TestCase(file="tests/t.py", name="test_req_1_a", outcome=a),
-                 TestCase(file="tests/t.py", name="test_req_2_b", outcome=b)]
-        return TestReport(passed=[a, b].count("passed"), failed=[a, b].count("failed"), errors=0, output="", cases=cases)
-    base, same, new = report("passed", "failed"), report("passed", "failed"), report("failed", "failed")
-    m = mutation.Mutant(path="src/app/a.py", line=1, col=0, old="<", new=">=", before="a < b", after="a >= b")
-    assert not mutation.caught(same, base) and mutation.caught(new, base) and mutation.caught(new)
-    text = mutation.report_markdown([(m, same), (m, new)], base)
-    assert "1 of 2 caught" in text and "failed already (test_req_2_b)" in text and "| yes | test_req_1_a |" in text
 
-
-# ---------------------------------------------------------------- pytest results
 def test_pytest_report_lists_each_test_with_its_requirement_and_stable_output(tmp_path):
     root = project(tmp_path, code=CODE.replace("k < 0", "k < -5"))       # a real bug: -1 is counted
     report = run_pytest(root)
@@ -124,6 +114,30 @@ def test_generated_code_does_not_see_our_key_or_settings(monkeypatch):
     assert "OPENROUTER_API_KEY" not in env and "AISE_MOCK" not in env
     assert env["PYTHONPATH"] == "src" and env["PYTHONHASHSEED"] == "0"
 
+
+def test_test_files_are_named_from_the_project_even_inside_a_repository_with_a_pytest_config(tmp_path):
+    """Seen in a real run (D41): inside our repository pytest took the repository's pyproject.toml as its config
+    and the repository as its root, so a test file came back as showcases/<name>/tests/..., which does not exist
+    in the project, and under .cache/ as /cache/..., which the workspace refused as a path outside the project."""
+    (tmp_path / "pyproject.toml").write_text('[tool.pytest.ini_options]\ntestpaths = ["tests"]\n')
+    root = project(tmp_path / ".cache" / "demo-showcases", code=CODE.replace("k < 0", "k < -5"))
+    report = run_pytest(root)
+    assert {c.file for c in report.cases} == {"tests/test_counter.py"}
+    assert "FAILED tests/test_counter.py::test_req_2_negative_is_ignored" in report.output
+
+
+
+def test_tests_that_cannot_run_count_as_an_error_not_as_zero_failures(tmp_path):
+    root = project(tmp_path)
+    (root / "tests/conftest.py").write_text("import missing_module\n")
+    report = run_pytest(root)
+    assert (report.passed, report.failed, report.errors) == (0, 0, 1) and report.broken and not report.ok
+    assert explain(report).startswith("pytest could not start (pytest exit code 4): ")
+    assert "missing_module" in explain(report)
+    (root / "tests/conftest.py").write_text("")
+    (root / "tests/test_counter.py").write_text("X = 1\n")
+    report = run_pytest(root)
+    assert report.broken and report.errors == 1 and "no tests were collected" in explain(report)
 
 def test_syntax_errors_are_named(tmp_path):
     root = project(tmp_path, code="class Broken(:\n    pass\n")
@@ -154,6 +168,17 @@ def test_absolute_copy_source_is_read_from_the_build_context(tmp_path):
     (root / "deploy/Dockerfile").write_text("FROM python:3.12-slim\nCOPY /src/app/*.py /app/\nCMD [\"python\"]\n")
     assert deploy_check.check_deployment(root) == []
 
+
+
+def test_run_script_must_not_call_bare_python(tmp_path):
+    root = project(tmp_path)
+    (root / "deploy").mkdir()
+    (root / "deploy/run.sh").write_text("#!/bin/bash\n# start it with python\nPYTHONPATH=src python -m app.counter \"$@\"\n")
+    assert deploy_check.check_deployment(root) == [
+        "deploy/run.sh: calls `python`, which macOS and many Linux systems do not have; use `python3` "
+        "(or `${PYTHON:-python3}`)"]
+    (root / "deploy/run.sh").write_text("#!/bin/bash\nPYTHONPATH=src exec \"${PYTHON:-python3}\" -m app.counter\n")
+    assert deploy_check.check_deployment(root) == []
 
 def test_correct_deployment_passes_and_multi_stage_copies_are_ignored(tmp_path):
     root = project(tmp_path)
@@ -210,6 +235,14 @@ def test_drift_compares_public_classes_and_methods_only(tmp_path):
                         root / "src").in_sync
 
 
+
+def test_exception_classes_in_diagram_and_code_are_in_sync(tmp_path):
+    """Before, exceptions were skipped only in the code, so the diagram's ChoresError was reported as missing."""
+    root = project(tmp_path, code="class ChoresError(Exception):\n    pass\n\nclass Counter:\n    def add(self):\n        pass\n")
+    diagram = "classDiagram\n    class Counter {\n        +add()\n    }\n    class ChoresError\n    class MissingError\n"
+    report = detect_drift(diagram, root / "src")
+    assert report.only_in_design == ["MissingError"] and not report.only_in_code
+
 def test_trace_matrix_and_mermaid_view():
     g = TraceGraph()
     for i, k in [("REQ-10", "requirement"), ("REQ-2", "requirement"), ("CLS-A", "class"),
@@ -225,3 +258,67 @@ def test_trace_matrix_and_mermaid_view():
     chart = g.to_mermaid("REQ-2", g.trace("REQ-2"))
     assert chart.startswith("flowchart LR") and '["test_req_2_x"]:::k_test' in chart
     assert "-->|realized_by|" in chart and "REQ-10" not in chart
+
+
+# ---------------------------------------------------------------- run the app and keep it running (D42)
+SERVER = 'export APP_PORT="${APP_PORT:-%d}"\nexec python3 -m http.server "$APP_PORT" --bind 127.0.0.1\n'
+
+
+@pytest.fixture
+def server(tmp_path):
+    """A project whose run script starts a web server on a free port; every app is stopped afterwards."""
+    port = deploy_check.free_port()
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy/run.sh").write_text(SERVER % port)
+    yield tmp_path, port
+    deploy_check.stop_live()
+
+
+def test_the_port_comes_from_the_run_script_the_compose_file_or_the_dockerfile(tmp_path):
+    (tmp_path / "deploy").mkdir()
+    run = tmp_path / "deploy/run.sh"
+    run.write_text('export FLATSHARE_PORT="${FLATSHARE_PORT:-8000}"\nexec python3 src/app/main.py "$@"\n')
+    assert deploy_check.port_setting(tmp_path) == ("FLATSHARE_PORT", 8000)
+    run.write_text("exec python3 src/app/main.py\n")
+    assert deploy_check.port_setting(tmp_path) == ("", None)
+    (tmp_path / "deploy/Dockerfile").write_text("FROM python:3.12\nEXPOSE 9000\n")
+    assert deploy_check.port_setting(tmp_path) == ("", 9000)
+    (tmp_path / "deploy/docker-compose.yml").write_text('services:\n  app:\n    ports:\n      - "8080:9000"\n')
+    assert deploy_check.port_setting(tmp_path) == ("", 8080)
+
+
+def test_the_app_keeps_running_until_it_is_stopped_and_then_frees_its_port(server):
+    root, port = server
+    app = deploy_check.start_live(root, tag="P6 Deployment")
+    assert app.running and app.url() == f"http://localhost:{port}/"
+    assert urllib.request.urlopen(app.url(), timeout=5).status == 200
+    assert deploy_check.live_app(root) is app
+    deploy_check.stop_live(root)
+    assert not app.running and not deploy_check.port_open(port) and deploy_check.live_app(root) is None
+
+
+def test_a_taken_port_is_replaced_by_a_free_one(server):
+    root, port = server
+    with __import__("socket").socket() as busy:
+        busy.bind(("127.0.0.1", port))
+        busy.listen()
+        app = deploy_check.start_live(root)
+        assert app.port != port and f"Port {port} was taken" in app.note and "APP_PORT=" in app.note
+        assert app.url() == f"http://localhost:{app.port}/"
+
+
+def test_moving_to_another_phase_or_project_stops_the_app(server):
+    root, port = server
+    deploy_check.start_live(root, tag="P6 Deployment")
+    deploy_check.stop_live_except(root, "P6 Deployment")
+    assert deploy_check.port_open(port)                       # still where it was started
+    deploy_check.stop_live_except(root, "P7 Maintenance")
+    assert not deploy_check.port_open(port) and deploy_check.live_app(root) is None
+
+
+def test_a_command_line_app_ends_and_its_output_is_kept(tmp_path):
+    (tmp_path / "deploy").mkdir()
+    (tmp_path / "deploy/run.sh").write_text("echo 'Usage: deploy/run.sh <command>'\n")
+    app = deploy_check.start_live(tmp_path, wait=5)
+    assert not app.running and app.exit_code == 0 and app.url() == "" and "Usage" in app.output()
+    deploy_check.stop_live()

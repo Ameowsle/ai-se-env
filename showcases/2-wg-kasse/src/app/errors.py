@@ -1,24 +1,11 @@
-# Implements: REQ-12, REQ-18, REQ-26
-"""Small exception hierarchy used to translate domain errors into HTTP status codes."""
+# Implements: REQ-12, CLS-ApiError
+"""Error type rendered as a JSON error response by the request handler."""
 
 
 class ApiError(Exception):
-    """Base class for errors that map onto a JSON HTTP error response."""
+    """An error with an HTTP status that is rendered as JSON."""
 
-    status = 500
-
-    def __init__(self, message):
+    def __init__(self, status, message):
         super().__init__(message)
+        self.status = status
         self.message = message
-
-
-class ValidationError(ApiError):
-    """Invalid request payload -> HTTP 400."""
-
-    status = 400
-
-
-class NotFoundError(ApiError):
-    """Unknown resource or endpoint -> HTTP 404."""
-
-    status = 404

@@ -1,52 +1,68 @@
 sequenceDiagram
     actor User
-    participant FlatShareCLI
-    participant StateStore
-    participant FlatShareState
-    participant WeekLabel
-    participant Assignment
-    participant SkipRecord
-    participant SwapRecord
-    User->>FlatShareCLI: run(swap Alice Bob 2024-W01)
-    FlatShareCLI->>StateStore: load(path)
-    StateStore-->>FlatShareCLI: state
-    alt explicit week supplied
-        FlatShareCLI->>WeekLabel: parse(2024-W01)
-        WeekLabel-->>FlatShareCLI: week
-    else no week supplied
-        FlatShareCLI->>WeekLabel: current()
-        WeekLabel-->>FlatShareCLI: week
+    participant ChoreCli
+    participant ChoreService
+    participant ChoreState
+    participant JsonStateStore
+
+    User->>ChoreCli: run(swap Alice Bob --file data/my.json)
+    activate ChoreCli
+    ChoreCli->>ChoreCli: resolve_data_path(argv)
+    Note over ChoreCli: validate the command line; --file or the default chores.json
+    ChoreCli->>ChoreService: set_data_path(data/my.json)
+    activate ChoreService
+    ChoreService->>JsonStateStore: set_path(data/my.json)
+    activate JsonStateStore
+    JsonStateStore-->>ChoreService: path configured
+    deactivate JsonStateStore
+    deactivate ChoreService
+    ChoreCli->>ChoreService: swap_chores(Alice, Bob)
+    activate ChoreService
+    ChoreService->>JsonStateStore: load()
+    activate JsonStateStore
+    JsonStateStore->>JsonStateStore: ensure_initialized()
+    Note over JsonStateStore: tolerate a file without swap markers, treating the week as unswapped
+    JsonStateStore-->>ChoreService: state
+    deactivate JsonStateStore
+    ChoreService->>ChoreState: find_housemate(Alice)
+    activate ChoreState
+    ChoreState-->>ChoreService: housemate record
+    deactivate ChoreState
+    Note over ChoreService: validate both names exist, are active and differ, both hold a current-week assignment, and derive the current ISO week
+    ChoreService->>ChoreState: swapped_this_week(Alice, 2025-W01)
+    activate ChoreState
+    ChoreState-->>ChoreService: false
+    deactivate ChoreState
+    ChoreService->>ChoreState: swapped_this_week(Bob, 2025-W01)
+    activate ChoreState
+    ChoreState-->>ChoreService: false
+    deactivate ChoreState
+    alt a validation check fails
+        Note over ChoreService: unknown or removed housemate, same name twice, no current-week assignment, or already swapped this ISO week
+        ChoreService-->>ChoreCli: error: swap rejected
+        ChoreCli->>ChoreCli: print_error(swap rejected)
+        ChoreCli-->>User: stderr message and non-zero exit, JSON file unchanged
+    else both eligible
+        ChoreService->>ChoreState: swap_current_week_assignments(Alice, Bob, 2025-W01)
+        activate ChoreState
+        Note over ChoreState: exchange the housemate of both stored current-week assignments, no re-planning
+        ChoreState-->>ChoreService: assignments exchanged
+        deactivate ChoreState
+        ChoreService->>ChoreState: record_swap(Alice, 2025-W01)
+        activate ChoreState
+        ChoreState-->>ChoreService: marker stored
+        deactivate ChoreState
+        ChoreService->>ChoreState: record_swap(Bob, 2025-W01)
+        activate ChoreState
+        ChoreState-->>ChoreService: marker stored
+        deactivate ChoreState
+        ChoreService->>JsonStateStore: save(state)
+        activate JsonStateStore
+        JsonStateStore-->>ChoreService: saved
+        deactivate JsonStateStore
+        ChoreService-->>ChoreCli: rows
+        ChoreCli->>ChoreCli: print_table(rows)
+        ChoreCli-->>User: weekly table with the new pairing
     end
-    FlatShareCLI->>FlatShareState: swap_chores(Alice, Bob, week.as_string())
-    FlatShareState->>FlatShareState: validate_swap(Alice, Bob, week.as_string())
-    Note over FlatShareState: distinct active names, existing week, at least one assignment each, no prior swap this week, moved skips stay unique
-    alt swap is valid
-        Note over FlatShareState: exchange owners from the pre-swap assignment set
-        loop for each assignment of Alice
-            FlatShareState->>Assignment: reassign(Bob)
-            Assignment-->>FlatShareState: None
-        end
-        loop for each assignment of Bob
-            FlatShareState->>Assignment: reassign(Alice)
-            Assignment-->>FlatShareState: None
-        end
-        Note over FlatShareState: move skip records with their chores from the pre-swap owner set
-        loop for each skip of Alice
-            FlatShareState->>SkipRecord: reassign(Bob)
-            SkipRecord-->>FlatShareState: None
-        end
-        loop for each skip of Bob
-            FlatShareState->>SkipRecord: reassign(Alice)
-            SkipRecord-->>FlatShareState: None
-        end
-        FlatShareState->>SwapRecord: create(week.as_string(), Alice, Bob)
-        SwapRecord-->>FlatShareState: swap
-        FlatShareState-->>FlatShareCLI: week_assignments
-        FlatShareCLI->>StateStore: save(path, state)
-        StateStore-->>FlatShareCLI: None
-        FlatShareCLI->>FlatShareCLI: render_assignments(week_assignments)
-        FlatShareCLI-->>User: sorted weekly table with new owners
-    else invalid swap
-        FlatShareState-->>FlatShareCLI: error
-        FlatShareCLI-->>User: plain-text error and non-zero exit
-    end
+    deactivate ChoreService
+    deactivate ChoreCli

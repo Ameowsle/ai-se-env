@@ -1,21 +1,20 @@
-# Single deployable component: the Python HTTP server serves both the static front end
-# and the JSON API on one port (127.0.0.1) and writes the SQLite file.
+# One deployable component: a single Python 3 process serving API + static front end.
 services:
-  app:
+  flatshare:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: flatmate-expense-app:latest
-    container_name: flatmate-expense-app
-    # The app deliberately binds to 127.0.0.1 inside the container (REQ-28),
-    # so it must share the host network namespace to be reachable from a browser.
-    network_mode: host
+    image: flatshare:latest
+    container_name: flatshare
+    ports:
+      - "8000:8000"
     environment:
-      PORT: "8000"
-      EXPENSE_DB: /app/data/expenses.db
+      FLATSHARE_HOST: "0.0.0.0"
+      FLATSHARE_PORT: "8000"
+      FLATSHARE_DB: "/data/data.db"
     volumes:
-      - app-data:/app/data
+      - flatshare-data:/data
     restart: unless-stopped
 
 volumes:
-  app-data:
+  flatshare-data:

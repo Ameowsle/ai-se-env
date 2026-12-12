@@ -37,6 +37,16 @@ class TestReport(BaseModel):
     errors: int
     output: str
     cases: list[TestCase] = Field(default_factory=list)
+    exit_code: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.passed + self.failed + self.errors
+
+    @property
+    def broken(self) -> bool:
+        """pytest could not even collect the tests (import error in a conftest, no tests found, ...)."""
+        return self.exit_code not in (0, 1) and not self.cases
 
     @property
     def ok(self) -> bool:
@@ -85,7 +95,7 @@ def _cases(junit: Path) -> list[TestCase]:
                 outcome = {"failure": "failed"}.get(tag, tag)
                 message = (child.get("message") or "")[:300]
                 break
-        module = tc.get("classname", "").split(".")
+        module = [part for part in tc.get("classname", "").split(".") if part]
         # classname is tests.test_todo or tests.test_todo.TestClass: the file is the part up to the test_ module
         parts = []
         for part in module:
@@ -104,8 +114,12 @@ def run_pytest(showcase_root: Path, timeout: int = 120) -> TestReport:
             shutil.rmtree(cache, ignore_errors=True)
     env = clean_env(PYTHONPATH=str(showcase_root / "src"), PYTHONDONTWRITEBYTECODE="1")
     with tempfile.TemporaryDirectory() as tmp:
-        junit, ini = Path(tmp) / "junit.xml", Path(tmp) / "pytest.ini"
-        ini.write_text("[pytest]\n")       # not the pytest settings of a folder above the project (e.g. this repo)
+        junit = Path(tmp) / "junit.xml"
+        # The project is the root, with an empty configuration: otherwise pytest takes the first pytest config it
+        # finds above the project (our own pyproject.toml), makes the repository the root, and every test file is
+        # reported as showcases/<name>/tests/... instead of tests/... (D41).
+        ini = Path(tmp) / "pytest.ini"
+        ini.write_text("[pytest]\n", encoding="utf-8")
         try:
             proc = subprocess.run(
                 [sys.executable, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", "-c", str(ini),
@@ -114,15 +128,28 @@ def run_pytest(showcase_root: Path, timeout: int = 120) -> TestReport:
             )
             out = _stable(proc.stdout + proc.stderr, showcase_root)
         except subprocess.TimeoutExpired:
-            return TestReport(passed=0, failed=0, errors=1, output=f"Timeout after {timeout}s")
+            return TestReport(passed=0, failed=0, errors=1, output=f"Timeout after {timeout}s", exit_code=-1)
         cases = _cases(junit)
+    errors = _count("errors?", out)
+    if proc.returncode not in (0, 1) and not errors:
+        errors = 1                  # nothing ran (exit 2 to 5): show it as an error, never as "0 failed"
     return TestReport(
         passed=_count("passed", out),
         failed=_count("failed", out),
-        errors=_count("errors?", out),
+        errors=errors,
         output=out[-6000:],
         cases=cases,
+        exit_code=proc.returncode,
     )
+
+
+def explain(report: TestReport) -> str:
+    """One line on why no test ran, from pytest's exit code and the end of its output."""
+    reason = {2: "test collection was interrupted", 3: "pytest crashed", 4: "pytest could not start",
+              5: "no tests were collected", -1: "the tests timed out"}.get(report.exit_code, "the tests did not run")
+    lines = [line.strip() for line in report.output.splitlines() if line.strip()]
+    hint = next((line for line in reversed(lines) if "Error" in line or "error" in line), lines[-1] if lines else "")
+    return f"{reason} (pytest exit code {report.exit_code})" + (f": {hint[:200]}" if hint else "")
 
 
 def syntax_errors(root: Path, files: list[str]) -> list[str]:

@@ -1,2 +1,2 @@
-# Implements: REQ-1, REQ-4, REQ-19, REQ-25
-"""In-memory buzzword bingo game service."""
+# Implements: REQ-18, REQ-19
+"""Lecture Bingo game service (Python standard library only, in-memory state)."""

@@ -2,23 +2,25 @@ sequenceDiagram
   actor Player
   participant GameService
   participant Game
-  participant BingoCard
-  participant Leaderboard
-
+  participant PlayerSession
+  participant Card
   Player->>GameService: join_game(join_code, nickname)
-  alt join code unknown
-    GameService-->>Player: explanatory error
-  else known join code
-    GameService->>Game: add_player(nickname)
-    alt closed game, empty or duplicate nickname, or 200 players
-      Game-->>GameService: explanatory error
-      GameService-->>Player: explanatory error
-    else accepted
-      Game->>BingoCard: create(words)
-      BingoCard-->>Game: card
-      Game->>Leaderboard: update(players)
-      Leaderboard-->>Game: ok
-      Game-->>GameService: player card
-      GameService-->>Player: card state
+  alt unknown, closed or finished join code
+    GameService-->>Player: readable error message
+  else valid join code
+    GameService->>Game: find_player(nickname)
+    Game-->>GameService: session or none
+    alt nickname already used in this game
+      GameService-->>Player: readable error message
+    else new player
+      GameService->>Game: add_player(nickname, words)
+      Game->>PlayerSession: create(nickname, words)
+      PlayerSession->>Card: build(words)
+      Card-->>PlayerSession: 5x5 card
+      PlayerSession-->>Game: session
+      Game-->>GameService: session
+      GameService-->>Player: card and empty marks
+    else returning player
+      GameService-->>Player: same card and marks as before
     end
   end

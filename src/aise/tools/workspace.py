@@ -2,9 +2,16 @@
 from __future__ import annotations
 
 import re
+import shutil
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 SUBDIRS = ("design", "src", "tests", "deploy", "tickets")
+# Not needed to check a proposal, and possibly large: caches, the app's data, logs of the runs.
+SANDBOX_IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "node_modules", ".venv", ".git", "*.db",
+                                        "*.sqlite3", "llm_calls.jsonl", "run-log.md")
 REQ_LINE = re.compile(r"^- \*\*(REQ-\d+)\*\* \((\w+), (\w+)\): (.+)$")
 
 
@@ -39,6 +46,18 @@ class Workspace:
             str(p.relative_to(self.root)) for p in base.rglob(pattern)
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".gitkeep"
         )
+
+    @contextmanager
+    def sandbox(self, files: dict[str, str]) -> Iterator[Path]:
+        """A temporary copy of the project with `files` written over it: an agent's proposal can be checked
+        (parsed, tested, compared with the design) without changing the project (D40). Deleted afterwards."""
+        with tempfile.TemporaryDirectory(prefix="aise-check-") as tmp:
+            root = Path(tmp) / self.root.name
+            shutil.copytree(self.root, root, ignore=SANDBOX_IGNORE)
+            copy = Workspace(root)
+            for rel, content in files.items():
+                copy.write(rel, content)
+            yield copy.root
 
     def snapshot(self, sub: str, pattern: str = "*") -> str:
         """All files of a subfolder as one text block, for agent prompts."""

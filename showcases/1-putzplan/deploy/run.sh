@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Non-Docker launcher for the FlatShare CLI (REQ-1, REQ-28, REQ-32).
-# Runs from the project root, sets PYTHONPATH=src and forwards all arguments
-# to the app's run command ("python -m app.main").
+#
+# Non-Docker entry point. Run it from anywhere; it locates the project root,
+# puts src/ on PYTHONPATH and forwards every argument to the CLI.
+#
+#   ./deploy/run.sh housemate add Alice
+#   ./deploy/run.sh assign --file data/my.json
+#   ./deploy/run.sh swap Alice Bob
+#   ./deploy/run.sh            # prints this help and exits 0
+
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,21 +16,55 @@ cd "${PROJECT_ROOT}"
 
 export PYTHONPATH="src${PYTHONPATH:+:${PYTHONPATH}}"
 
-PYTHON_BIN="${PYTHON_BIN:-}"
-if [ -z "${PYTHON_BIN}" ]; then
-  if command -v python3 >/dev/null 2>&1; then
-    PYTHON_BIN="python3"
-  elif command -v python >/dev/null 2>&1; then
-    PYTHON_BIN="python"
-  else
-    echo "Error: no python3 or python interpreter found on PATH" >&2
-    exit 1
-  fi
-fi
+print_help() {
+    cat <<'EOF'
+Usage: deploy/run.sh <command> [options]
 
-# A command-line app invoked without arguments shows its --help and exits 0.
+Housemates:
+  housemate add NAME            add (or reactivate) a housemate
+  housemate remove NAME         soft-delete a housemate, keeping their history
+
+Chores:
+  chore add NAME                add a chore
+  chore remove NAME             remove a chore that has no assignment history
+
+Rotation:
+  assign [--reassign]           assign every chore for the current ISO week
+  assignments                   show the current ISO week assignments
+  swap HOUSEMATE_A HOUSEMATE_B  exchange two housemates' current-week chores
+                                (at most one swap per housemate per ISO week)
+  done HOUSEMATE CHORE ISO_WEEK mark an assignment as done
+  skip HOUSEMATE CHORE ISO_WEEK report that a chore was skipped
+
+Reports:
+  hall-of-shame                 housemates with at least one skip
+  history                       full assignment history
+  fairness                      per-chore assignment counts per active housemate
+
+Options:
+  --file PATH                   JSON data file (default: chores.json in the
+                                current working directory)
+  -h, --help                    show this help and exit
+
+Examples:
+  deploy/run.sh housemate add Alice
+  deploy/run.sh chore add Kitchen
+  deploy/run.sh assign
+  deploy/run.sh swap Alice Bob
+  deploy/run.sh done Alice Kitchen 2025-W01 --file data/my.json
+EOF
+}
+
 if [ "$#" -eq 0 ]; then
-  set -- --help
+    print_help
+    exit 0
 fi
 
-exec "${PYTHON_BIN}" -m app.main "$@"
+case "$1" in
+    -h|--help|help)
+        print_help
+        exit 0
+        ;;
+esac
+
+exec python3 src/app/main.py "$@"

@@ -1,1197 +1,1958 @@
 --- a/deploy/Dockerfile
 +++ b/deploy/Dockerfile
-@@ -1,6 +1,12 @@
--# Implements: REQ-19, REQ-25, REQ-26
--# Single-container deployment: the Python standard-library game service, which also hosts the
--# word-list service (in-process thread) and serves the static web front end.
-+# Implements: REQ-19, REQ-20, REQ-21, REQ-25, REQ-26
-+# Single-container deployment of the one deployable component from the component diagram:
-+# the Python standard-library game service, which starts the word-list service in-process
-+# (internal port 8001) and serves the static web front end (player view + host view).
+@@ -1,14 +1,31 @@
++# Lecture Bingo - game service image.
 +#
-+# TICKET-1: no API/config change was needed for the idempotent-mark fix, but the fix lives in
-+# the front-end assets (src/app/static/player.html, player.js) as well as in the service, so the
-+# whole src/ tree - service, word lists and static assets - is baked into the image and shipped
-+# together. Rebuilding/redeploying therefore delivers the fixed mark handler to all clients.
++# The build context is the project root (see deploy/docker-compose.yml: context: ..),
++# so the whole project is available here: src/app (the standard-library HTTP JSON API plus
++# the static mobile web app in src/app/static) and data/wordlists (the JSON word lists read
++# by the word-list module). The app uses the Python standard library only, so there is no
++# requirements.txt and no package installation step.
++
  FROM python:3.12-slim
  
- ENV PYTHONDONTWRITEBYTECODE=1 \
-@@ -13,23 +19,23 @@
+ ENV PYTHONPATH=/app/src \
+     PYTHONUNBUFFERED=1 \
++    PYTHONDONTWRITEBYTECODE=1 \
+     BINGO_HOST=0.0.0.0 \
+     BINGO_PORT=8000
  
  WORKDIR /app
  
--# Run as an unprivileged user; all state is in memory, nothing needs to be writable.
-+# Run as an unprivileged user; all state is in memory (REQ-24), nothing needs to be writable.
- RUN groupadd --system app \
-     && useradd --system --gid app --home-dir /app --shell /usr/sbin/nologin app
++# Everything the service needs at runtime lives in the project root:
++#   src/app/main.py        entry point (API + static web app)
++#   src/app/static/        index.html and app.js served to the phone
++#   data/wordlists/*.json  topics and word lists (REQ-6)
+ COPY . /app
  
--# Build context is the project root, so sources are copied from src/.
--# The package is pure standard library, therefore no requirements.txt is needed.
-+# Build context is the project root (see docker-compose.yml), so sources are copied from src/.
-+# src/app/static/ holds the HTML/JS front end and src/app/word_lists/ the local JSON word lists
-+# (REQ-6); both are copied here together with the code. The package uses only the Python
-+# standard library (REQ-25), so there is no requirements.txt to install.
- COPY --chown=app:app src/ /app/src/
--COPY --chown=app:app deploy/run.sh /app/deploy/run.sh
--
--RUN chmod +x /app/deploy/run.sh
+ EXPOSE 8000
  
- USER app
- 
--# 8000 = game service + web front end, 8001 = word-list service (internal)
-+# 8000 = game service + web front end, 8001 = word-list service (internal only)
- EXPOSE 8000 8001
- 
- HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-     CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('GAME_PORT', '8000') + '/topics', timeout=2)"
- 
--CMD ["python", "-m", "app.main"]
-+# Same run command as the CoderAgent: python -m src.app.main
-+CMD ["python", "-m", "src.app.main"]
+-CMD ["sh", "-c", "exec python3 src/app/main.py --host ${BINGO_HOST:-0.0.0.0} --port ${BINGO_PORT:-8000}"]
++# Minimal container health check without extra packages (the slim image has no curl).
++HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
++    CMD ["python3", "-c", "import os, sys, urllib.request; port = os.environ.get('BINGO_PORT', '8000'); sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/api/topics' % port, timeout=4).status == 200 else 1)"]
++
++CMD ["sh", "-c", "exec python3 src/app/main.py --host \"${BINGO_HOST:-0.0.0.0}\" --port \"${BINGO_PORT:-8000}\""]
 --- a/deploy/docker-compose.yml
 +++ b/deploy/docker-compose.yml
-@@ -1,6 +1,7 @@
- # Implements: REQ-19, REQ-21, REQ-26
--# One deployable container: the game service hosts the word-list service in-process and
--# serves the static web front end, so there is a single service here.
-+# One deployable component (see design/components.mmd): the game service hosts the word-list
-+# service in-process and serves the static web front end, so there is exactly one service here.
-+# Configuration stays in environment variables; all state is in memory (REQ-24).
+@@ -1,9 +1,14 @@
++# One deployable component: the game service. It serves the mobile web app itself
++# (src/app/static) and contains the word-list module that reads data/wordlists/*.json,
++# so no separate word-list container is needed.
  services:
-   bingo:
+   game-service:
      build:
-@@ -16,3 +17,9 @@
-       GAME_PORT: "8000"
-       WORD_LIST_PORT: "8001"
-     restart: unless-stopped
-+
-+# Usage:
-+#   docker compose -f deploy/docker-compose.yml up --build
-+#   open http://localhost:8000/        (landing page)
-+#   open http://localhost:8000/host    (host view)
-+#   open http://localhost:8000/player  (player view, e.g. from a phone on the same network)
+       context: ..
+       dockerfile: deploy/Dockerfile
++    image: lecture-bingo:latest
+     environment:
++      # All configuration comes from environment variables.
+       BINGO_HOST: "0.0.0.0"
+       BINGO_PORT: "8000"
+     ports:
 --- a/deploy/run.sh
 +++ b/deploy/run.sh
-@@ -1,27 +1,35 @@
+@@ -1,4 +1,12 @@
  #!/usr/bin/env bash
--# Implements: REQ-19, REQ-25
--# Non-Docker alternative: runs the game service (which starts the word-list service
--# in-process and serves the web front end) straight from the source tree.
-+# Implements: REQ-19, REQ-20, REQ-21, REQ-25
-+# Non-Docker alternative: run the single deployable component straight from the source tree.
-+# The game service starts the word-list service in-process and serves the static web front end
-+# (player view and host view), so one process is all that is needed.
++# Non-Docker alternative: start the Lecture Bingo game service from the project root.
++#
++#   ./deploy/run.sh                 # server on http://0.0.0.0:8000
++#   BINGO_PORT=9000 ./deploy/run.sh # server on http://0.0.0.0:9000
++#   ./deploy/run.sh --port 9000     # extra arguments are passed through to main.py
++#
++# Configuration is read from environment variables; the app uses the Python standard
++# library only, so there is nothing to install (no requirements.txt).
  set -euo pipefail
  
--SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
--PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-+PROJECT_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
- cd "${PROJECT_ROOT}"
+ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+@@ -9,4 +17,9 @@
+ export BINGO_HOST="${BINGO_HOST:-0.0.0.0}"
+ export BINGO_PORT="${BINGO_PORT:-8000}"
  
--# Package lives in src/, so run as "python -m app.main" from the project root.
-+# Package lives in src/, so the app is started as "python -m src.app.main" from the project root.
- export PYTHONPATH="src${PYTHONPATH:+:${PYTHONPATH}}"
- 
--# Configuration stays in environment variables (all optional).
-+# Configuration stays in environment variables (all optional, defaults shown).
- export BIND_HOST="${BIND_HOST:-0.0.0.0}"
- export CLIENT_HOST="${CLIENT_HOST:-127.0.0.1}"
- export GAME_PORT="${GAME_PORT:-8000}"
- export WORD_LIST_PORT="${WORD_LIST_PORT:-8001}"
- 
--echo "Starting Buzzword Bingo: game service on http://${BIND_HOST}:${GAME_PORT} (word list service on port ${WORD_LIST_PORT})" >&2
-+echo "Starting Buzzword Bingo from ${PROJECT_ROOT}: game service on http://${BIND_HOST}:${GAME_PORT} (word-list service on port ${WORD_LIST_PORT})" >&2
- 
--PYTHON_BIN="${PYTHON_BIN:-python3}"
--if ! command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
-+echo "  host view:   http://localhost:${GAME_PORT}/host" >&2
-+echo "  player view: http://localhost:${GAME_PORT}/player" >&2
++if [ ! -d "${PROJECT_ROOT}/data/wordlists" ]; then
++  echo "warning: data/wordlists is missing - the topic list will be empty." >&2
++fi
 +
-+if [ -n "${PYTHON_BIN:-}" ]; then
-+  :
-+elif command -v python3 >/dev/null 2>&1; then
-+  PYTHON_BIN="python3"
-+else
-   PYTHON_BIN="python"
- fi
- 
--exec "${PYTHON_BIN}" -m app.main "$@"
-+# Run command of the CoderAgent, forwarding any extra arguments.
-+exec "${PYTHON_BIN}" -m src.app.main "$@"
++# Arguments are appended after the defaults, so an explicit --host/--port wins.
+ exec python3 src/app/main.py --host "${BINGO_HOST}" --port "${BINGO_PORT}" "$@"
 --- a/design/classes.mmd
 +++ b/design/classes.mmd
-@@ -56,6 +56,8 @@
-     +get_topics()
-     +fetch_words(topic)
-   }
-+  note for BingoCard "mark(word) is idempotent - a marked word stays marked until unmark(word) is called explicitly"
-+  note for Game "mark_word takes the desired state from the client and never toggles the stored cell"
-   GameService ..> WordListClient : uses
-   GameService ..> JoinCodeGenerator : uses
-   GameService ..> HostTokenGenerator : uses
---- a/design/components.mmd
-+++ b/design/components.mmd
-@@ -1,7 +1,7 @@
- flowchart LR
-   Host["Host browser"] -->|"uses"| FE["Web Front End (HTML and JavaScript)"]
-   Player["Player mobile browser"] -->|"uses"| FE
--  FE -->|"HTTP JSON polling at most 1 Hz"| GS["Game Service (Python standard library, in-memory)"]
-+  FE -->|"HTTP JSON polling at most 1 Hz, explicit marked state on every mark call"| GS["Game Service (Python standard library, in-memory)"]
-   GS -->|"local HTTP JSON"| WLS["Word List Service (Python standard library)"]
-   WLS -->|"reads"| JSON["Local JSON word-list files"]
-   GS -.->|"keeps"| MEM["In-memory game state"]
+@@ -48,3 +48,4 @@
+   GameService --> WordListService
+   Game --> PlayerSession
+   PlayerSession --> Card
++  note for PlayerSession "mark adds a mark and never clears one, so marking the same word twice keeps the mark and returns the unchanged marks; only unmark removes a mark."
 --- a/design/index.json
 +++ b/design/index.json
-@@ -28,7 +28,7 @@
+@@ -23,7 +23,7 @@
      {
        "id": "seq_mark_word",
        "kind": "sequence",
--      "title": "Mark or unmark word"
-+      "title": "Mark or unmark word with explicit desired state"
+-      "title": "Mark word and verify bingo"
++      "title": "Mark word"
      },
      {
-       "id": "seq_view_state",
+       "id": "seq_unmark_word",
 @@ -43,7 +43,7 @@
      {
        "id": "components",
        "kind": "component",
--      "title": "Components"
-+      "title": "Components and deployment"
+-      "title": "Component diagram"
++      "title": "Components"
      }
    ],
    "elements": [
-@@ -89,7 +89,7 @@
+@@ -90,7 +90,7 @@
      {
-       "id": "UC-4",
+       "id": "UC-5",
        "kind": "use_case",
--      "name": "Mark or unmark word",
-+      "name": "Mark or unmark word with explicit desired state",
+-      "name": "Mark or unmark a word",
++      "name": "Mark a word idempotently or unmark it",
        "realizes": [
-         "REQ-12",
+         "REQ-9",
+         "REQ-10",
+@@ -116,7 +116,8 @@
          "REQ-13",
-@@ -97,7 +97,9 @@
+         "REQ-14",
          "REQ-15",
-         "REQ-17",
-         "REQ-19",
--        "REQ-27"
-+        "REQ-27",
-+        "REQ-29",
-+        "REQ-30"
+-        "REQ-16"
++        "REQ-16",
++        "REQ-22"
        ]
      },
      {
-@@ -111,7 +113,8 @@
-         "REQ-19",
-         "REQ-20",
-         "REQ-21",
--        "REQ-27"
-+        "REQ-27",
-+        "REQ-30"
-       ]
-     },
-     {
-@@ -146,7 +149,8 @@
-         "REQ-25",
-         "REQ-26",
-         "REQ-27",
--        "REQ-28"
-+        "REQ-28",
-+        "REQ-29"
-       ]
-     },
-     {
+@@ -161,6 +162,7 @@
+       "kind": "class",
+       "name": "PlayerSession",
+       "realizes": [
++        "REQ-9",
+         "REQ-10",
+         "REQ-24",
+         "REQ-25"
 --- a/design/rationale.md
 +++ b/design/rationale.md
-@@ -12,3 +12,6 @@
- 
- ## Change
- The drift is a single extra public method on Bingo. Adding it to the class diagram keeps the model faithful to the code and leaves every other diagram valid, since sequence diagrams only reference methods that are actually invoked.
+@@ -14,3 +14,10 @@
+ - Only diff between design and code is the added Card.reset_marks(), so only design/classes.mmd changes; the five sequence diagrams still reference methods that all exist and are unchanged.
+ - reset_marks() is not called by GameService, Game or PlayerSession and returns None, so it realizes no requirement and needs no use case or sequence diagram; adding one would invent behaviour the code does not have.
+ - Marks are reset by creating a fresh PlayerSession/Card on restart or rejoin, not by this method, so the in-memory semantics of REQ-19 and the rejoin rule of REQ-24 are untouched.
 +
 +## Change
-+REQ-12 was tightened to state that marking is idempotent, and REQ-29/REQ-30 make the explicit desired mark state a first-class requirement. The server contract already supported this (mark_word carries a boolean marked flag and BingoCard.mark is a no-op on an already marked word), so no class, method signature or new use case is needed. The defect lived in the interaction contract between the player view and the service: the view derived the value by toggling local state. The sequence diagram now fixes the interaction so a repeated activation always sends marked true, unmarking is only reachable through a distinct explicit control, and the server stays the sole authority for cell and bingo state. Assumption: the explicit unmark gesture is a separate control in the player view (for example a long-press or an unmark button) that sends marked false, and the HTTP request shape POST /games/{code}/mark with an explicit boolean stays unchanged, so no API, config or deployment change is required beyond shipping the updated static assets with the service.
++- The bug was a semantic ambiguity, not a missing operation: the design said mark(word) without stating add-only behaviour. Fixing it in the class note, in UC-5 and in the mark sequence keeps the API unchanged (REQ-18) and the state in memory (REQ-19).
++- Idempotency is implemented in PlayerSession.mark as a set add that returns the resulting marks; only unmark removes a mark, which is the single path required by REQ-9 and REQ-25.
++- A repeated mark still goes through Game.check_bingo and, if it completes a line, Game.record_bingo: the front end may retry a mark after a lost response, so a retry must be able to trigger REQ-11/REQ-12 instead of being silently ignored.
++- Game.is_running() remains the only status guard, so a finished or closed round still rejects every mark before the session is touched.
++- No new class or use case: the existing UC-5 and PlayerSession carry the clarified semantics, which keeps the design as simple as the requirements allow.
 --- a/design/seq_mark_word.mmd
 +++ b/design/seq_mark_word.mmd
-@@ -6,18 +6,21 @@
-   participant GamePlayer
-   participant Leaderboard
- 
-+  Note over Player: activating a cell always sends marked true
-+  Note over Player: unmarking uses a separate explicit control that sends marked false
-   Player->>GameService: mark_word(join_code, nickname, word, marked)
-   alt join code unknown
-     GameService-->>Player: explanatory error
-   else known game
-     GameService->>Game: mark_word(nickname, word, marked, now)
--    alt word not on player card or game not joined
-+    alt word not on the player card or player not in this game
-       Game-->>GameService: explanatory error
-       GameService-->>Player: explanatory error
-     else accepted
--      alt marked
-+      alt marked is true
-         Game->>BingoCard: mark(word)
--      else unmarked
-+        Note over BingoCard: an already marked word stays marked, repeated marks are no-ops
-+      else marked is false
-         Game->>BingoCard: unmark(word)
+@@ -19,7 +19,11 @@
+       PlayerSession-->>GameService: false
+       GameService-->>Player: readable error message
+     else word on card
+-      PlayerSession-->>GameService: true
++      alt word already marked
++        PlayerSession-->>GameService: marks unchanged, no error
++      else word not yet marked
++        PlayerSession-->>GameService: marks with the added mark
++      end
+       GameService->>Game: check_bingo(session)
+       Game->>Card: is_bingo(marks)
+       Card-->>Game: completed row, column or diagonal
+@@ -29,7 +33,7 @@
+         Game-->>GameService: winner, leaderboard and status finished
+         GameService-->>Player: state with winner
+       else no bingo
+-        GameService-->>Player: updated marks
++        GameService-->>Player: unchanged or updated marks
        end
-       Game->>BingoCard: evaluate_bingos(now)
+     end
+   end
+--- a/design/use_cases.mmd
++++ b/design/use_cases.mmd
+@@ -5,7 +5,7 @@
+   Host --> UC8(["UC-8: Close game"])
+   Player --> UC2(["UC-2: Join game with code and nickname"])
+   Player --> UC4(["UC-4: View own 5x5 card"])
+-  Player --> UC5(["UC-5: Mark or unmark a word"])
++  Player --> UC5(["UC-5: Mark a word idempotently or unmark it"])
+   Player --> UC7(["UC-7: Poll game state, winner and leaderboard"])
+   UC1 --> UC3(["UC-3: Serve topics and word lists"])
+   UC5 --> UC6(["UC-6: Verify bingo and declare winner"])
 --- a/requirements.md
 +++ b/requirements.md
-@@ -11,7 +11,7 @@
- - **REQ-9** (functional, must): The game service shall reject further join requests for a game that already has 200 players, returning an explanatory error.
- - **REQ-10** (functional, must): On joining, a player shall be assigned a randomly generated 5x5 card containing 24 distinct words drawn from the topic's word list plus a free centre cell, independently randomised per player.
- - **REQ-11** (functional, must): The centre cell of every card shall be a free field that counts as marked for bingo evaluation and cannot be marked or unmarked by the player.
--- **REQ-12** (functional, must): A player shall be able to mark and unmark words on their own card as they hear them in the lecture.
-+- **REQ-12** (functional, must): A player shall be able to mark and unmark words on their own card; marking a word that is already marked shall leave it marked (marking is idempotent), and a marked word shall be cleared only by an explicit unmark action.
- - **REQ-13** (functional, must): The game service shall accept a mark or unmark only for a word that appears on the requesting player's card in a game that player has joined, and shall reject all other mark requests with an error without changing any card state.
- - **REQ-14** (functional, must): After each accepted mark the game service shall itself evaluate whether the player's card has a completed row, column or diagonal, and shall not rely on any bingo claim supplied by the client.
- - **REQ-15** (functional, must): Each completed row, column or diagonal shall be recorded as a bingo for that player, with cumulative counting so that one player can hold several bingos in the same game.
-@@ -28,3 +28,5 @@
- - **REQ-26** (non_functional, must): A single instance of the game service shall handle at least 200 concurrent players in one game and at least five games running at the same time while serving 1 Hz polling from all connected clients.
- - **REQ-27** (functional, must): Games shall be isolated from one another: player cards, marks, bingos and leaderboards of one game shall never be readable or modifiable through another game's join code.
- - **REQ-28** (non_functional, must): The system shall not require user accounts, passwords or any authentication for players; players are identified solely by join code plus nickname, and hosts solely by the host token.
-+- **REQ-29** (functional, must): When a player activates a cell in the player view, the front end shall send the explicit desired mark state (marked=true) and shall not compute the value by toggling the cell's current or optimistic local state, so that repeated activation of an already marked cell issues no unmark and leaves the cell marked.
-+- **REQ-30** (functional, must): The player view shall offer unmarking only through a distinct explicit unmark gesture or control that sends marked=false, separate from the activation gesture used to mark a word.
---- a/src/app/main.py
-+++ b/src/app/main.py
-@@ -1,4 +1,4 @@
--# Implements: REQ-1, REQ-4, REQ-19, REQ-20, REQ-21, REQ-25, REQ-26
-+# Implements: REQ-1, REQ-4, REQ-19, REQ-20, REQ-21, REQ-25, REQ-26, REQ-29
- import json
- import mimetypes
- import os
-@@ -17,6 +17,22 @@
-     from errors import GameError, UnauthorizedError, NotFoundError, WordListError
+@@ -8,8 +8,8 @@
+ - **REQ-6** (functional, must): The word-list service shall serve the list of available topics and, per topic, its word list as JSON read from JSON files, and shall require no API key.
+ - **REQ-7** (functional, must): The game service shall generate for each joining player a random 5x5 card filled with words from the selected topic's word list, with a free centre field.
+ - **REQ-8** (functional, should): The game service shall not place the same word more than once on a single card.
+-- **REQ-9** (functional, must): The front end shall display the player's own card on the phone and shall let the player mark a word by tapping its square.
+-- **REQ-10** (functional, must): The game service shall record every mark per player on the server and shall reject a mark for a word that is not on that player's card.
++- **REQ-9** (functional, must): The front end shall display the player's own card on the phone and shall let the player mark a word by tapping its square. A tap on an already marked square shall leave that square marked: the front end shall never remove a mark as a side effect of tapping a marked square, and shall remove a mark only through the explicit unmark action defined in REQ-25.
++- **REQ-10** (functional, must): The game service shall record every mark per player on the server and shall reject a mark for a word that is not on that player's card. A mark request shall be idempotent: marking a word that is already marked on that player's card shall leave the mark set and return the unchanged marks state, without an error and without toggling the mark off.
+ - **REQ-11** (functional, must): The game service shall check bingos authoritatively, where a bingo is a completely marked row, column or diagonal of the player's card (free centre counts as marked).
+ - **REQ-12** (functional, must): On the first verified bingo of a game, the game service shall declare that player the winner and end the round for all players.
+ - **REQ-13** (functional, must): Every player in the game shall see the winner's nickname on their phone within two seconds of the bingo being verified.
+@@ -24,4 +24,4 @@
+ - **REQ-22** (non_functional, should): The game service shall answer each poll request within 500 ms at the target load.
+ - **REQ-23** (functional, should): The game service shall accept host-only actions (such as opening, starting and closing a game) only with the host token returned when the game was created.
+ - **REQ-24** (functional, should): A player who reloads the page and re-enters the same join code and nickname shall receive the same card and marks as before.
+-- **REQ-25** (functional, could): A player shall be able to remove a mark again as long as no bingo has been declared for that player.
++- **REQ-25** (functional, could): A player shall be able to remove a mark again as long as no bingo has been declared for that player; removal shall happen only through this explicit unmark action and never as a side effect of marking the same word again.
+--- a/src/app/player_session.py
++++ b/src/app/player_session.py
+@@ -1,11 +1,17 @@
+-# Implements: REQ-10, REQ-24, REQ-25, CLS-PlayerSession
++# Implements: REQ-9, REQ-10, REQ-16, REQ-24, REQ-25, CLS-PlayerSession
+ """The server-side state of one player in one game."""
+ 
+ from .card import Card
  
  
-+def _parse_bool(value):
-+    """Read the explicit desired mark state from a JSON payload.
+ class PlayerSession:
+-    """Nickname, card and marks of a single player."""
++    """Nickname, card and marks of a single player.
 +
-+    Only genuine true-ish values become True; the string "false" (or any
-+    other value) is treated as False so a client can never turn an unmark
-+    into a mark by accident.
++    Marks have set semantics: ``mark`` only ever adds a word to the mark set,
++    so marking the same word twice keeps the mark and returns the unchanged
++    marks (REQ-10). A mark is removed only by the explicit ``unmark`` action
++    (REQ-25); nothing else ever clears marks.
 +    """
-+    if isinstance(value, bool):
-+        return value
-+    if isinstance(value, (int, float)):
-+        return value != 0
-+    if isinstance(value, str):
-+        return value.strip().lower() in ("1", "true", "yes", "on")
-+    return False
-+
-+
- class _GameRequestHandler(BaseHTTPRequestHandler):
-     def do_OPTIONS(self):
-         self._send_empty(204)
-@@ -85,7 +101,7 @@
-                                 join_code,
-                                 body.get("nickname"),
-                                 body.get("word"),
--                                bool(body.get("marked")),
-+                                _parse_bool(body.get("marked")),
-                             ),
-                         )
  
---- a/src/app/static/player.html
-+++ b/src/app/static/player.html
-@@ -1,168 +1,609 @@
--<!-- Implements: REQ-7, REQ-10, REQ-11, REQ-12, REQ-16, REQ-17, REQ-18, REQ-20 -->
--<!doctype html>
-+<!DOCTYPE html>
- <html lang="en">
- <head>
--  <meta charset="utf-8">
--  <meta name="viewport" content="width=device-width, initial-scale=1">
--  <title>Buzzword Bingo - Player</title>
--  <style>
--    :root { color-scheme: light dark; }
--    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; }
--    main { max-width: 42rem; margin: 0 auto; }
--    form, label { display: block; }
--    label { margin: .75rem 0; }
--    input { box-sizing: border-box; width: 100%; padding: .75rem; font-size: 1rem; margin-top: .25rem; }
--    button { padding: .75rem 1rem; font-size: 1rem; border-radius: .5rem; border: 0; background: #222; color: #fff; }
--    .error { color: #b00020; min-height: 1.25rem; }
--    .status { display: flex; justify-content: space-between; margin: 1rem 0; }
--    .card { display: grid; grid-template-columns: repeat(5, 1fr); gap: .25rem; }
--    .cell { min-height: 3.4rem; padding: .25rem; background: #eee; color: #111; font-size: .8rem; overflow-wrap: anywhere; }
--    .cell.marked { background: #2e7d32; color: #fff; }
--    .cell.free { background: #555; color: #fff; }
--    ol { padding-left: 1.5rem; }
--    #leave { margin-top: 1rem; background: #555; }
--  </style>
-+<meta charset="utf-8">
-+<meta name="viewport" content="width=device-width, initial-scale=1">
-+<title>Buzzword Bingo - Player</title>
-+<style>
-+  :root {
-+    --bg: #101820;
-+    --panel: #16202a;
-+    --fg: #f2f3f5;
-+    --muted: #9fb0bd;
-+    --accent: #35c07a;
-+    --marked: #1f6f46;
-+    --unmark: #d0873a;
-+    --border: #2d3a45;
-+    --free: #24313d;
-+  }
-+  * { box-sizing: border-box; }
-+  body {
-+    margin: 0;
-+    padding: 0.75rem;
-+    background: var(--bg);
-+    color: var(--fg);
-+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-+  }
-+  h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
-+  h2 { font-size: 1rem; margin: 1rem 0 0.5rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-+  #game-info { margin: 0 0 0.75rem; color: var(--muted); font-size: 0.9rem; min-height: 1.1em; }
-+  form { display: flex; flex-direction: column; gap: 0.5rem; max-width: 24rem; }
-+  label { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-+  input {
-+    font-size: 1.1rem;
-+    padding: 0.6rem 0.7rem;
-+    border-radius: 0.5rem;
-+    border: 1px solid var(--border);
-+    background: #0c131a;
-+    color: var(--fg);
-+  }
-+  button {
-+    font: inherit;
-+    font-weight: 600;
-+    padding: 0.6rem 0.8rem;
-+    border-radius: 0.5rem;
-+    border: 1px solid var(--border);
-+    background: var(--accent);
-+    color: #06251a;
-+    cursor: pointer;
-+  }
-+  button.secondary { background: #1b2732; color: var(--fg); }
-+  button.active { background: var(--unmark); color: #201000; }
-+  .error { color: #ff8f7a; min-height: 1.2em; margin: 0.4rem 0 0; font-size: 0.9rem; }
-+  .winner { color: var(--accent); font-weight: 700; min-height: 1.2em; margin: 0.4rem 0; }
-+  #game-header { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.5rem; }
-+  #player-name { font-weight: 700; }
-+  #card {
-+    display: grid;
-+    grid-template-columns: repeat(5, 1fr);
-+    gap: 0.25rem;
-+    max-width: 34rem;
-+  }
-+  .cell {
-+    position: relative;
-+    display: flex;
-+    align-items: center;
-+    justify-content: center;
-+    text-align: center;
-+    min-height: 4.5rem;
-+    padding: 0.3rem 0.2rem;
-+    border: 1px solid var(--border);
-+    border-radius: 0.4rem;
-+    background: var(--panel);
-+    font-size: 0.75rem;
-+    line-height: 1.1;
-+    word-break: break-word;
-+    cursor: pointer;
-+    user-select: none;
-+    -webkit-user-select: none;
-+  }
-+  .cell.marked { background: var(--marked); border-color: var(--accent); }
-+  .cell.free { background: var(--free); cursor: default; font-weight: 700; letter-spacing: 0.05em; }
-+  #card.unmark-mode .cell:not(.free) { outline: 1px dashed var(--unmark); }
-+  .unmark-button {
-+    position: absolute;
-+    top: 0.1rem;
-+    right: 0.1rem;
-+    width: 1.3rem;
-+    height: 1.3rem;
-+    padding: 0;
-+    font-size: 0.85rem;
-+    line-height: 1;
-+    border-radius: 50%;
-+    background: var(--unmark);
-+    color: #201000;
-+  }
-+  #leaderboard { margin: 0; padding-left: 1.4rem; }
-+  #leaderboard li { margin: 0.2rem 0; }
-+  #leaderboard li.winner { color: var(--accent); font-weight: 700; }
-+  .bingo-count { font-weight: 700; }
-+  [hidden] { display: none !important; }
-+</style>
- </head>
- <body>
--<main>
--  <h1>Buzzword Bingo</h1>
--
--  <section id="join-screen">
--    <form id="join-form">
--      <label>Join code
--        <input id="join-code" maxlength="8" autocapitalize="characters" required>
--      </label>
--      <label>Nickname
--        <input id="nickname" maxlength="30" required>
--      </label>
--      <button type="submit">Join game</button>
--    </form>
--    <p id="join-error" class="error"></p>
--  </section>
--
--  <section id="game-screen" hidden>
--    <div class="status">
--      <strong id="player-name"></strong>
--      <span id="bingo-count"></span>
--    </div>
--    <div id="card" class="card" aria-label="Bingo card"></div>
-+<h1>Buzzword Bingo</h1>
-+<p id="game-info"></p>
-+
-+<section id="join-panel">
-+  <h2>Join a game</h2>
-+  <form id="join-form" novalidate>
-+    <label for="join-code">Join code</label>
-+    <input id="join-code" name="join_code" maxlength="8" autocomplete="off"
-+           autocapitalize="characters" spellcheck="false" inputmode="latin" required>
-+    <label for="nickname">Nickname</label>
-+    <input id="nickname" name="nickname" maxlength="30" autocomplete="off" required>
-+    <button type="submit" id="join-button">Join game</button>
-+    <p id="join-error" class="error" role="alert"></p>
-+  </form>
-+</section>
-+
-+<section id="game-panel" hidden>
-+  <div id="game-header">
-+    <span id="player-name"></span>
-+    <button type="button" id="leave-button" class="secondary">Leave</button>
-+  </div>
-+  <p id="winner" class="winner" aria-live="polite"></p>
-+  <div id="card"></div>
-+  <div id="unmark-controls" style="margin-top:0.6rem">
-+    <button type="button" id="unmark-toggle" class="secondary" aria-pressed="false">Unmark mode: off</button>
-+  </div>
-+  <p id="mark-error" class="error" role="alert"></p>
-+
-+  <section id="leaderboard-panel">
-     <h2>Leaderboard</h2>
-     <ol id="leaderboard"></ol>
--    <button id="leave" type="button">Leave</button>
-   </section>
--</main>
-+</section>
+     def __init__(self, nickname, card=None):
+         self.nickname = nickname
+@@ -17,14 +23,20 @@
+         return cls(nickname, Card.build(words))
  
- <script>
--(() => {
--  const state = { joinCode: "", nickname: "", timer: null };
--  const $ = (id) => document.getElementById(id);
--
--  async function api(path, options) {
--    const response = await fetch(path, options);
--    const data = await response.json().catch(() => ({}));
--    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
--    return data;
--  }
--
--  function renderCard(card) {
--    const container = $("card");
--    container.innerHTML = "";
--    card.cells.forEach((cell) => {
--      const button = document.createElement("button");
--      button.type = "button";
--      button.className = "cell" + (cell.marked ? " marked" : "") + (cell.free ? " free" : "");
--      button.textContent = cell.word;
--      button.disabled = cell.free;
--      if (!cell.free) {
--        button.addEventListener("click", () => toggleWord(cell));
--      }
--      container.appendChild(button);
--    });
--    $("bingo-count").textContent = `${card.bingo_count} bingo${card.bingo_count === 1 ? "" : "s"}`;
--  }
--
-+(function () {
-+  "use strict";
+     def mark(self, word):
+-        """Mark ``word``; return ``False`` when it is not on the card (REQ-10)."""
++        """Mark ``word``; return ``False`` when it is not on the card (REQ-10).
 +
++        Idempotent by construction: this is a pure set-add, so marking a word
++        that is already marked keeps the mark set, returns ``True`` without an
++        error and never toggles the mark off (a bingo cannot be lost by
++        tapping the same square twice).
++        """
+         if not self.card.contains(word):
+             return False
+         self.marks.add(word)
+         return True
+ 
+     def unmark(self, word):
+-        """Remove a mark again (REQ-25)."""
++        """Remove a mark again; only this explicit action clears a mark (REQ-25)."""
+         self.marks.discard(word)
+         return self.marks
+ 
+--- a/src/app/static/app.js
++++ b/src/app/static/app.js
+@@ -1,28 +1,171 @@
+-// Implements: REQ-9, REQ-13, REQ-15, REQ-17, REQ-24, REQ-25
++// Implements: REQ-9, REQ-10, REQ-15, REQ-16, REQ-17, REQ-25, CLS-GameService
++/*
++ * Lecture Bingo: mobile web app (HTML + JavaScript, runs in the phone browser
++ * without installation, shows the 5x5 card without horizontal scrolling).
++ *
++ * Marking rules (REQ-9, REQ-10, REQ-25):
++ *  - tapping a square marks its word on the server;
++ *  - tapping an ALREADY marked square leaves it marked and sends nothing, so a
++ *    bingo can never be lost by tapping the same word twice (idempotent mark);
++ *  - a mark is removed only through the explicit "Unmark mode" action, which
++ *    is the only place that sends an unmark request.
++ *
++ * The app polls the game service once per second and renders card, own marks,
++ * status, winner and leaderboard from that single JSON payload (REQ-15, REQ-16).
++ */
+ (function () {
+   "use strict";
+ 
+-  var SESSION_KEY = "lecture-bingo-session";
+-  var HOST_KEY = "lecture-bingo-host";
+-  var POLL_INTERVAL_MS = 1000;
 +  var POLL_MS = 1000;
-+  var STORAGE_KEY = "bingo.player";
-+
-+  var state = {
-+    joinCode: null,
-+    nickname: null,
-+    card: null,
++  var STORAGE_KEY = "lectureBingo.session.v1";
++  var SQUARES = 25;
+ 
+   var state = {
+-    joinCode: null,
+-    nickname: null,
+-    game: null,
+-    pollTimer: null,
+-    polling: false,
+-    host: null
++    joinCode: "",
++    nickname: "",
++    hostToken: "",
++    card: [],
++    marks: Object.create(null),
++    pendingMarks: Object.create(null),
++    pendingUnmarks: Object.create(null),
++    status: "",
++    winner: null,
++    leaderboard: [],
 +    unmarkMode: false,
-+    busy: false,
-+    timer: null
-+  };
++    pollTimer: null
+   };
+ 
+-  function $(id) {
++  var ui = {};
++  var messageTimer = null;
++
++  // -----------------------------------------------------------------
++  // Pure marking rules (no DOM, easy to unit test)
++  // -----------------------------------------------------------------
++
++  function isMarked(marks, word) {
++    if (word === null || word === undefined || word === "") {
++      return false;
++    }
++    return !!marks && marks[word] === true;
++  }
++
++  function marksFromList(words) {
++    var marks = Object.create(null);
++    (words || []).forEach(function (word) {
++      if (typeof word === "string" && word !== "") {
++        marks[word] = true;
++      }
++    });
++    return marks;
++  }
++
++  /*
++   * Apply one tap to a session-like object {card, marks, unmarkMode} and return
++   * {action: "mark" | "unmark" | "none", word: string|null}.
++   *
++   * A tap on a marked square is a no-op: it never unmarks (REQ-9, REQ-10).
++   * Only in explicit unmark mode may a tap remove a mark (REQ-25).
++   */
++  function tapSquare(session, index) {
++    if (!session.marks) {
++      session.marks = Object.create(null);
++    }
++    var card = session.card || [];
++    var word = card[index];
++    if (word === null || word === undefined || word === "") {
++      return { action: "none", word: null }; // free centre field
++    }
++    var marked = isMarked(session.marks, word);
++    if (session.unmarkMode) {
++      if (!marked) {
++        return { action: "none", word: word };
++      }
++      delete session.marks[word];
++      return { action: "unmark", word: word };
++    }
++    if (marked) {
++      // Already marked: keep the mark, send nothing, never toggle it off.
++      return { action: "none", word: word };
++    }
++    session.marks[word] = true;
++    return { action: "mark", word: word };
++  }
++
++  // Expose the pure helpers (handy for tests, harmless in the browser).
++  var exported = { tapSquare: tapSquare, isMarked: isMarked, marksFromList: marksFromList };
++  if (typeof window !== "undefined") {
++    window.LectureBingo = exported;
++  }
++  if (typeof module !== "undefined" && module.exports) {
++    module.exports = exported;
++  }
++
++  // -----------------------------------------------------------------
++  // Boot
++  // -----------------------------------------------------------------
++
++  if (typeof document !== "undefined") {
++    document.addEventListener("DOMContentLoaded", start);
++  }
 +
 +  function byId(id) {
-+    return document.getElementById(id);
+     return document.getElementById(id);
+   }
+ 
+-  function api(path, body) {
+-    var options = { headers: { "Content-Type": "application/json" } };
++  function start() {
++    ui.startView = byId("view-start");
++    ui.gameView = byId("view-game");
++    ui.joinCodeInput = byId("join-code");
++    ui.nicknameInput = byId("nickname");
++    ui.joinButton = byId("join-button");
++    ui.startError = byId("start-error");
++    ui.topicSelect = byId("topic-select");
++    ui.createButton = byId("create-button");
++    ui.hostResult = byId("host-result");
++    ui.hostJoinCode = byId("host-join-code");
++    ui.hostToken = byId("host-token");
++    ui.closeGameButton = byId("close-game-button");
++    ui.hostMessage = byId("host-message");
++    ui.gameCode = byId("game-code");
++    ui.gameStatus = byId("game-status");
++    ui.gameMessage = byId("game-message");
++    ui.winnerBanner = byId("winner-banner");
++    ui.card = byId("card");
++    ui.unmarkToggle = byId("unmark-toggle");
++    ui.leaveButton = byId("leave-button");
++    ui.leaderboard = byId("leaderboard");
++
++    buildBoard();
++
++    ui.joinButton.addEventListener("click", onJoin);
++    ui.joinCodeInput.addEventListener("keydown", onEnter(onJoin));
++    ui.nicknameInput.addEventListener("keydown", onEnter(onJoin));
++    ui.createButton.addEventListener("click", onCreate);
++    ui.closeGameButton.addEventListener("click", onClose);
++    ui.unmarkToggle.addEventListener("click", onToggleUnmarkMode);
++    ui.leaveButton.addEventListener("click", onLeave);
++
++    loadTopics();
++    restoreSession();
 +  }
 +
-+  function api(path, options) {
-+    var opts = options || {};
-+    var init = {
-+      method: opts.method || "GET",
-+      headers: { "Accept": "application/json" }
-+    };
-+    if (opts.body !== undefined) {
-+      init.headers["Content-Type"] = "application/json";
-+      init.body = JSON.stringify(opts.body);
-+    }
-+    return fetch(path, init).then(function (response) {
-+      return response.text().then(function (text) {
-+        var data = {};
-+        if (text) {
-+          try {
-+            data = JSON.parse(text);
-+          } catch (err) {
-+            data = {};
-+          }
-+        }
-+        if (!response.ok) {
-+          var message = data && data.error ? String(data.error)
-+                                           : "request failed (" + response.status + ")";
-+          throw new Error(message);
-+        }
-+        return data || {};
-+      });
-+    });
-+  }
-+
-+  function gamePath(suffix) {
-+    return "/games/" + encodeURIComponent(state.joinCode) + suffix;
-+  }
-+
-+  /* ----------------------------------------------------------------
-+   * Marking. The client always sends the explicit desired state:
-+   * activation of a cell means "marked: true" (never a toggle of the
-+   * current/optimistic cell state, so a repeated mark stays a mark),
-+   * and only the explicit unmark control sends "marked: false".
-+   * ---------------------------------------------------------------- */
-+  function postMark(word, marked) {
-+    if (!state.joinCode || !state.nickname || state.busy) {
-+      return Promise.resolve();
-+    }
-+    state.busy = true;
-+    return api(gamePath("/mark"), {
-+      method: "POST",
-+      body: {
-+        nickname: state.nickname,
-+        word: word,
-+        marked: marked
-+      }
-+    }).then(function (data) {
-+      if (data && data.card) {
-+        state.card = data.card;
-+        renderCard();
-+      }
-+      if (data && data.leaderboard) {
-+        renderLeaderboard(data.leaderboard);
-+      }
-+      setMarkError("");
-+    }).catch(function (err) {
-+      setMarkError(err && err.message ? err.message : "marking failed");
-+    }).then(function () {
-+      state.busy = false;
-+    });
-+  }
-+
-+  function markWord(word) {
-+    return postMark(word, true);
-+  }
-+
-+  function unmarkWord(word) {
-+    return postMark(word, false);
-+  }
-+
-+  function setMarkError(message) {
-+    var el = byId("mark-error");
-+    if (el) {
-+      el.textContent = message || "";
-+    }
-+  }
-+
-+  /* ----------------------------------------------------------------
-+   * Card rendering and gestures
-+   * ---------------------------------------------------------------- */
-+  function renderCard() {
-+    var container = byId("card");
-+    if (!container) {
-+      return;
-+    }
-+    container.textContent = "";
-+    var card = state.card;
-+    if (!card || !card.cells) {
-+      return;
-+    }
-+    card.cells.forEach(function (cell, index) {
-+      container.appendChild(buildCell(cell, index));
-+    });
-+  }
-+
-+  function buildCell(cell, index) {
-+    var element = document.createElement("div");
-+    element.className = "cell";
-+    element.setAttribute("data-index", String(index));
-+    element.setAttribute("data-word", String(cell.word));
-+
-+    if (cell.marked) {
-+      element.classList.add("marked");
-+    }
-+
-+    var label = document.createElement("span");
-+    label.className = "cell-word";
-+    label.textContent = cell.free ? "FREE" : String(cell.word);
-+    element.appendChild(label);
-+
-+    if (cell.free) {
-+      element.classList.add("free");
-+      return element;
-+    }
-+
-+    element.setAttribute("role", "button");
-+    element.setAttribute("tabindex", "0");
-+    element.addEventListener("click", function () {
-+      activateCell(index);
-+    });
-+    element.addEventListener("keydown", function (event) {
-+      if (event.key === "Enter" || event.key === " " || event.key === "Spacebar") {
++  function onEnter(handler) {
++    return function (event) {
++      if (event.key === "Enter") {
 +        event.preventDefault();
-+        activateCell(index);
++        handler();
 +      }
-+    });
-+
-+    if (cell.marked) {
-+      element.appendChild(buildUnmarkButton(cell, index));
-+    }
-+    return element;
++    };
 +  }
 +
-+  function buildUnmarkButton(cell, index) {
-+    var button = document.createElement("button");
-+    button.type = "button";
-+    button.className = "unmark-button";
-+    button.textContent = "\u00d7";
-+    button.title = "Unmark this word";
-+    button.setAttribute("aria-label", "Unmark " + String(cell.word));
-+    button.addEventListener("click", function (event) {
-+      event.preventDefault();
-+      event.stopPropagation();
-+      unmarkCell(index);
-+    });
-+    return button;
-+  }
++  // -----------------------------------------------------------------
++  // HTTP helpers
++  // -----------------------------------------------------------------
 +
-+  function cellAt(index) {
-+    var card = state.card;
-+    if (!card || !card.cells || !card.cells[index]) {
-+      return null;
-+    }
-+    return card.cells[index];
-+  }
-+
-+  function activateCell(index) {
-+    var cell = cellAt(index);
-+    if (!cell || cell.free) {
-+      return;
-+    }
-+    if (state.unmarkMode) {
-+      unmarkCell(index);
-+      return;
-+    }
-+    markWord(cell.word);
-+  }
-+
-+  function unmarkCell(index) {
-+    var cell = cellAt(index);
-+    if (!cell || cell.free) {
-+      return;
-+    }
-+    unmarkWord(cell.word);
-+  }
-+
-+  function setUnmarkMode(enabled) {
-+    state.unmarkMode = enabled === true;
-+    var button = byId("unmark-toggle");
-+    if (button) {
-+      button.textContent = state.unmarkMode
-+        ? "Unmark mode: on - tap a word to clear it"
-+        : "Unmark mode: off";
-+      button.setAttribute("aria-pressed", state.unmarkMode ? "true" : "false");
-+      button.classList.toggle("active", state.unmarkMode);
-+    }
-+    var container = byId("card");
-+    if (container) {
-+      container.classList.toggle("unmark-mode", state.unmarkMode);
-+    }
-+  }
-+
-+  /* ----------------------------------------------------------------
-+   * Leaderboard
-+   * ---------------------------------------------------------------- */
-   function renderLeaderboard(entries) {
--    const list = $("leaderboard");
--    list.innerHTML = "";
--    entries.forEach((entry) => {
--      const item = document.createElement("li");
--      item.textContent = `${entry.nickname} - ${entry.bingo_count}`;
-+    var list = byId("leaderboard");
-+    var winner = byId("winner");
-+    if (!list) {
-+      return;
-+    }
-+    list.textContent = "";
-+    var rows = entries || [];
-+    rows.forEach(function (entry, position) {
-+      var item = document.createElement("li");
-+      var name = document.createElement("span");
-+      name.className = "nickname";
-+      name.textContent = String(entry.nickname);
-+      var count = document.createElement("span");
-+      count.className = "bingo-count";
-+      var value = Number(entry.bingo_count) || 0;
-+      count.textContent = " - " + value + (value === 1 ? " bingo" : " bingos");
-+      item.appendChild(name);
-+      item.appendChild(count);
-+      if (position === 0 && value > 0) {
-+        item.classList.add("winner");
-+      }
-       list.appendChild(item);
++  function api(method, path, body) {
++    var options = { method: method, headers: {} };
+     if (body !== undefined && body !== null) {
+-      options.method = "POST";
++      options.headers["Content-Type"] = "application/json";
+       options.body = JSON.stringify(body);
+     }
+     return fetch(path, options).then(function (response) {
+@@ -36,361 +179,419 @@
+           }
+         }
+         if (!response.ok) {
+-          throw new Error(data.error || "Request failed (" + response.status + ").");
++          throw new Error((data && data.error) || "Request failed (" + response.status + ").");
+         }
+         return data;
+       });
      });
+   }
+ 
+-  function showError(id, message) {
+-    var element = $(id);
+-    if (!element) {
+-      return;
+-    }
+-    element.textContent = message;
+-    element.hidden = false;
 -  }
 -
--  async function refresh() {
--    if (!state.joinCode) return;
--    const code = encodeURIComponent(state.joinCode);
--    const nickname = encodeURIComponent(state.nickname);
--    const [card, leaderboard] = await Promise.all([
--      api(`/games/${code}/card?nickname=${nickname}`),
--      api(`/games/${code}/leaderboard`)
--    ]);
--    renderCard(card);
--    renderLeaderboard(leaderboard.leaderboard);
+-  function hideError(id) {
+-    var element = $(id);
+-    if (!element) {
+-      return;
+-    }
+-    element.textContent = "";
+-    element.hidden = true;
 -  }
 -
--  async function toggleWord(cell) {
-+
-+    if (winner) {
-+      var leader = rows.length ? rows[0] : null;
-+      if (leader && Number(leader.bingo_count) > 0) {
-+        winner.textContent = "Bingo: " + String(leader.nickname) +
-+          " (" + Number(leader.bingo_count) + ")";
-+      } else {
-+        winner.textContent = "";
-+      }
-+    }
+-  // -- rendering -------------------------------------------------------
+-
+-  function statusLabel(status) {
+-    if (status === "finished") {
+-      return "Round finished";
+-    }
+-    if (status === "closed") {
+-      return "Game closed";
+-    }
+-    return "Round running";
+-  }
+-
+-  function render() {
+-    var game = state.game;
+-    if (!game) {
+-      return;
+-    }
+-    $("game-status").textContent = statusLabel(game.status);
+-    renderBoard(game);
+-    renderWinner(game);
+-    renderLeaderboard(game.leaderboard || []);
+-  }
+-
+-  function renderBoard(game) {
+-    var board = $("board");
+-    var marks = game.marks || [];
+-    var squares = game.card || [];
+-    board.innerHTML = "";
+-    squares.forEach(function (word) {
+-      var square = document.createElement("button");
+-      square.type = "button";
+-      square.className = "square";
+-      if (word === null || word === undefined) {
+-        square.classList.add("free");
+-        square.textContent = "FREE";
+-        square.disabled = true;
+-      } else {
+-        square.textContent = word;
+-        if (marks.indexOf(word) !== -1) {
+-          square.classList.add("marked");
+-        }
+-        square.addEventListener("click", function () {
+-          toggleWord(word);
+-        });
++  function gamePath(suffix) {
++    return "/api/games/" + encodeURIComponent(state.joinCode) + suffix;
 +  }
 +
-+  /* ----------------------------------------------------------------
-+   * Polling - at most one tick per second, each tick reads the card
-+   * and the leaderboard so a bingo is visible well within 2 seconds.
-+   * ---------------------------------------------------------------- */
-+  function refreshCard() {
++  // -----------------------------------------------------------------
++  // Host actions
++  // -----------------------------------------------------------------
++
++  function loadTopics() {
++    api("GET", "/api/topics").then(function (data) {
++      var topics = (data && data.topics) || [];
++      ui.topicSelect.innerHTML = "";
++      if (!topics.length) {
++        var empty = document.createElement("option");
++        empty.value = "";
++        empty.textContent = "No topics available";
++        ui.topicSelect.appendChild(empty);
++        ui.createButton.disabled = true;
++        return;
+       }
+-      board.appendChild(square);
+-    });
+-  }
+-
+-  function renderWinner(game) {
+-    var banner = $("winner-banner");
+-    banner.classList.remove("own");
+-    if (game.winner) {
+-      banner.hidden = false;
+-      banner.textContent = "Bingo! " + game.winner + " wins the round.";
+-      if (game.winner === state.nickname) {
+-        banner.classList.add("own");
+-        banner.textContent = "Bingo! You win the round!";
+-      }
+-    } else if (game.status === "finished") {
+-      banner.hidden = false;
+-      banner.textContent = "This round has finished.";
+-    } else if (game.status === "closed") {
+-      banner.hidden = false;
+-      banner.textContent = "The host has closed this game.";
+-    } else {
+-      banner.hidden = true;
+-      banner.textContent = "";
+-    }
+-  }
+-
+-  function renderLeaderboard(entries) {
+-    var list = $("leaderboard");
+-    list.innerHTML = "";
+-    if (!entries.length) {
+-      var empty = document.createElement("li");
+-      empty.className = "empty";
+-      empty.textContent = "No bingos yet.";
+-      list.appendChild(empty);
+-      return;
+-    }
+-    entries.forEach(function (nickname) {
+-      var item = document.createElement("li");
+-      item.textContent = nickname;
+-      list.appendChild(item);
+-    });
+-  }
+-
+-  function applyState(data) {
+-    state.game = data;
+-    render();
+-  }
+-
+-  // -- player flow -----------------------------------------------------
+-
+-  function enterGame(code, nickname, data) {
+-    state.joinCode = code;
+-    state.nickname = data.nickname || nickname;
+-    localStorage.setItem(
+-      SESSION_KEY,
+-      JSON.stringify({ code: code, nickname: state.nickname })
+-    );
+-    hideError("game-error");
+-    $("screen-start").hidden = true;
+-    $("screen-game").hidden = false;
+-    applyState(data);
+-    startPolling();
+-  }
+-
+-  function joinGame(event) {
+-    if (event) {
+-      event.preventDefault();
+-    }
+-    var code = $("join-code").value.trim().toUpperCase();
+-    var nickname = $("nickname").value.trim();
+-    if (!code || !nickname) {
+-      showError("join-error", "Enter a join code and a nickname.");
+-      return;
+-    }
+-    hideError("join-error");
+-    api("/api/games/" + encodeURIComponent(code) + "/join", { nickname: nickname })
++      topics.forEach(function (topic) {
++        var option = document.createElement("option");
++        option.value = topic.id;
++        option.textContent = topic.name + " (" + topic.word_count + " words)";
++        ui.topicSelect.appendChild(option);
++      });
++    }).catch(function (error) {
++      showHostMessage(error.message);
++    });
++  }
++
++  function onCreate() {
++    var topicId = ui.topicSelect.value;
++    if (!topicId) {
++      showHostMessage("Please choose a topic.");
++      return;
++    }
++    api("POST", "/api/games", { topic_id: topicId }).then(function (data) {
++      state.hostToken = data.host_token || "";
++      ui.hostJoinCode.textContent = data.join_code || "";
++      ui.hostToken.textContent = data.host_token || "";
++      ui.hostResult.hidden = false;
++      ui.joinCodeInput.value = data.join_code || "";
++      showHostMessage("");
++    }).catch(function (error) {
++      showHostMessage(error.message);
++    });
++  }
++
++  function onClose() {
++    var code = ui.hostJoinCode.textContent || "";
++    if (!code) {
++      return;
++    }
++    api("POST", "/api/games/" + encodeURIComponent(code) + "/close", {
++      host_token: state.hostToken
++    }).then(function () {
++      showHostMessage("Game closed.");
++    }).catch(function (error) {
++      showHostMessage(error.message);
++    });
++  }
++
++  function showHostMessage(message) {
++    ui.hostMessage.textContent = message || "";
++    ui.hostMessage.hidden = !message;
++  }
++
++  // -----------------------------------------------------------------
++  // Player: join, poll, mark
++  // -----------------------------------------------------------------
++
++  function onJoin() {
++    var code = trim(ui.joinCodeInput.value).toUpperCase();
++    var nickname = trim(ui.nicknameInput.value);
++    if (!code) {
++      showStartError("Please enter the join code.");
++      return;
++    }
++    if (!nickname) {
++      showStartError("Please enter a nickname.");
++      return;
++    }
++    showStartError("");
++    api("POST", "/api/games/" + encodeURIComponent(code) + "/join", {
++      nickname: nickname
++    }).then(function (data) {
++      state.joinCode = data.join_code || code;
++      state.nickname = data.nickname || nickname;
++      state.unmarkMode = false;
++      ui.joinCodeInput.value = state.joinCode;
++      ui.nicknameInput.value = state.nickname;
++      saveSession();
++      showGameView();
++      applyState(data);
++      startPolling();
++    }).catch(function (error) {
++      showStartError(error.message);
++    });
++  }
++
++  function refreshState() {
 +    if (!state.joinCode || !state.nickname) {
-+      return Promise.resolve();
++      return;
 +    }
-+    var path = gamePath("/card") + "?nickname=" + encodeURIComponent(state.nickname);
-+    return api(path).then(function (card) {
-+      state.card = card;
-+      renderCard();
-+    }).catch(function () {
-+      /* keep the last known card state */
-+    });
-+  }
-+
-+  function refreshLeaderboard() {
-+    if (!state.joinCode) {
-+      return Promise.resolve();
-+    }
-+    return api(gamePath("/leaderboard")).then(function (data) {
-+      renderLeaderboard(data && data.leaderboard ? data.leaderboard : []);
-+    }).catch(function () {
-+      /* keep the last known leaderboard */
-+    });
-+  }
-+
-+  function poll() {
-+    refreshCard();
-+    refreshLeaderboard();
++    api("GET", gamePath("/state") + "?nickname=" + encodeURIComponent(state.nickname))
++      .then(applyState)
++      .catch(function (error) {
++        showGameMessage(error.message);
++      });
 +  }
 +
 +  function startPolling() {
 +    stopPolling();
-+    state.timer = window.setInterval(poll, POLL_MS);
++    state.pollTimer = setInterval(refreshState, POLL_MS);
 +  }
 +
 +  function stopPolling() {
-+    if (state.timer !== null) {
-+      window.clearInterval(state.timer);
-+      state.timer = null;
++    if (state.pollTimer) {
++      clearInterval(state.pollTimer);
++      state.pollTimer = null;
 +    }
 +  }
 +
-+  /* ----------------------------------------------------------------
-+   * Join / leave
-+   * ---------------------------------------------------------------- */
-+  function joinGame(event) {
-+    if (event) {
-+      event.preventDefault();
-+    }
-+    var codeInput = byId("join-code");
-+    var nickInput = byId("nickname");
-+    var errorEl = byId("join-error");
-+    var joinCode = codeInput ? codeInput.value.trim() : "";
-+    var nickname = nickInput ? nickInput.value.trim() : "";
-+
-+    if (errorEl) {
-+      errorEl.textContent = "";
-+    }
-+    if (!joinCode) {
-+      if (errorEl) { errorEl.textContent = "Please enter a join code."; }
++  function sendMark(word) {
++    state.pendingMarks[word] = true;
++    api("POST", gamePath("/mark"), { nickname: state.nickname, word: word })
+       .then(function (data) {
+-        enterGame(code, nickname, data);
+-      })
+-      .catch(function (error) {
+-        showError("join-error", error.message);
+-      });
+-  }
+-
+-  function leaveGame() {
+-    stopPolling();
+-    localStorage.removeItem(SESSION_KEY);
+-    state.joinCode = null;
+-    state.nickname = null;
+-    state.game = null;
+-    $("screen-game").hidden = true;
+-    $("screen-start").hidden = false;
+-  }
+-
+-  function toggleWord(word) {
+-    var game = state.game;
+-    if (!game || game.status !== "running" || !state.joinCode) {
+-      return;
+-    }
+-    var action = (game.marks || []).indexOf(word) !== -1 ? "unmark" : "mark";
+-    api("/api/games/" + encodeURIComponent(state.joinCode) + "/" + action, {
+-      nickname: state.nickname,
+-      word: word
+-    })
+-      .then(function (data) {
+-        hideError("game-error");
++        delete state.pendingMarks[word];
+         applyState(data);
+       })
+       .catch(function (error) {
+-        showError("game-error", error.message);
++        delete state.pendingMarks[word];
++        showGameMessage(error.message);
++        refreshState();
+       });
+   }
+ 
+-  // -- polling ---------------------------------------------------------
+-
+-  function startPolling() {
+-    stopPolling();
+-    state.pollTimer = window.setInterval(poll, POLL_INTERVAL_MS);
+-  }
+-
+-  function stopPolling() {
+-    if (state.pollTimer) {
+-      window.clearInterval(state.pollTimer);
+-      state.pollTimer = null;
+-    }
+-  }
+-
+-  function poll() {
+-    if (!state.joinCode || !state.nickname || state.polling) {
+-      return;
+-    }
+-    state.polling = true;
+-    api(
+-      "/api/games/" +
+-        encodeURIComponent(state.joinCode) +
+-        "/state?nickname=" +
+-        encodeURIComponent(state.nickname)
+-    )
++  function sendUnmark(word) {
++    state.pendingUnmarks[word] = true;
++    api("POST", gamePath("/unmark"), { nickname: state.nickname, word: word })
+       .then(function (data) {
+-        hideError("game-error");
++        delete state.pendingUnmarks[word];
+         applyState(data);
+       })
+       .catch(function (error) {
+-        showError("game-error", error.message);
+-        if (/unknown join code|have not joined/i.test(error.message)) {
+-          stopPolling();
+-        }
+-      })
+-      .then(function () {
+-        state.polling = false;
++        delete state.pendingUnmarks[word];
++        showGameMessage(error.message);
++        refreshState();
+       });
+   }
+ 
+-  // -- host flow -------------------------------------------------------
+-
+-  function loadTopics() {
+-    api("/api/topics")
+-      .then(function (data) {
+-        var select = $("topic-select");
+-        select.innerHTML = "";
+-        (data.topics || []).forEach(function (topic) {
+-          var option = document.createElement("option");
+-          option.value = topic.id;
+-          option.textContent = topic.name + " (" + topic.word_count + " words)";
+-          select.appendChild(option);
+-        });
+-        if (!select.options.length) {
+-          var option = document.createElement("option");
+-          option.value = "";
+-          option.textContent = "No topics available";
+-          select.appendChild(option);
+-        }
+-      })
+-      .catch(function (error) {
+-        showError("host-error", error.message);
+-      });
+-  }
+-
+-  function createGame(event) {
+-    if (event) {
+-      event.preventDefault();
+-    }
+-    var topicId = $("topic-select").value;
+-    if (!topicId) {
+-      showError("host-error", "Choose a topic first.");
+-      return;
+-    }
+-    hideError("host-error");
+-    api("/api/games", { topic_id: topicId })
+-      .then(function (data) {
+-        state.host = { code: data.join_code, token: data.host_token };
+-        localStorage.setItem(HOST_KEY, JSON.stringify(state.host));
+-        $("host-info").hidden = false;
+-        $("host-code").textContent = data.join_code;
+-        $("host-status").textContent = "running";
+-        $("close-button").disabled = false;
+-      })
+-      .catch(function (error) {
+-        showError("host-error", error.message);
+-      });
+-  }
+-
+-  function closeGame(event) {
+-    if (event) {
+-      event.preventDefault();
+-    }
+-    if (!state.host) {
+-      return;
+-    }
+-    api(
+-      "/api/games/" + encodeURIComponent(state.host.code) + "/close",
+-      { host_token: state.host.token }
+-    )
+-      .then(function (data) {
+-        $("host-status").textContent = data.status;
+-        $("close-button").disabled = true;
+-      })
+-      .catch(function (error) {
+-        showError("host-error", error.message);
+-      });
+-  }
+-
+-  // -- restore after reload (REQ-24) -----------------------------------
+-
+-  function restore() {
+-    var hostRaw = localStorage.getItem(HOST_KEY);
+-    if (hostRaw) {
+-      try {
+-        var host = JSON.parse(hostRaw);
+-        if (host && host.code && host.token) {
+-          state.host = host;
+-          $("host-info").hidden = false;
+-          $("host-code").textContent = host.code;
+-        }
+-      } catch (error) {
+-        localStorage.removeItem(HOST_KEY);
+-      }
+-    }
+-
+-    var sessionRaw = localStorage.getItem(SESSION_KEY);
+-    if (!sessionRaw) {
+-      return;
+-    }
+-    var saved;
++  function onSquareClick(event) {
++    if (!state.joinCode || !state.nickname || !isRunning()) {
 +      return;
 +    }
-+    if (!nickname) {
-+      if (errorEl) { errorEl.textContent = "Please enter a nickname."; }
++    var index = Number(event.currentTarget.getAttribute("data-index"));
++    var outcome = tapSquare(state, index);
++    if (outcome.action === "mark") {
++      renderBoard();
++      sendMark(outcome.word);
++    } else if (outcome.action === "unmark") {
++      renderBoard();
++      sendUnmark(outcome.word);
++    }
++    // outcome.action === "none": the square keeps its current state. Tapping a
++    // marked square never removes the mark and never sends a request (REQ-9).
++  }
++
++  function onToggleUnmarkMode() {
++    if (!isRunning()) {
 +      return;
 +    }
++    state.unmarkMode = !state.unmarkMode;
++    render();
++  }
 +
-+    api("/games/" + encodeURIComponent(joinCode) + "/join", {
-+      method: "POST",
-+      body: { nickname: nickname }
-+    }).then(function (data) {
-+      state.joinCode = joinCode.toUpperCase();
-+      state.nickname = nickname;
-+      state.card = data && data.card ? data.card : null;
-+      persist();
-+      showGame();
-+      renderCard();
-+      renderLeaderboard([]);
-+      startPolling();
-+      poll();
-+    }).catch(function (err) {
-+      if (errorEl) {
-+        errorEl.textContent = err && err.message ? err.message : "could not join the game";
-+      }
++  function onLeave() {
++    stopPolling();
++    state.joinCode = "";
++    state.nickname = "";
++    state.card = [];
++    state.marks = Object.create(null);
++    state.pendingMarks = Object.create(null);
++    state.pendingUnmarks = Object.create(null);
++    state.status = "";
++    state.winner = null;
++    state.leaderboard = [];
++    state.unmarkMode = false;
++    clearSaved();
++    ui.nicknameInput.value = "";
++    showStartView();
++  }
++
++  // -----------------------------------------------------------------
++  // State -> UI
++  // -----------------------------------------------------------------
++
++  function applyState(data) {
++    data = data || {};
++    if (Array.isArray(data.card)) {
++      state.card = data.card.slice(0, SQUARES);
++    }
++    var marks = marksFromList(data.marks);
++    Object.keys(state.pendingMarks).forEach(function (word) {
++      marks[word] = true;
++    });
++    Object.keys(state.pendingUnmarks).forEach(function (word) {
++      delete marks[word];
++    });
++    state.marks = marks;
++    if (typeof data.status === "string") {
++      state.status = data.status;
++    }
++    state.winner = data.winner || null;
++    state.leaderboard = Array.isArray(data.leaderboard) ? data.leaderboard.slice() : [];
++    if (typeof data.join_code === "string" && data.join_code) {
++      state.joinCode = data.join_code;
++    }
++    if (typeof data.nickname === "string" && data.nickname) {
++      state.nickname = data.nickname;
++    }
++    render();
++  }
++
++  function render() {
++    renderBoard();
++    ui.gameCode.textContent = state.joinCode;
++    ui.gameStatus.textContent = statusLabel(state.status);
++    ui.gameStatus.className = "pill status-" + (state.status || "unknown");
++    if (state.winner) {
++      ui.winnerBanner.textContent = "Bingo! " + state.winner + " wins this round.";
++      ui.winnerBanner.hidden = false;
++    } else {
++      ui.winnerBanner.hidden = true;
++    }
++    ui.unmarkToggle.textContent = "Unmark mode: " + (state.unmarkMode ? "on" : "off");
++    ui.unmarkToggle.setAttribute("aria-pressed", state.unmarkMode ? "true" : "false");
++    ui.unmarkToggle.className = state.unmarkMode ? "active" : "";
++    ui.unmarkToggle.disabled = !isRunning();
++    renderLeaderboard();
++  }
++
++  function buildBoard() {
++    ui.card.innerHTML = "";
++    for (var index = 0; index < SQUARES; index += 1) {
++      var cell = document.createElement("button");
++      cell.type = "button";
++      cell.className = "square";
++      cell.setAttribute("data-index", String(index));
++      cell.setAttribute("role", "gridcell");
++      cell.addEventListener("click", onSquareClick);
++      ui.card.appendChild(cell);
++    }
++  }
++
++  function renderBoard() {
++    var cells = ui.card.children;
++    var running = isRunning();
++    for (var index = 0; index < cells.length; index += 1) {
++      var cell = cells[index];
++      var word = state.card[index];
++      var free = word === null || word === undefined || word === "";
++      var marked = !free && isMarked(state.marks, word);
++      cell.textContent = free ? "FREE" : word;
++      cell.className = "square" + (free ? " free" : "") + (marked ? " marked" : "");
++      cell.disabled = free || !running;
++      cell.setAttribute("aria-pressed", marked ? "true" : "false");
++      cell.setAttribute(
++        "aria-label",
++        (free ? "Free centre" : word) + (marked ? ", marked" : "")
++      );
++    }
++  }
++
++  function renderLeaderboard() {
++    ui.leaderboard.innerHTML = "";
++    if (!state.leaderboard.length) {
++      var empty = document.createElement("li");
++      empty.className = "empty";
++      empty.textContent = "No bingo yet.";
++      ui.leaderboard.appendChild(empty);
++      return;
++    }
++    state.leaderboard.forEach(function (nickname, position) {
++      var item = document.createElement("li");
++      item.textContent = (position + 1) + ". " + nickname;
++      ui.leaderboard.appendChild(item);
 +    });
 +  }
 +
-+  function showGame() {
-+    var joinPanel = byId("join-panel");
-+    var gamePanel = byId("game-panel");
-+    if (joinPanel) { joinPanel.hidden = true; }
-+    if (gamePanel) { gamePanel.hidden = false; }
-+    var name = byId("player-name");
-+    if (name) { name.textContent = state.nickname || ""; }
-+    var info = byId("game-info");
-+    if (info) { info.textContent = state.joinCode ? "Game " + state.joinCode : ""; }
-+    setMarkError("");
++  function isRunning() {
++    return state.status === "running";
 +  }
 +
-+  function leaveGame() {
-+    stopPolling();
-+    state.joinCode = null;
-+    state.nickname = null;
-+    state.card = null;
-+    setUnmarkMode(false);
-+    clearStorage();
-+    var joinPanel = byId("join-panel");
-+    var gamePanel = byId("game-panel");
-+    if (joinPanel) { joinPanel.hidden = false; }
-+    if (gamePanel) { gamePanel.hidden = true; }
-+    var info = byId("game-info");
-+    if (info) { info.textContent = ""; }
-+    renderLeaderboard([]);
-+    setMarkError("");
-+    var card = byId("card");
-+    if (card) { card.textContent = ""; }
++  function statusLabel(status) {
++    if (status === "running") {
++      return "Round running";
++    }
++    if (status === "finished") {
++      return "Round finished";
++    }
++    if (status === "closed") {
++      return "Game closed";
++    }
++    return "Waiting";
 +  }
 +
-+  function persist() {
-     try {
--      await api(`/games/${encodeURIComponent(state.joinCode)}/mark`, {
--        method: "POST",
--        headers: { "Content-Type": "application/json" },
--        body: JSON.stringify({
--          nickname: state.nickname,
--          word: cell.word,
--          marked: !cell.marked
--        })
-+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-+        joinCode: state.joinCode,
-+        nickname: state.nickname
-+      }));
-+    } catch (err) {
-+      /* storage is optional */
++  function showGameView() {
++    ui.startView.hidden = true;
++    ui.gameView.hidden = false;
++  }
++
++  function showStartView() {
++    ui.gameView.hidden = true;
++    ui.startView.hidden = false;
++  }
++
++  function showStartError(message) {
++    ui.startError.textContent = message || "";
++    ui.startError.hidden = !message;
++  }
++
++  function showGameMessage(message) {
++    ui.gameMessage.textContent = message || "";
++    ui.gameMessage.hidden = !message;
++    if (messageTimer) {
++      clearTimeout(messageTimer);
++      messageTimer = null;
++    }
++    if (message) {
++      messageTimer = setTimeout(function () {
++        ui.gameMessage.hidden = true;
++        messageTimer = null;
++      }, 4000);
 +    }
 +  }
 +
-+  function clearStorage() {
++  // -----------------------------------------------------------------
++  // Session memory (REQ-24: reload with the same code and nickname)
++  // -----------------------------------------------------------------
++
++  function saveSession() {
+     try {
+-      saved = JSON.parse(sessionRaw);
++      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
++        join_code: state.joinCode,
++        nickname: state.nickname,
++        host_token: state.hostToken
++      }));
+     } catch (error) {
+-      localStorage.removeItem(SESSION_KEY);
+-      return;
+-    }
+-    if (!saved || !saved.code || !saved.nickname) {
+-      return;
+-    }
+-    $("join-code").value = saved.code;
+-    $("nickname").value = saved.nickname;
+-    api("/api/games/" + encodeURIComponent(saved.code) + "/join", {
+-      nickname: saved.nickname
+-    })
+-      .then(function (data) {
+-        enterGame(saved.code, saved.nickname, data);
+-      })
+-      .catch(function (error) {
+-        showError("join-error", error.message);
+-      });
+-  }
+-
+-  // -- start -----------------------------------------------------------
+-
+-  function init() {
+-    $("join-button").addEventListener("click", joinGame);
+-    $("create-button").addEventListener("click", createGame);
+-    $("close-button").addEventListener("click", closeGame);
+-    $("leave-button").addEventListener("click", leaveGame);
+-    $("nickname").addEventListener("keydown", function (event) {
+-      if (event.key === "Enter") {
+-        joinGame(event);
+-      }
+-    });
+-    loadTopics();
+-    restore();
+-  }
+-
+-  if (document.readyState === "loading") {
+-    document.addEventListener("DOMContentLoaded", init);
+-  } else {
+-    init();
++      /* private mode: no persistence, the player can type the code again */
++    }
++  }
++
++  function loadSaved() {
++    try {
++      var raw = window.localStorage.getItem(STORAGE_KEY);
++      return raw ? JSON.parse(raw) : null;
++    } catch (error) {
++      return null;
++    }
++  }
++
++  function clearSaved() {
 +    try {
 +      window.localStorage.removeItem(STORAGE_KEY);
-+    } catch (err) {
-+      /* storage is optional */
++    } catch (error) {
++      /* ignore */
 +    }
 +  }
 +
-+  function restore() {
-+    var raw = null;
-+    try {
-+      raw = window.localStorage.getItem(STORAGE_KEY);
-+    } catch (err) {
-+      return false;
++  function restoreSession() {
++    var saved = loadSaved();
++    if (!saved) {
++      return;
 +    }
-+    if (!raw) {
-+      return false;
++    if (saved.host_token) {
++      state.hostToken = saved.host_token;
 +    }
-+    try {
-+      var saved = JSON.parse(raw);
-+      if (!saved || !saved.joinCode || !saved.nickname) {
-+        return false;
-+      }
-+      state.joinCode = String(saved.joinCode).toUpperCase();
-+      state.nickname = String(saved.nickname);
-+      return true;
-+    } catch (err) {
-+      return false;
++    if (saved.join_code) {
++      ui.joinCodeInput.value = saved.join_code;
++    }
++    if (saved.nickname) {
++      ui.nicknameInput.value = saved.nickname;
++    }
++    if (saved.join_code && saved.nickname) {
++      rejoin(saved.join_code, saved.nickname);
 +    }
 +  }
 +
-+  function init() {
-+    var form = byId("join-form");
-+    if (form) {
-+      form.addEventListener("submit", joinGame);
-+    }
-+    var leave = byId("leave-button");
-+    if (leave) {
-+      leave.addEventListener("click", leaveGame);
-+    }
-+    var toggle = byId("unmark-toggle");
-+    if (toggle) {
-+      toggle.addEventListener("click", function () {
-+        setUnmarkMode(!state.unmarkMode);
-       });
--      await refresh();
--    } catch (error) {
--      console.error(error);
--    }
--  }
--
--  function schedulePoll() {
--    clearTimeout(state.timer);
--    state.timer = setTimeout(async () => {
--      try { await refresh(); } catch (error) { console.error(error); }
--      schedulePoll();
--    }, 1000);
--  }
--
--  $("join-form").addEventListener("submit", async (event) => {
--    event.preventDefault();
--    $("join-error").textContent = "";
--    const joinCode = $("join-code").value.trim().toUpperCase();
--    const nickname = $("nickname").value.trim();
--
--    try {
--      const data = await api(`/games/${encodeURIComponent(joinCode)}/join`, {
--        method: "POST",
--        headers: { "Content-Type": "application/json" },
--        body: JSON.stringify({ nickname })
-+    }
-+    setUnmarkMode(false);
-+
-+    if (restore()) {
-+      showGame();
++  function rejoin(code, nickname) {
++    api("POST", "/api/games/" + encodeURIComponent(code) + "/join", {
++      nickname: nickname
++    }).then(function (data) {
++      state.joinCode = data.join_code || code;
++      state.nickname = data.nickname || nickname;
++      showGameView();
++      applyState(data);
 +      startPolling();
-+      refreshLeaderboard();
-+      refreshCard().then(function () {
-+        if (!state.card) {
-+          leaveGame();
-+        }
-       });
--
--      state.joinCode = joinCode;
--      state.nickname = nickname;
--      $("player-name").textContent = nickname;
--      renderCard(data.card);
--      $("join-screen").hidden = true;
--      $("game-screen").hidden = false;
--      await refresh();
--      schedulePoll();
--    } catch (error) {
--      $("join-error").textContent = error.message;
--    }
--  });
--
--  $("leave").addEventListener("click", () => {
--    clearTimeout(state.timer);
--    state.joinCode = "";
--    state.nickname = "";
--    $("game-screen").hidden = true;
--    $("join-screen").hidden = false;
--    $("join-code").value = "";
--    $("nickname").value = "";
--  });
-+    }
++    }).catch(function () {
++      // Unknown, closed or finished game: stay on the start screen.
++      showStartView();
++    });
 +  }
 +
-+  /* Small hook so the view can be exercised from automated tests. */
-+  window.playerView = {
-+    activate: function (index) { activateCell(index); },
-+    unmark: function (index) { unmarkCell(index); },
-+    setUnmarkMode: function (enabled) { setUnmarkMode(enabled); },
-+    state: function () {
-+      return {
-+        joinCode: state.joinCode,
-+        nickname: state.nickname,
-+        card: state.card,
-+        unmarkMode: state.unmarkMode
-+      };
-+    }
-+  };
-+
-+  if (document.readyState === "loading") {
-+    document.addEventListener("DOMContentLoaded", init);
-+  } else {
-+    init();
-+  }
++  function trim(value) {
++    return String(value || "").replace(/^\s+|\s+$/g, "");
+   }
  })();
- </script>
+--- a/src/app/static/index.html
++++ b/src/app/static/index.html
+@@ -1,137 +1,67 @@
+ <!DOCTYPE html>
+-<!-- Implements: REQ-9, REQ-13, REQ-15, REQ-16, REQ-17, REQ-24, REQ-25 -->
++<!-- Implements: REQ-9, REQ-15, REQ-17, REQ-25 -->
+ <html lang="en">
+ <head>
+-<meta charset="utf-8">
+-<meta name="viewport" content="width=device-width, initial-scale=1">
+-<meta name="theme-color" content="#101828">
+-<title>Lecture Bingo</title>
+-<style>
+-  :root {
+-    --bg: #101828;
+-    --panel: #1b2436;
+-    --accent: #38bdf8;
+-    --accent-dark: #0ea5e9;
+-    --marked: #22c55e;
+-    --text: #f8fafc;
+-    --muted: #94a3b8;
+-    --error: #f87171;
+-  }
+-  * { box-sizing: border-box; }
+-  html, body { margin: 0; padding: 0; }
+-  body {
+-    background: var(--bg);
+-    color: var(--text);
+-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+-    min-height: 100vh;
+-    padding: 12px 12px 32px;
+-  }
+-  [hidden] { display: none !important; }
+-  header h1 { font-size: 1.35rem; margin: 4px 0 14px; text-align: center; }
+-  main { max-width: 560px; margin: 0 auto; }
+-  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+-  .panel { background: var(--panel); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+-  label { display: block; font-size: .78rem; color: var(--muted); margin: 12px 0 5px;
+-          text-transform: uppercase; letter-spacing: .06em; }
+-  input, select, button { width: 100%; font-size: 1rem; font-family: inherit; }
+-  input, select {
+-    background: #0f172a; color: var(--text); border: 1px solid #334155;
+-    border-radius: 10px; padding: 12px;
+-  }
+-  button {
+-    margin-top: 14px; padding: 13px; border: 0; border-radius: 10px;
+-    background: var(--accent-dark); color: #04222f; font-weight: 700; cursor: pointer;
+-  }
+-  button.secondary { background: #334155; color: var(--text); }
+-  button.link {
+-    background: none; color: var(--muted); width: auto; margin: 0; padding: 4px 6px;
+-    text-decoration: underline; font-weight: 400; font-size: .9rem;
+-  }
+-  button:disabled { opacity: .55; cursor: default; }
+-  .error { color: var(--error); font-size: .9rem; margin: 10px 0 0; }
+-  .muted { color: var(--muted); font-size: .9rem; margin: 6px 0 0; }
+-  #host-code { font-size: 1.9rem; letter-spacing: .22em; font-weight: 700; color: var(--accent);
+-               margin: 4px 0 0; }
+-  #game-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+-  #game-status { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); }
+-  #winner-banner {
+-    background: #14532d; border-radius: 12px; padding: 12px; text-align: center;
+-    font-weight: 700; margin: 0 0 12px;
+-  }
+-  #winner-banner.own { background: #166534; }
+-  #board { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; width: 100%; }
+-  .square {
+-    aspect-ratio: 1 / 1;
+-    margin: 0;
+-    padding: 2px;
+-    border-radius: 8px;
+-    background: #1f2937;
+-    color: var(--text);
+-    border: 1px solid #334155;
+-    font-size: clamp(0.5rem, 2.7vw, 0.85rem);
+-    font-weight: 500;
+-    line-height: 1.1;
+-    word-break: break-word;
+-    overflow: hidden;
+-    display: flex;
+-    align-items: center;
+-    justify-content: center;
+-    text-align: center;
+-  }
+-  .square.marked { background: var(--marked); color: #052e16; border-color: var(--marked); font-weight: 700; }
+-  .square.free { background: #0f172a; color: var(--accent); border-style: dashed; font-size: .68rem;
+-                 letter-spacing: .05em; }
+-  #leaderboard { margin: 0; padding-left: 20px; }
+-  #leaderboard li { padding: 3px 0; }
+-  #leaderboard li.empty { list-style: none; margin-left: -20px; color: var(--muted); }
+-</style>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
++  <meta name="theme-color" content="#3b2eb8">
++  <title>Lecture Bingo</title>
++  <link rel="stylesheet" href="/style.css">
+ </head>
+ <body>
+-<header><h1>Lecture Bingo</h1></header>
++  <header class="app-header">
++    <h1>Lecture Bingo</h1>
++  </header>
+ 
+-<main>
+-  <section id="screen-start">
+-    <div class="panel">
++  <main class="app-main">
++    <section id="view-start" class="view">
+       <h2>Join a game</h2>
+-      <label for="join-code">Join code</label>
+-      <input id="join-code" type="text" autocomplete="off" autocapitalize="characters"
+-             spellcheck="false" placeholder="ABC123" maxlength="12">
+-      <label for="nickname">Nickname</label>
+-      <input id="nickname" type="text" autocomplete="off" placeholder="Your name" maxlength="24">
+-      <button id="join-button" type="button">Join game</button>
+-      <p id="join-error" class="error" hidden></p>
+-    </div>
++      <label class="field">
++        <span>Join code</span>
++        <input id="join-code" type="text" inputmode="latin" autocomplete="off"
++               autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="ABC123">
++      </label>
++      <label class="field">
++        <span>Nickname</span>
++        <input id="nickname" type="text" autocomplete="nickname" maxlength="24"
++               placeholder="Your nickname">
++      </label>
++      <button id="join-button" class="primary" type="button">Join game</button>
++      <p id="start-error" class="error" role="alert" hidden></p>
+ 
+-    <div class="panel">
+-      <h2>Host a game</h2>
+-      <label for="topic-select">Topic</label>
+-      <select id="topic-select"></select>
+-      <button id="create-button" type="button" class="secondary">Open game</button>
+-      <p id="host-error" class="error" hidden></p>
+-      <div id="host-info" hidden>
+-        <label>Join code</label>
+-        <p id="host-code">------</p>
+-        <p class="muted">Status: <span id="host-status">running</span></p>
+-        <button id="close-button" type="button" class="secondary">Close game</button>
++      <details class="host-panel">
++        <summary>Host: open a new game</summary>
++        <label class="field">
++          <span>Topic</span>
++          <select id="topic-select"></select>
++        </label>
++        <button id="create-button" type="button">Open game</button>
++        <div id="host-result" class="host-result" hidden>
++          <p>Join code: <strong id="host-join-code"></strong></p>
++          <p class="token-line">Host token: <code id="host-token"></code></p>
++          <button id="close-game-button" class="danger" type="button">Close game</button>
++        </div>
++        <p id="host-message" class="message" role="status" hidden></p>
++      </details>
++    </section>
++
++    <section id="view-game" class="view" hidden>
++      <div class="game-top">
++        <span id="game-code" class="pill"></span>
++        <span id="game-status" class="pill status-running"></span>
+       </div>
+-    </div>
+-  </section>
++      <p id="game-message" class="message" role="status" hidden></p>
++      <p id="winner-banner" class="winner" role="status" hidden></p>
++      <div id="card" class="board" role="grid" aria-label="Your bingo card"></div>
++      <div class="controls">
++        <button id="unmark-toggle" type="button" aria-pressed="false">Unmark mode: off</button>
++        <button id="leave-button" type="button">Leave</button>
++      </div>
++      <h2>Leaderboard</h2>
++      <ol id="leaderboard" class="leaderboard"></ol>
++    </section>
++  </main>
+ 
+-  <section id="screen-game" hidden>
+-    <div id="game-bar">
+-      <span id="game-status">Round running</span>
+-      <button id="leave-button" type="button" class="link">Leave</button>
+-    </div>
+-    <p id="winner-banner" hidden></p>
+-    <p id="game-error" class="error" hidden></p>
+-    <div id="board"></div>
+-    <div class="panel" style="margin-top:14px">
+-      <h2>Leaderboard</h2>
+-      <ol id="leaderboard"></ol>
+-    </div>
+-  </section>
+-</main>
+-
+-<script src="/app.js"></script>
++  <script src="/app.js"></script>
  </body>
---- a/src/design/seq_mark_word.mmd
-+++ b/src/design/seq_mark_word.mmd
-@@ -0,0 +1,39 @@
-+sequenceDiagram
-+  actor Player
-+  participant GameService
-+  participant Game
-+  participant BingoCard
-+  participant GamePlayer
-+  participant Leaderboard
+ </html>
+--- a/src/app/static/style.css
++++ b/src/app/static/style.css
+@@ -0,0 +1,254 @@
++/* Implements: REQ-9, REQ-17 - mobile first, 5x5 card without horizontal scrolling */
 +
-+  Note over Player: Activating a cell always sends the explicit desired state marked=true.
-+  Note over Player: The client never derives the value by toggling the current or optimistic cell state.
-+  Note over Player: Unmarking is a distinct explicit control that sends marked=false.
-+  Player->>GameService: mark_word(join_code, nickname, word, marked)
-+  alt join code unknown
-+    GameService-->>Player: explanatory error
-+  else known game
-+    GameService->>Game: mark_word(nickname, word, marked, now)
-+    alt word not on the player card or player not in this game
-+      Game-->>GameService: explanatory error
-+      GameService-->>Player: explanatory error
-+    else accepted
-+      alt marked is true
-+        Game->>BingoCard: mark(word)
-+        Note over BingoCard: mark is idempotent - a repeated marked=true on an already marked word keeps it marked and never clears it
-+      else marked is false
-+        Game->>BingoCard: unmark(word)
-+        Note over BingoCard: only this explicit request clears the mark
-+      end
-+      Game->>BingoCard: evaluate_bingos(now)
-+      BingoCard-->>Game: new_bingos
-+      opt new bingos
-+        Game->>GamePlayer: record_bingos(new_bingos)
-+        GamePlayer-->>Game: updated bingo count
-+        Game->>Leaderboard: update(players)
-+        Leaderboard-->>Game: ok
-+      end
-+      Game-->>GameService: updated card and leaderboard
-+      GameService-->>Player: updated state
-+    end
-+  end
---- a/tests/test_frontend.py
-+++ b/tests/test_frontend.py
-@@ -1,4 +1,4 @@
--'''Tests for the web front end (REQ-18, REQ-20, REQ-21).'''
-+'''Tests for the web front end (REQ-12, REQ-18, REQ-20, REQ-21, REQ-29, REQ-30).'''
++:root {
++  --accent: #3b2eb8;
++  --accent-soft: #e6e3ff;
++  --ink: #1b1f34;
++  --muted: #5a5f7d;
++  --line: #c9cbe0;
++  --danger: #b3261e;
++  --ok: #146c2e;
++  --bg: #f4f5fb;
++}
++
++* {
++  box-sizing: border-box;
++}
++
++html,
++body {
++  margin: 0;
++  padding: 0;
++  overflow-x: hidden;
++}
++
++body {
++  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
++  background: var(--bg);
++  color: var(--ink);
++  -webkit-text-size-adjust: 100%;
++}
++
++.app-header {
++  padding: 12px 16px;
++  background: var(--accent);
++  color: #fff;
++}
++
++.app-header h1 {
++  margin: 0;
++  font-size: 1.1rem;
++  letter-spacing: 0.02em;
++}
++
++.app-main {
++  max-width: 560px;
++  margin: 0 auto;
++  padding: 12px;
++}
++
++.view {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++}
++
++.view[hidden] {
++  display: none;
++}
++
++h2 {
++  font-size: 1rem;
++  margin: 6px 0 0;
++}
++
++.field {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  font-size: 0.85rem;
++  color: var(--muted);
++}
++
++.field input,
++.field select,
++button {
++  font: inherit;
++  font-size: 1rem;
++  width: 100%;
++  padding: 10px 12px;
++  border: 1px solid var(--line);
++  border-radius: 10px;
++  background: #fff;
++  color: var(--ink);
++}
++
++button {
++  cursor: pointer;
++}
++
++button.primary {
++  background: var(--accent);
++  border-color: var(--accent);
++  color: #fff;
++  font-weight: 600;
++}
++
++button.danger {
++  background: var(--danger);
++  border-color: var(--danger);
++  color: #fff;
++}
++
++button.active {
++  background: var(--accent-soft);
++  border-color: var(--accent);
++  color: var(--accent);
++  font-weight: 600;
++}
++
++button:disabled {
++  opacity: 0.55;
++  cursor: not-allowed;
++}
++
++.error {
++  margin: 0;
++  color: var(--danger);
++  font-size: 0.9rem;
++}
++
++.message {
++  margin: 0;
++  color: var(--muted);
++  font-size: 0.9rem;
++}
++
++.host-panel {
++  margin-top: 8px;
++  padding-top: 8px;
++  border-top: 1px solid var(--line);
++}
++
++.host-panel summary {
++  font-size: 0.9rem;
++  color: var(--muted);
++  cursor: pointer;
++}
++
++.host-result {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  margin-top: 8px;
++}
++
++.host-result p {
++  margin: 0;
++  font-size: 0.9rem;
++}
++
++.token-line code {
++  font-size: 0.8rem;
++  word-break: break-all;
++}
++
++.game-top {
++  display: flex;
++  gap: 8px;
++  justify-content: space-between;
++}
++
++.pill {
++  display: inline-block;
++  padding: 4px 10px;
++  border-radius: 999px;
++  background: var(--accent-soft);
++  color: var(--accent);
++  font-size: 0.85rem;
++  font-weight: 600;
++}
++
++.pill.status-finished {
++  background: #e5f3e7;
++  color: var(--ok);
++}
++
++.pill.status-closed {
++  background: #f7e5e5;
++  color: var(--danger);
++}
++
++.winner {
++  margin: 0;
++  padding: 10px 12px;
++  border-radius: 10px;
++  background: #e5f3e7;
++  color: var(--ok);
++  font-weight: 700;
++  text-align: center;
++}
++
++.board {
++  display: grid;
++  grid-template-columns: repeat(5, minmax(0, 1fr));
++  gap: 4px;
++  width: 100%;
++}
++
++.square {
++  aspect-ratio: 1 / 1;
++  min-width: 0;
++  padding: 2px;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  text-align: center;
++  font-size: clamp(8px, 2.4vw, 13px);
++  line-height: 1.05;
++  overflow: hidden;
++  overflow-wrap: anywhere;
++  word-break: break-word;
++  border: 1px solid var(--line);
++  border-radius: 8px;
++  background: #fff;
++  color: var(--ink);
++}
++
++.square.marked {
++  background: var(--accent);
++  border-color: var(--accent);
++  color: #fff;
++}
++
++.square.free {
++  background: var(--accent-soft);
++  border-color: var(--accent);
++  border-style: dashed;
++  font-weight: 700;
++}
++
++.square:disabled {
++  opacity: 1;
++}
++
++.controls {
++  display: flex;
++  gap: 8px;
++}
++
++.controls button {
++  flex: 1 1 0;
++}
++
++.leaderboard {
++  margin: 0;
++  padding-left: 20px;
++  font-size: 0.95rem;
++}
++
++.leaderboard .empty {
++  list-style: none;
++  margin-left: -20px;
++  color: var(--muted);
++}
+--- a/tests/test_frontend_static.py
++++ b/tests/test_frontend_static.py
+@@ -1,10 +1,40 @@
+-'''Tests for the mobile web front end (REQ-17).'''
++'''Tests for the mobile web front end (requirements REQ-9, REQ-17, REQ-25).'''
++
++import re
  
- import re
- from pathlib import Path
-@@ -28,6 +28,19 @@
-     ]
-     if not texts:
-         pytest.skip('no front-end files found')
-+    return '\n'.join(texts)
+ import pytest
+ 
+ from app import main
+ 
+ INDEX = main.STATIC_DIR / 'index.html'
 +
 +
-+def player_frontend_text():
-+    if not STATIC.is_dir():
-+        pytest.skip('front-end static directory is not present')
-+    texts = []
-+    for name in ('player.html', 'player.js'):
-+        path = STATIC / name
-+        if path.is_file():
-+            texts.append(path.read_text(encoding='utf-8'))
-+    if not texts:
-+        pytest.skip('player front end is not present')
-     return '\n'.join(texts)
++def _script_sources():
++    if not main.STATIC_DIR.is_dir():
++        return []
++    return [
++        (path.name, path.read_text(encoding='utf-8'))
++        for path in sorted(main.STATIC_DIR.glob('*.js'))
++    ]
++
++
++SCRIPTS = _script_sources()
++
++MARK_CALL = re.compile(r'/mark\b')
++UNMARK_CALL = re.compile(r'/unmark\b')
++
++# Ways a tap handler could wrongly drop a mark locally.
++_LOCAL_REMOVALS = (
++    re.compile(r'\.marks\s*\.\s*(?:delete|splice|pop|shift)\s*\('),
++    re.compile(r'\.marks\s*=\s*[^;\n]*\.filter\s*\('),
++    re.compile(r"classList\s*\.\s*toggle\s*\(\s*['\"][^'\"]*mark"),
++)
++
++_FUNCTION_PATTERNS = (
++    r'(?:async\s+)?function\s+(?P<name>\w+)\s*\([^)]*\)\s*\{',
++    r'(?:const|let|var)\s+(?P<name>\w+)\s*=\s*(?:async\s*)?function\s*\([^)]*\)\s*\{',
++    r'(?:const|let|var)\s+(?P<name>\w+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{',
++)
  
  
-@@ -67,3 +80,31 @@
-         pytest.skip('front end does not use setInterval')
+ @pytest.mark.skipif(not INDEX.is_file(), reason='frontend static files are not present')
+@@ -20,3 +50,60 @@
+     '''REQ-17/REQ-18: the service serves the HTML and JavaScript web app with browser content types.'''
+     assert main.CONTENT_TYPES['.html'].startswith('text/html')
+     assert 'javascript' in main.CONTENT_TYPES['.js']
++
++
++def _block(source, open_brace):
++    '''Return the brace-balanced block starting at ``open_brace``.'''
++    depth = 0
++    for index in range(open_brace, len(source)):
++        character = source[index]
++        if character == '{':
++            depth += 1
++        elif character == '}':
++            depth -= 1
++            if depth == 0:
++                return source[open_brace:index + 1]
++    return source[open_brace:]
++
++
++def _functions(source):
++    '''Map function name -> body for the usual JavaScript function shapes.'''
++    bodies = {}
++    for pattern in _FUNCTION_PATTERNS:
++        for match in re.finditer(pattern, source):
++            bodies.setdefault(match.group('name'), _block(source, match.end() - 1))
++    return bodies
++
++
++def _mark_code(source):
++    '''The code that sends a mark request (function bodies, or whole statements as a fallback).'''
++    bodies = [body for body in _functions(source).values() if MARK_CALL.search(body)]
++    if bodies:
++        return bodies
++    return [statement for statement in re.split(r'[;\n]', source) if MARK_CALL.search(statement)]
++
++
++@pytest.mark.skipif(not SCRIPTS, reason='frontend static files are not present')
++def test_req_9_second_tap_on_a_marked_square_does_not_remove_the_mark():
++    '''REQ-9: The front end shall display the player's own card on the phone and shall let the player mark a word by tapping its square. A tap on an already marked square shall leave that square marked: the front end shall never remove a mark as a side effect of tapping a marked square, and shall remove a mark only through the explicit unmark action defined in REQ-25.'''
++    mark_code = []
++    for name, source in SCRIPTS:
++        mark_code.extend(_mark_code(source))
++    assert mark_code, 'the front end never sends a mark request to the game service'
++    for block in mark_code:
++        assert not UNMARK_CALL.search(block), (
++            'tapping a square must never send an unmark request; only the explicit '
++            'unmark action may (REQ-25): %s' % block
++        )
++        for pattern in _LOCAL_REMOVALS:
++            assert not pattern.search(block), (
++                'tapping a marked square must not remove the mark locally: %s' % block
++            )
++
++
++@pytest.mark.skipif(not SCRIPTS, reason='frontend static files are not present')
++def test_req_25_frontend_has_an_explicit_unmark_action():
++    '''REQ-25: A player shall be able to remove a mark again as long as no bingo has been declared for that player; removal shall happen only through this explicit unmark action and never as a side effect of marking the same word again.'''
++    assert any(UNMARK_CALL.search(source) for _, source in SCRIPTS), (
++        'the front end has no explicit unmark action'
++    )
+--- a/tests/test_game_service.py
++++ b/tests/test_game_service.py
+@@ -173,6 +173,68 @@
+     with pytest.raises(GameError) as excinfo:
+         service.mark_word(join_code, 'Ghost', 'word00')
+     assert 'not joined' in str(excinfo.value).lower()
++
++
++def test_req_10_marking_the_same_word_twice_is_idempotent(service):
++    '''REQ-10: A mark request shall be idempotent: marking a word that is already marked on that player's card shall leave the mark set and return the unchanged marks state, without an error and without toggling the mark off.'''
++    join_code = _create_game(service)['join_code']
++    state = _join_game(service, join_code, 'Alice')
++    word = next(word for word in state['card'] if word is not None)
++    first = service.mark_word(join_code, 'Alice', word)
++    second = service.mark_word(join_code, 'Alice', word)
++    third = service.mark_word(join_code, 'Alice', word)
++    assert first['marks'] == [word]
++    assert second['marks'] == [word]
++    assert third['marks'] == [word]
++    assert service.get_state(join_code, 'Alice')['marks'] == [word]
++
++
++def test_req_10_repeated_mark_returns_the_unchanged_marks_state(service):
++    '''REQ-10: a repeated mark returns the unchanged marks state (no error, no toggle).'''
++    join_code = _create_game(service)['join_code']
++    state = _join_game(service, join_code, 'Alice')
++    words = [word for word in state['card'] if word is not None][:3]
++    for word in words:
++        service.mark_word(join_code, 'Alice', word)
++    before = service.get_state(join_code, 'Alice')
++    after = service.mark_word(join_code, 'Alice', words[0])
++    assert before['marks'] == sorted(set(words))
++    assert after['marks'] == before['marks']
++    assert after['card'] == before['card']
++    assert after['status'] == before['status'] == STATUS_RUNNING
++
++
++def test_req_10_repeated_mark_does_not_lose_a_bingo(service):
++    '''REQ-10/REQ-11: a repeated mark must not clear the square, so tapping the same square twice cannot lose a bingo.'''
++    join_code = _create_game(service)['join_code']
++    state = _join_game(service, join_code, 'Alice')
++    row = _words_at(state['card'], range(5))
++    assert len(row) == 5
++    for word in row[:4]:
++        state = service.mark_word(join_code, 'Alice', word)
++        assert state['status'] == STATUS_RUNNING
++    # the bug: tapping an already marked square again used to unmark it
++    again = service.mark_word(join_code, 'Alice', row[0])
++    assert again['marks'] == sorted(set(row[:4]))
++    assert again['status'] == STATUS_RUNNING
++    finishing = service.mark_word(join_code, 'Alice', row[4])
++    assert finishing['status'] == STATUS_FINISHED
++    assert finishing['winner'] == 'Alice'
++    assert finishing['leaderboard'] == ['Alice']
++
++
++def test_req_10_and_req_25_only_unmark_removes_a_mark(service):
++    '''REQ-10/REQ-25: a mark is removed only by the explicit unmark action; marking the same word again keeps it, and it can be marked again after unmarking.'''
++    join_code = _create_game(service)['join_code']
++    state = _join_game(service, join_code, 'Alice')
++    word = next(word for word in state['card'] if word is not None)
++    service.mark_word(join_code, 'Alice', word)
++    still_marked = service.mark_word(join_code, 'Alice', word)
++    assert still_marked['marks'] == [word]
++    removed = service.unmark_word(join_code, 'Alice', word)
++    assert removed['marks'] == []
++    remark = service.mark_word(join_code, 'Alice', word)
++    assert remark['marks'] == [word]
  
-     assert min(intervals) >= 1000
-+
-+
-+def test_req_12_marking_the_same_word_again_keeps_it_marked():
-+    '''REQ-12: activating an already marked cell must not send an unmark.'''
-+    text = player_frontend_text()
-+    low = text.lower()
-+
-+    assert any(
-+        pattern in low
-+        for pattern in ('marked: true', 'marked:true', 'marked = true')
-+    ), 'marking a cell must send the explicit desired state marked=true'
-+    assert not any(
-+        pattern in low
-+        for pattern in ('marked: !', 'marked:!', 'marked = !', 'marked=!')
-+    ), 'the mark request must not toggle the current cell state'
-+    assert '!cell.marked' not in low
-+
-+
-+def test_req_30_player_view_unmark_is_a_separate_explicit_action():
-+    '''REQ-30: unmarking is a distinct control that sends marked=false.'''
-+    text = player_frontend_text()
-+    low = text.lower()
-+
-+    assert 'unmark' in low
-+    assert any(
-+        pattern in low
-+        for pattern in ('marked: false', 'marked:false', 'marked = false')
-+    ), 'unmarking must send the explicit desired state marked=false'
---- a/tests/test_mark_word.py
-+++ b/tests/test_mark_word.py
-@@ -73,6 +73,34 @@
-     assert result['card']['cells'][0]['marked'] is True
+ 
+ def test_req_11_and_req_12_first_bingo_declares_winner_and_finishes_round(service):
+@@ -347,11 +409,13 @@
  
  
-+def test_req_12_marking_again_does_not_lose_a_bingo():
-+    '''REQ-12: repeated marks are idempotent and never clear a line or bingo.'''
-+    service, code = new_game()
-+    service.join_game(code, 'alice')
-+    grid = grid_of(service, code, 'alice')
+ def test_req_25_unmark_removes_a_mark_while_running(service):
+-    '''REQ-25: A player shall be able to remove a mark again as long as no bingo has been declared for that player.'''
++    '''REQ-25: A player shall be able to remove a mark again as long as no bingo has been declared for that player; removal happens only through the explicit unmark action.'''
+     join_code = _create_game(service)['join_code']
+     state = _join_game(service, join_code, 'Alice')
+     word = next(word for word in state['card'] if word is not None)
+     service.mark_word(join_code, 'Alice', word)
++    # marking the same word again does NOT remove the mark
++    assert service.mark_word(join_code, 'Alice', word)['marks'] == [word]
+     state = service.unmark_word(join_code, 'Alice', word)
+     assert state['marks'] == []
+     assert service.get_state(join_code, 'Alice')['marks'] == []
+--- a/tests/test_player_session.py
++++ b/tests/test_player_session.py
+@@ -0,0 +1,128 @@
++'''Tests for the PlayerSession mark semantics (requirements REQ-9, REQ-10, REQ-16, REQ-25).'''
 +
-+    for index in range(4):
-+        service.mark_word(code, 'alice', grid[index], True)
++from app.card import CENTRE, SIZE, Card
++from app.player_session import PlayerSession
 +
-+    # activating an already marked cell again must not toggle it off
-+    service.mark_word(code, 'alice', grid[3], True)
-+    card = service.get_card(code, 'alice')
-+    assert all(card['cells'][index]['marked'] for index in range(4))
-+    assert card['cells'][4]['marked'] is False
-+    assert card['bingo_count'] == 0
-+
-+    # completing the row and then marking an existing cell again keeps the bingo
-+    service.mark_word(code, 'alice', grid[4], True)
-+    assert service.get_card(code, 'alice')['bingo_count'] == 1
-+
-+    result = service.mark_word(code, 'alice', grid[0], True)
-+    card = service.get_card(code, 'alice')
-+    assert result['card']['cells'][0]['marked'] is True
-+    assert card['bingo_count'] == 1
-+    assert len(card['bingos']) == 1
-+    assert result['new_bingos'] == []
++ROW_0 = [0, 1, 2, 3, 4]
++MIDDLE_COLUMN = [2, 7, 12, 17, 22]
++DIAGONAL = [0, 6, 12, 18, 24]
 +
 +
- def test_req_13_rejects_extraneous_mark_without_changing_the_card():
-     '''REQ-13: a word that is not on the card is rejected and no state changes.'''
-     service, code = new_game()
++def _session(nickname='Alice'):
++    squares = ['w%02d' % index for index in range(SIZE * SIZE)]
++    squares[CENTRE] = None
++    return PlayerSession(nickname, Card(squares))
++
++
++def _line_words(session, indices):
++    return [
++        session.card.squares[index]
++        for index in indices
++        if session.card.squares[index] is not None
++    ]
++
++
++def test_req_10_mark_is_idempotent():
++    '''REQ-10: A mark request shall be idempotent: marking a word that is already marked on that player's card shall leave the mark set and return the unchanged marks state, without an error and without toggling the mark off.'''
++    session = _session()
++    assert session.mark('w00')
++    assert session.marks == {'w00'}
++    # The regression: a second mark used to unmark the square again.
++    assert session.mark('w00')
++    assert session.marks == {'w00'}
++    assert session.mark('w00')
++    assert session.marks == {'w00'}
++
++
++def test_req_10_repeated_mark_returns_the_unchanged_marks():
++    '''REQ-10: marking an already marked word returns the unchanged marks state.'''
++    session = _session()
++    for word in ('w01', 'w02', 'w03'):
++        session.mark(word)
++    before = session.snapshot()
++    session.mark('w02')
++    after = session.snapshot()
++    assert after['marks'] == before['marks'] == ['w01', 'w02', 'w03']
++    assert after['card'] == before['card']
++
++
++def test_req_10_repeated_mark_never_adds_a_second_copy():
++    '''REQ-10: the mark set only grows by distinct words, so a repeated mark cannot duplicate a mark.'''
++    session = _session()
++    session.mark('w06')
++    session.mark('w06')
++    assert session.marks == {'w06'}
++    assert len(session.marks) == 1
++
++
++def test_req_10_repeated_mark_cannot_lose_a_bingo():
++    '''REQ-10/REQ-11: a repeated mark must not clear the square, so a completed row cannot be lost by tapping the same square twice.'''
++    session = _session()
++    row = _line_words(session, ROW_0)
++    assert len(row) == SIZE
++    for word in row:
++        session.mark(word)
++    assert session.card.is_bingo(session.marks) is True
++    session.mark(row[0])  # tapping an already marked square again
++    assert session.marks == set(row)
++    assert session.card.is_bingo(session.marks) is True
++
++
++def test_req_10_mark_rejects_a_word_that_is_not_on_the_card():
++    '''REQ-10: the game service shall reject a mark for a word that is not on that player's card.'''
++    session = _session()
++    assert session.mark('w01')
++    assert not session.mark('not-on-card')
++    assert session.marks == {'w01'}
++    # the free centre field is not a word and can never be marked
++    assert not session.mark(None)
++    assert session.marks == {'w01'}
++
++
++def test_req_10_marks_are_recorded_per_player():
++    '''REQ-10: every mark is recorded per player; one player's mark does not leak into another session.'''
++    alice = _session('Alice')
++    bob = _session('Bob')
++    alice.mark('w04')
++    assert alice.marks == {'w04'}
++    assert bob.marks == set()
++
++
++def test_req_25_unmark_removes_a_mark():
++    '''REQ-25: A player shall be able to remove a mark again as long as no bingo has been declared for that player; removal shall happen only through this explicit unmark action and never as a side effect of marking the same word again.'''
++    session = _session()
++    session.mark('w10')
++    assert session.marks == {'w10'}
++    session.unmark('w10')
++    assert session.marks == set()
++    # and it can be marked again afterwards
++    session.mark('w10')
++    assert session.marks == {'w10'}
++
++
++def test_req_25_unmark_only_removes_the_given_word():
++    '''REQ-25: the unmark action only clears the word it names.'''
++    session = _session()
++    for word in ('w11', 'w12', 'w16'):
++        session.mark(word)
++    session.unmark('w12')
++    assert session.marks == {'w11', 'w16'}
++
++
++def test_req_25_unmark_of_an_unmarked_word_is_harmless():
++    '''REQ-25: unmarking a word that is not marked keeps the other marks and does not raise.'''
++    session = _session()
++    session.mark('w20')
++    session.unmark('w21')
++    assert session.marks == {'w20'}
++
++
++def test_req_16_snapshot_contains_card_and_own_marks():
++    '''REQ-16: the poll payload contains the player card and the player's own marks.'''
++    session = _session()
++    session.mark('w18')
++    snapshot = session.snapshot()
++    assert snapshot['nickname'] == 'Alice'
++    assert len(snapshot['card']) == SIZE * SIZE
++    assert snapshot['card'][CENTRE] is None
++    assert snapshot['marks'] == ['w18']

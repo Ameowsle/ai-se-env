@@ -3,157 +3,132 @@
     "REQ-1": {
       "id": "REQ-1",
       "kind": "requirement",
-      "label": "The system shall let a host create a game for a lecture by selecting one topic from the available word lists, without creating an account or logging in."
+      "label": "The system shall let a host open a new game for a lecture and receive a join code for that game."
     },
     "REQ-2": {
       "id": "REQ-2",
       "kind": "requirement",
-      "label": "On successful game creation the game service shall return a join code that is unique among all open games and a host token that authorises host-only actions on that game."
+      "label": "The system shall let a player join an existing game by entering the join code and a nickname, without creating an account or logging in."
     },
     "REQ-3": {
       "id": "REQ-3",
       "kind": "requirement",
-      "label": "The join code shall be short (no more than 8 characters), case-insensitive, and drawn from an unambiguous character set that excludes visually confusable characters such as 0/O and 1/I."
+      "label": "The game service shall reject a join request with an unknown, closed or finished join code and return a readable error message to the front end."
     },
     "REQ-4": {
       "id": "REQ-4",
       "kind": "requirement",
-      "label": "The word-list service shall serve the buzzword lists per topic from JSON files and shall expose an endpoint that lists the available topics."
+      "label": "The game service shall reject a nickname that is already used in the same game and return a readable error message to the front end."
     },
     "REQ-5": {
       "id": "REQ-5",
       "kind": "requirement",
-      "label": "The game service shall fetch the word list for the selected topic from the word-list service at game creation and shall reject creation with an error message if the list is unavailable or contains fewer than 24 distinct non-empty words."
+      "label": "The host shall select one topic when opening a game, and the game service shall obtain that topic's word list from the word-list service."
     },
     "REQ-6": {
       "id": "REQ-6",
       "kind": "requirement",
-      "label": "The system shall obtain buzzwords only from local JSON word-list files and shall not call external, third-party or LLM-based services."
+      "label": "The word-list service shall serve the list of available topics and, per topic, its word list as JSON read from JSON files, and shall require no API key."
     },
     "REQ-7": {
       "id": "REQ-7",
       "kind": "requirement",
-      "label": "A player shall join a game by entering the join code and a nickname, without creating an account."
+      "label": "The game service shall generate for each joining player a random 5x5 card filled with words from the selected topic's word list, with a free centre field."
     },
     "REQ-8": {
       "id": "REQ-8",
       "kind": "requirement",
-      "label": "The game service shall reject a join request whose join code is unknown or belongs to a closed game, whose nickname is empty, or whose nickname duplicates (case-insensitively) the nickname of a player already in that game, returning an explanatory error and creating no player state."
+      "label": "The game service shall not place the same word more than once on a single card."
     },
     "REQ-9": {
       "id": "REQ-9",
       "kind": "requirement",
-      "label": "The game service shall reject further join requests for a game that already has 200 players, returning an explanatory error."
+      "label": "The front end shall display the player's own card on the phone and shall let the player mark a word by tapping its square. A tap on an already marked square shall leave that square marked: the front end shall never remove a mark as a side effect of tapping a marked square, and shall remove a mark only through the explicit unmark action defined in REQ-25."
     },
     "REQ-10": {
       "id": "REQ-10",
       "kind": "requirement",
-      "label": "On joining, a player shall be assigned a randomly generated 5x5 card containing 24 distinct words drawn from the topic's word list plus a free centre cell, independently randomised per player."
+      "label": "The game service shall record every mark per player on the server and shall reject a mark for a word that is not on that player's card. A mark request shall be idempotent: marking a word that is already marked on that player's card shall leave the mark set and return the unchanged marks state, without an error and without toggling the mark off."
     },
     "REQ-11": {
       "id": "REQ-11",
       "kind": "requirement",
-      "label": "The centre cell of every card shall be a free field that counts as marked for bingo evaluation and cannot be marked or unmarked by the player."
+      "label": "The game service shall check bingos authoritatively, where a bingo is a completely marked row, column or diagonal of the player's card (free centre counts as marked)."
     },
     "REQ-12": {
       "id": "REQ-12",
       "kind": "requirement",
-      "label": "A player shall be able to mark and unmark words on their own card; marking a word that is already marked shall leave it marked (marking is idempotent), and a marked word shall be cleared only by an explicit unmark action."
+      "label": "On the first verified bingo of a game, the game service shall declare that player the winner and end the round for all players."
     },
     "REQ-13": {
       "id": "REQ-13",
       "kind": "requirement",
-      "label": "The game service shall accept a mark or unmark only for a word that appears on the requesting player's card in a game that player has joined, and shall reject all other mark requests with an error without changing any card state."
+      "label": "Every player in the game shall see the winner's nickname on their phone within two seconds of the bingo being verified."
     },
     "REQ-14": {
       "id": "REQ-14",
       "kind": "requirement",
-      "label": "After each accepted mark the game service shall itself evaluate whether the player's card has a completed row, column or diagonal, and shall not rely on any bingo claim supplied by the client."
+      "label": "The game service shall maintain a leaderboard of bingos per game that lists the winning players in the order their bingos were verified."
     },
     "REQ-15": {
       "id": "REQ-15",
       "kind": "requirement",
-      "label": "Each completed row, column or diagonal shall be recorded as a bingo for that player, with cumulative counting so that one player can hold several bingos in the same game."
+      "label": "The front end shall poll the game service once per second and update the player's card marks, the game status, the winner and the leaderboard from the response."
     },
     "REQ-16": {
       "id": "REQ-16",
       "kind": "requirement",
-      "label": "Each game shall maintain a leaderboard of players ranked by number of bingos (ties broken by the earlier time of the latest bingo), showing at least nickname and bingo count."
+      "label": "Each poll response shall contain the complete state the front end needs (player card, own marks, game status, winner, leaderboard) in a single JSON payload."
     },
     "REQ-17": {
       "id": "REQ-17",
       "kind": "requirement",
-      "label": "When a player achieves a bingo, every player's view and the host view of that game shall show the updated winner and leaderboard no later than 2 seconds after the mark was accepted by the server."
+      "label": "The front end shall be an HTML and JavaScript web app that runs in a mobile browser without installation and shows the 5x5 card without horizontal scrolling."
     },
     "REQ-18": {
       "id": "REQ-18",
       "kind": "requirement",
-      "label": "The web front end shall poll the game service at most once per second per client."
+      "label": "The game service shall expose its whole interface as an HTTP JSON API implemented using only the Python standard library."
     },
     "REQ-19": {
       "id": "REQ-19",
       "kind": "requirement",
-      "label": "The game service shall expose an HTTP JSON API that the web front end uses for creating games, joining, reading card state, marking words and reading the leaderboard."
+      "label": "The game service shall keep all game state in memory and shall require no database, so sessions, winners and statistics are not retained after a restart."
     },
     "REQ-20": {
       "id": "REQ-20",
       "kind": "requirement",
-      "label": "The web front end shall provide a player view, implemented in HTML and JavaScript, that runs in a mobile phone browser without installing an app and shows the join form, the player's 5x5 card with mark state, and the game leaderboard."
+      "label": "The system shall not depend on any external API key or LLM service, and LLM-generated cards are out of scope."
     },
     "REQ-21": {
       "id": "REQ-21",
       "kind": "requirement",
-      "label": "The web front end shall provide a host view, implemented in HTML and JavaScript, that creates a game with a chosen topic, displays the join code, the current player count and the leaderboard, and refreshes at least every second."
+      "label": "The game service shall support up to 200 players in one game and several games at the same time (default target: 5 parallel games and 1000 players per deployment)."
     },
     "REQ-22": {
       "id": "REQ-22",
       "kind": "requirement",
-      "label": "All host-only actions, including closing a game, shall be rejected by the game service unless the request carries the host token issued when that game was created."
+      "label": "The game service shall answer each poll request within 500 ms at the target load."
     },
     "REQ-23": {
       "id": "REQ-23",
       "kind": "requirement",
-      "label": "The host shall be able to close a game, after which the game service rejects new joins for that code while the leaderboard of that game remains readable."
+      "label": "The game service shall accept host-only actions (such as opening, starting and closing a game) only with the host token returned when the game was created."
     },
     "REQ-24": {
       "id": "REQ-24",
       "kind": "requirement",
-      "label": "The game service shall keep all game, player and bingo state in memory only, with no database or other persistence, so that all games are lost when the process restarts."
+      "label": "A player who reloads the page and re-enters the same join code and nickname shall receive the same card and marks as before."
     },
     "REQ-25": {
       "id": "REQ-25",
       "kind": "requirement",
-      "label": "The game service shall be implemented in Python using only the Python standard library, with no third-party packages or external runtime dependencies."
-    },
-    "REQ-26": {
-      "id": "REQ-26",
-      "kind": "requirement",
-      "label": "A single instance of the game service shall handle at least 200 concurrent players in one game and at least five games running at the same time while serving 1 Hz polling from all connected clients."
-    },
-    "REQ-27": {
-      "id": "REQ-27",
-      "kind": "requirement",
-      "label": "Games shall be isolated from one another: player cards, marks, bingos and leaderboards of one game shall never be readable or modifiable through another game's join code."
-    },
-    "REQ-28": {
-      "id": "REQ-28",
-      "kind": "requirement",
-      "label": "The system shall not require user accounts, passwords or any authentication for players; players are identified solely by join code plus nickname, and hosts solely by the host token."
+      "label": "A player shall be able to remove a mark again as long as no bingo has been declared for that player; removal shall happen only through this explicit unmark action and never as a side effect of marking the same word again."
     },
     "TICKET-1": {
       "id": "TICKET-1",
       "kind": "ticket",
       "label": "Bug: a player who marks the same word twice gets the field u"
-    },
-    "REQ-29": {
-      "id": "REQ-29",
-      "kind": "requirement",
-      "label": "When a player activates a cell in the player view, the front end shall send the explicit desired mark state (marked=true) and shall not compute the value by toggling the cell's current or optimistic local state, so that repeated activation of an already marked cell issues no unmark and leaves the cell marked."
-    },
-    "REQ-30": {
-      "id": "REQ-30",
-      "kind": "requirement",
-      "label": "The player view shall offer unmarking only through a distinct explicit unmark gesture or control that sends marked=false, separate from the activation gesture used to mark a word."
     },
     "DIAG-use_cases": {
       "id": "DIAG-use_cases",
@@ -163,17 +138,12 @@
     "DIAG-classes": {
       "id": "DIAG-classes",
       "kind": "diagram",
-      "label": "Class model"
+      "label": "Class diagram"
     },
-    "DIAG-seq_create_game": {
-      "id": "DIAG-seq_create_game",
+    "DIAG-seq_open_game": {
+      "id": "DIAG-seq_open_game",
       "kind": "diagram",
-      "label": "Create game"
-    },
-    "DIAG-seq_browse_topics": {
-      "id": "DIAG-seq_browse_topics",
-      "kind": "diagram",
-      "label": "Browse topics"
+      "label": "Open game"
     },
     "DIAG-seq_join_game": {
       "id": "DIAG-seq_join_game",
@@ -183,12 +153,17 @@
     "DIAG-seq_mark_word": {
       "id": "DIAG-seq_mark_word",
       "kind": "diagram",
-      "label": "Mark or unmark word with explicit desired state"
+      "label": "Mark word"
     },
-    "DIAG-seq_view_state": {
-      "id": "DIAG-seq_view_state",
+    "DIAG-seq_unmark_word": {
+      "id": "DIAG-seq_unmark_word",
       "kind": "diagram",
-      "label": "View card and leaderboard"
+      "label": "Unmark word"
+    },
+    "DIAG-seq_poll_state": {
+      "id": "DIAG-seq_poll_state",
+      "kind": "diagram",
+      "label": "Poll game state"
     },
     "DIAG-seq_close_game": {
       "id": "DIAG-seq_close_game",
@@ -198,35 +173,45 @@
     "DIAG-components": {
       "id": "DIAG-components",
       "kind": "diagram",
-      "label": "Components and deployment"
+      "label": "Components"
     },
     "UC-1": {
       "id": "UC-1",
       "kind": "use_case",
-      "label": "Create game"
+      "label": "Open game for a lecture"
     },
     "UC-2": {
       "id": "UC-2",
       "kind": "use_case",
-      "label": "Browse topics and word lists"
+      "label": "Join game with code and nickname"
     },
     "UC-3": {
       "id": "UC-3",
       "kind": "use_case",
-      "label": "Join game"
+      "label": "Serve topics and word lists"
     },
     "UC-4": {
       "id": "UC-4",
       "kind": "use_case",
-      "label": "Mark or unmark word with explicit desired state"
+      "label": "View own 5x5 card"
     },
     "UC-5": {
       "id": "UC-5",
       "kind": "use_case",
-      "label": "View card and leaderboard"
+      "label": "Mark a word idempotently or unmark it"
     },
     "UC-6": {
       "id": "UC-6",
+      "kind": "use_case",
+      "label": "Verify bingo and declare winner"
+    },
+    "UC-7": {
+      "id": "UC-7",
+      "kind": "use_case",
+      "label": "Poll game state, winner and leaderboard"
+    },
+    "UC-8": {
+      "id": "UC-8",
       "kind": "use_case",
       "label": "Close game"
     },
@@ -240,58 +225,373 @@
       "kind": "class",
       "label": "Game"
     },
-    "CLS-GamePlayer": {
-      "id": "CLS-GamePlayer",
+    "CLS-PlayerSession": {
+      "id": "CLS-PlayerSession",
       "kind": "class",
-      "label": "GamePlayer"
+      "label": "PlayerSession"
     },
-    "CLS-BingoCard": {
-      "id": "CLS-BingoCard",
+    "CLS-Card": {
+      "id": "CLS-Card",
       "kind": "class",
-      "label": "BingoCard"
+      "label": "Card"
     },
-    "CLS-Bingo": {
-      "id": "CLS-Bingo",
+    "CLS-WordListService": {
+      "id": "CLS-WordListService",
       "kind": "class",
-      "label": "Bingo"
+      "label": "WordListService"
     },
-    "CLS-Leaderboard": {
-      "id": "CLS-Leaderboard",
-      "kind": "class",
-      "label": "Leaderboard"
+    "tests/test_card.py::test_req_7_card_build_creates_5x5_card_with_free_centre": {
+      "id": "tests/test_card.py::test_req_7_card_build_creates_5x5_card_with_free_centre",
+      "kind": "test",
+      "label": ""
     },
-    "CLS-LeaderboardEntry": {
-      "id": "CLS-LeaderboardEntry",
-      "kind": "class",
-      "label": "LeaderboardEntry"
+    "tests/test_card.py::test_req_7_contains_word_but_not_free_centre": {
+      "id": "tests/test_card.py::test_req_7_contains_word_but_not_free_centre",
+      "kind": "test",
+      "label": ""
     },
-    "CLS-JoinCodeGenerator": {
-      "id": "CLS-JoinCodeGenerator",
-      "kind": "class",
-      "label": "JoinCodeGenerator"
+    "tests/test_card.py::test_req_8_card_has_no_duplicate_words": {
+      "id": "tests/test_card.py::test_req_8_card_has_no_duplicate_words",
+      "kind": "test",
+      "label": ""
     },
-    "CLS-HostTokenGenerator": {
-      "id": "CLS-HostTokenGenerator",
-      "kind": "class",
-      "label": "HostTokenGenerator"
+    "tests/test_card.py::test_req_8_card_build_deduplicates_input_words": {
+      "id": "tests/test_card.py::test_req_8_card_build_deduplicates_input_words",
+      "kind": "test",
+      "label": ""
     },
-    "CLS-WordListClient": {
-      "id": "CLS-WordListClient",
-      "kind": "class",
-      "label": "WordListClient"
+    "tests/test_card.py::test_req_11_every_full_row_column_and_diagonal_is_a_bingo": {
+      "id": "tests/test_card.py::test_req_11_every_full_row_column_and_diagonal_is_a_bingo",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_card.py::test_req_11_free_centre_counts_as_marked": {
+      "id": "tests/test_card.py::test_req_11_free_centre_counts_as_marked",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_card.py::test_req_11_incomplete_line_is_not_a_bingo": {
+      "id": "tests/test_card.py::test_req_11_incomplete_line_is_not_a_bingo",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_frontend_static.py::test_req_17_frontend_is_html_and_javascript_mobile_web_app": {
+      "id": "tests/test_frontend_static.py::test_req_17_frontend_is_html_and_javascript_mobile_web_app",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_frontend_static.py::test_req_17_static_web_assets_are_served_with_web_content_types": {
+      "id": "tests/test_frontend_static.py::test_req_17_static_web_assets_are_served_with_web_content_types",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_frontend_static.py::test_req_9_second_tap_on_a_marked_square_does_not_remove_the_mark": {
+      "id": "tests/test_frontend_static.py::test_req_9_second_tap_on_a_marked_square_does_not_remove_the_mark",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_frontend_static.py::test_req_25_frontend_has_an_explicit_unmark_action": {
+      "id": "tests/test_frontend_static.py::test_req_25_frontend_has_an_explicit_unmark_action",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game.py::test_req_23_verify_host_token": {
+      "id": "tests/test_game.py::test_req_23_verify_host_token",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game.py::test_req_12_record_bingo_declares_winner_and_finishes_round": {
+      "id": "tests/test_game.py::test_req_12_record_bingo_declares_winner_and_finishes_round",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game.py::test_req_14_leaderboard_lists_bingos_in_verification_order": {
+      "id": "tests/test_game.py::test_req_14_leaderboard_lists_bingos_in_verification_order",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game.py::test_req_14_leaderboard_does_not_list_same_player_twice": {
+      "id": "tests/test_game.py::test_req_14_leaderboard_does_not_list_same_player_twice",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game.py::test_req_24_find_player_is_case_insensitive_and_returns_same_session": {
+      "id": "tests/test_game.py::test_req_24_find_player_is_case_insensitive_and_returns_same_session",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_1_host_opens_game_and_receives_join_code": {
+      "id": "tests/test_game_service.py::test_req_1_host_opens_game_and_receives_join_code",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_2_player_joins_with_code_and_nickname_without_account": {
+      "id": "tests/test_game_service.py::test_req_2_player_joins_with_code_and_nickname_without_account",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_2_join_requires_a_nickname": {
+      "id": "tests/test_game_service.py::test_req_2_join_requires_a_nickname",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_3_unknown_join_code_is_rejected_with_readable_error": {
+      "id": "tests/test_game_service.py::test_req_3_unknown_join_code_is_rejected_with_readable_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_3_closed_join_code_is_rejected_with_readable_error": {
+      "id": "tests/test_game_service.py::test_req_3_closed_join_code_is_rejected_with_readable_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_3_finished_join_code_is_rejected_with_readable_error": {
+      "id": "tests/test_game_service.py::test_req_3_finished_join_code_is_rejected_with_readable_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_4_duplicate_nickname_does_not_create_a_second_player": {
+      "id": "tests/test_game_service.py::test_req_4_duplicate_nickname_does_not_create_a_second_player",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_5_create_game_uses_the_selected_topics_word_list": {
+      "id": "tests/test_game_service.py::test_req_5_create_game_uses_the_selected_topics_word_list",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_5_unknown_topic_is_rejected_with_readable_error": {
+      "id": "tests/test_game_service.py::test_req_5_unknown_topic_is_rejected_with_readable_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_7_join_generates_5x5_card_with_free_centre_from_topic": {
+      "id": "tests/test_game_service.py::test_req_7_join_generates_5x5_card_with_free_centre_from_topic",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_8_join_card_has_no_duplicate_words": {
+      "id": "tests/test_game_service.py::test_req_8_join_card_has_no_duplicate_words",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_9_player_can_get_own_card_and_mark_a_square": {
+      "id": "tests/test_game_service.py::test_req_9_player_can_get_own_card_and_mark_a_square",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_marks_are_recorded_on_the_server": {
+      "id": "tests/test_game_service.py::test_req_10_marks_are_recorded_on_the_server",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_mark_for_word_not_on_card_is_rejected": {
+      "id": "tests/test_game_service.py::test_req_10_mark_for_word_not_on_card_is_rejected",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_mark_requires_a_joined_player": {
+      "id": "tests/test_game_service.py::test_req_10_mark_requires_a_joined_player",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_marking_the_same_word_twice_is_idempotent": {
+      "id": "tests/test_game_service.py::test_req_10_marking_the_same_word_twice_is_idempotent",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_repeated_mark_returns_the_unchanged_marks_state": {
+      "id": "tests/test_game_service.py::test_req_10_repeated_mark_returns_the_unchanged_marks_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_repeated_mark_does_not_lose_a_bingo": {
+      "id": "tests/test_game_service.py::test_req_10_repeated_mark_does_not_lose_a_bingo",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_10_and_req_25_only_unmark_removes_a_mark": {
+      "id": "tests/test_game_service.py::test_req_10_and_req_25_only_unmark_removes_a_mark",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_11_and_req_12_first_bingo_declares_winner_and_finishes_round": {
+      "id": "tests/test_game_service.py::test_req_11_and_req_12_first_bingo_declares_winner_and_finishes_round",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_11_free_centre_counts_for_a_column_bingo": {
+      "id": "tests/test_game_service.py::test_req_11_free_centre_counts_for_a_column_bingo",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_11_diagonal_bingo_is_verified": {
+      "id": "tests/test_game_service.py::test_req_11_diagonal_bingo_is_verified",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_12_bingo_ends_the_round_for_all_players": {
+      "id": "tests/test_game_service.py::test_req_12_bingo_ends_the_round_for_all_players",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_13_other_players_see_winner_in_poll_state": {
+      "id": "tests/test_game_service.py::test_req_13_other_players_see_winner_in_poll_state",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_14_leaderboard_lists_the_winning_player": {
+      "id": "tests/test_game_service.py::test_req_14_leaderboard_lists_the_winning_player",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_15_and_req_16_poll_response_is_a_single_complete_payload": {
+      "id": "tests/test_game_service.py::test_req_15_and_req_16_poll_response_is_a_single_complete_payload",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_15_poll_response_reflects_new_marks": {
+      "id": "tests/test_game_service.py::test_req_15_poll_response_reflects_new_marks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_19_state_is_only_in_memory": {
+      "id": "tests/test_game_service.py::test_req_19_state_is_only_in_memory",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_21_supports_200_players_in_one_game": {
+      "id": "tests/test_game_service.py::test_req_21_supports_200_players_in_one_game",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_21_supports_several_games_at_the_same_time": {
+      "id": "tests/test_game_service.py::test_req_21_supports_several_games_at_the_same_time",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_22_poll_request_answers_within_500_ms": {
+      "id": "tests/test_game_service.py::test_req_22_poll_request_answers_within_500_ms",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_23_close_game_requires_the_host_token": {
+      "id": "tests/test_game_service.py::test_req_23_close_game_requires_the_host_token",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_24_returning_player_gets_the_same_card_and_marks": {
+      "id": "tests/test_game_service.py::test_req_24_returning_player_gets_the_same_card_and_marks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_25_unmark_removes_a_mark_while_running": {
+      "id": "tests/test_game_service.py::test_req_25_unmark_removes_a_mark_while_running",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_game_service.py::test_req_25_unmark_is_rejected_after_a_bingo": {
+      "id": "tests/test_game_service.py::test_req_25_unmark_is_rejected_after_a_bingo",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_10_mark_is_idempotent": {
+      "id": "tests/test_player_session.py::test_req_10_mark_is_idempotent",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_10_repeated_mark_returns_the_unchanged_marks": {
+      "id": "tests/test_player_session.py::test_req_10_repeated_mark_returns_the_unchanged_marks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_10_repeated_mark_never_adds_a_second_copy": {
+      "id": "tests/test_player_session.py::test_req_10_repeated_mark_never_adds_a_second_copy",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_10_repeated_mark_cannot_lose_a_bingo": {
+      "id": "tests/test_player_session.py::test_req_10_repeated_mark_cannot_lose_a_bingo",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_10_mark_rejects_a_word_that_is_not_on_the_card": {
+      "id": "tests/test_player_session.py::test_req_10_mark_rejects_a_word_that_is_not_on_the_card",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_10_marks_are_recorded_per_player": {
+      "id": "tests/test_player_session.py::test_req_10_marks_are_recorded_per_player",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_25_unmark_removes_a_mark": {
+      "id": "tests/test_player_session.py::test_req_25_unmark_removes_a_mark",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_25_unmark_only_removes_the_given_word": {
+      "id": "tests/test_player_session.py::test_req_25_unmark_only_removes_the_given_word",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_25_unmark_of_an_unmarked_word_is_harmless": {
+      "id": "tests/test_player_session.py::test_req_25_unmark_of_an_unmarked_word_is_harmless",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_player_session.py::test_req_16_snapshot_contains_card_and_own_marks": {
+      "id": "tests/test_player_session.py::test_req_16_snapshot_contains_card_and_own_marks",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_6_serves_topics_as_json_read_from_files": {
+      "id": "tests/test_word_list_service.py::test_req_6_serves_topics_as_json_read_from_files",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_6_serves_per_topic_word_lists_as_json": {
+      "id": "tests/test_word_list_service.py::test_req_6_serves_per_topic_word_lists_as_json",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_6_malformed_json_files_are_ignored": {
+      "id": "tests/test_word_list_service.py::test_req_6_malformed_json_files_are_ignored",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_5_get_words_returns_the_selected_topics_list": {
+      "id": "tests/test_word_list_service.py::test_req_5_get_words_returns_the_selected_topics_list",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_5_unknown_topic_raises_readable_value_error": {
+      "id": "tests/test_word_list_service.py::test_req_5_unknown_topic_raises_readable_value_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_5_empty_topic_raises_value_error": {
+      "id": "tests/test_word_list_service.py::test_req_5_empty_topic_raises_value_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_5_topic_with_empty_word_list_raises_value_error": {
+      "id": "tests/test_word_list_service.py::test_req_5_topic_with_empty_word_list_raises_value_error",
+      "kind": "test",
+      "label": ""
+    },
+    "tests/test_word_list_service.py::test_req_20_word_list_service_requires_no_api_key": {
+      "id": "tests/test_word_list_service.py::test_req_20_word_list_service_requires_no_api_key",
+      "kind": "test",
+      "label": ""
     },
     "src/app/__init__.py": {
       "id": "src/app/__init__.py",
       "kind": "file",
       "label": ""
     },
-    "src/app/bingo_card.py": {
-      "id": "src/app/bingo_card.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/errors.py": {
-      "id": "src/app/errors.py",
+    "src/app/card.py": {
+      "id": "src/app/card.py",
       "kind": "file",
       "label": ""
     },
@@ -300,23 +600,8 @@
       "kind": "file",
       "label": ""
     },
-    "src/app/game_player.py": {
-      "id": "src/app/game_player.py",
-      "kind": "file",
-      "label": ""
-    },
     "src/app/game_service.py": {
       "id": "src/app/game_service.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/generators.py": {
-      "id": "src/app/generators.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/leaderboard.py": {
-      "id": "src/app/leaderboard.py",
       "kind": "file",
       "label": ""
     },
@@ -325,8 +610,23 @@
       "kind": "file",
       "label": ""
     },
-    "src/app/word_list_client.py": {
-      "id": "src/app/word_list_client.py",
+    "src/app/player_session.py": {
+      "id": "src/app/player_session.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static/app.js": {
+      "id": "src/app/static/app.js",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static/index.html": {
+      "id": "src/app/static/index.html",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/static/style.css": {
+      "id": "src/app/static/style.css",
       "kind": "file",
       "label": ""
     },
@@ -334,391 +634,26 @@
       "id": "src/app/word_list_service.py",
       "kind": "file",
       "label": ""
-    },
-    "tests/test_close_game.py::test_req_22_close_requires_the_host_token": {
-      "id": "tests/test_close_game.py::test_req_22_close_requires_the_host_token",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_close_game.py::test_req_22_valid_host_token_closes_the_game": {
-      "id": "tests/test_close_game.py::test_req_22_valid_host_token_closes_the_game",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_close_game.py::test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard": {
-      "id": "tests/test_close_game.py::test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_frontend.py::test_req_20_player_view_runs_in_a_browser": {
-      "id": "tests/test_frontend.py::test_req_20_player_view_runs_in_a_browser",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_frontend.py::test_req_21_host_view_creates_games_and_shows_state": {
-      "id": "tests/test_frontend.py::test_req_21_host_view_creates_games_and_shows_state",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_frontend.py::test_req_18_front_end_polls_at_most_once_per_second": {
-      "id": "tests/test_frontend.py::test_req_18_front_end_polls_at_most_once_per_second",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_frontend.py::test_req_12_marking_the_same_word_again_keeps_it_marked": {
-      "id": "tests/test_frontend.py::test_req_12_marking_the_same_word_again_keeps_it_marked",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_frontend.py::test_req_30_player_view_unmark_is_a_separate_explicit_action": {
-      "id": "tests/test_frontend.py::test_req_30_player_view_unmark_is_a_separate_explicit_action",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_1_create_game_without_an_account": {
-      "id": "tests/test_game_creation.py::test_req_1_create_game_without_an_account",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_1_unknown_topic_is_rejected": {
-      "id": "tests/test_game_creation.py::test_req_1_unknown_topic_is_rejected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_1_blank_topic_is_rejected": {
-      "id": "tests/test_game_creation.py::test_req_1_blank_topic_is_rejected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_2_join_code_is_unique_among_open_games": {
-      "id": "tests/test_game_creation.py::test_req_2_join_code_is_unique_among_open_games",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_2_host_token_authorises_host_actions": {
-      "id": "tests/test_game_creation.py::test_req_2_host_token_authorises_host_actions",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_5_words_come_from_the_selected_topic": {
-      "id": "tests/test_game_creation.py::test_req_5_words_come_from_the_selected_topic",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_5_unavailable_word_list_is_rejected": {
-      "id": "tests/test_game_creation.py::test_req_5_unavailable_word_list_is_rejected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_5_fewer_than_24_distinct_words_is_rejected": {
-      "id": "tests/test_game_creation.py::test_req_5_fewer_than_24_distinct_words_is_rejected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_game_creation.py::test_req_5_exactly_24_distinct_words_is_accepted": {
-      "id": "tests/test_game_creation.py::test_req_5_exactly_24_distinct_words_is_accepted",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_http_api.py::test_req_19_full_json_flow_over_http": {
-      "id": "tests/test_http_api.py::test_req_19_full_json_flow_over_http",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_http_api.py::test_req_19_http_error_mapping": {
-      "id": "tests/test_http_api.py::test_req_19_http_error_mapping",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_isolation.py::test_req_27_marks_and_bingos_do_not_leak_between_games": {
-      "id": "tests/test_isolation.py::test_req_27_marks_and_bingos_do_not_leak_between_games",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_isolation.py::test_req_27_players_are_only_visible_in_their_own_game": {
-      "id": "tests/test_isolation.py::test_req_27_players_are_only_visible_in_their_own_game",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_isolation.py::test_req_27_each_game_uses_the_words_of_its_own_topic": {
-      "id": "tests/test_isolation.py::test_req_27_each_game_uses_the_words_of_its_own_topic",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_isolation.py::test_req_27_closing_one_game_leaves_the_other_open": {
-      "id": "tests/test_isolation.py::test_req_27_closing_one_game_leaves_the_other_open",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_isolation.py::test_req_24_all_state_lives_in_memory_only": {
-      "id": "tests/test_isolation.py::test_req_24_all_state_lives_in_memory_only",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_isolation.py::test_req_24_the_package_uses_no_persistence_library": {
-      "id": "tests/test_isolation.py::test_req_24_the_package_uses_no_persistence_library",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_7_join_with_code_and_nickname": {
-      "id": "tests/test_join.py::test_req_7_join_with_code_and_nickname",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_3_join_code_lookup_is_case_insensitive": {
-      "id": "tests/test_join.py::test_req_3_join_code_lookup_is_case_insensitive",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_8_unknown_join_code_is_rejected": {
-      "id": "tests/test_join.py::test_req_8_unknown_join_code_is_rejected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_8_empty_nickname_is_rejected": {
-      "id": "tests/test_join.py::test_req_8_empty_nickname_is_rejected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_8_duplicate_nickname_is_rejected_case_insensitively": {
-      "id": "tests/test_join.py::test_req_8_duplicate_nickname_is_rejected_case_insensitively",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_8_closed_game_rejects_joins": {
-      "id": "tests/test_join.py::test_req_8_closed_game_rejects_joins",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_9_game_is_limited_to_200_players": {
-      "id": "tests/test_join.py::test_req_9_game_is_limited_to_200_players",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_10_card_is_5x5_with_24_distinct_words_and_free_centre": {
-      "id": "tests/test_join.py::test_req_10_card_is_5x5_with_24_distinct_words_and_free_centre",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_10_cards_are_randomised_per_player": {
-      "id": "tests/test_join.py::test_req_10_cards_are_randomised_per_player",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_11_centre_is_free_and_cannot_be_marked": {
-      "id": "tests/test_join.py::test_req_11_centre_is_free_and_cannot_be_marked",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_11_free_centre_counts_for_bingo": {
-      "id": "tests/test_join.py::test_req_11_free_centre_counts_for_bingo",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join.py::test_req_28_players_are_identified_by_code_and_nickname_only": {
-      "id": "tests/test_join.py::test_req_28_players_are_identified_by_code_and_nickname_only",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join_code.py::test_req_3_join_code_is_short_and_unambiguous": {
-      "id": "tests/test_join_code.py::test_req_3_join_code_is_short_and_unambiguous",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join_code.py::test_req_3_join_codes_do_not_repeat_among_open_games": {
-      "id": "tests/test_join_code.py::test_req_3_join_codes_do_not_repeat_among_open_games",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join_code.py::test_req_3_generator_avoids_the_codes_that_are_already_in_use": {
-      "id": "tests/test_join_code.py::test_req_3_generator_avoids_the_codes_that_are_already_in_use",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_join_code.py::test_req_3_generated_codes_are_accepted_case_insensitively_by_the_service": {
-      "id": "tests/test_join_code.py::test_req_3_generated_codes_are_accepted_case_insensitively_by_the_service",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_leaderboard.py::test_req_16_leaderboard_entry_shows_nickname_and_bingo_count": {
-      "id": "tests/test_leaderboard.py::test_req_16_leaderboard_entry_shows_nickname_and_bingo_count",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_leaderboard.py::test_req_16_players_are_ranked_by_bingo_count": {
-      "id": "tests/test_leaderboard.py::test_req_16_players_are_ranked_by_bingo_count",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_leaderboard.py::test_req_16_ties_are_broken_by_the_earlier_latest_bingo": {
-      "id": "tests/test_leaderboard.py::test_req_16_ties_are_broken_by_the_earlier_latest_bingo",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_leaderboard.py::test_req_16_leaderboard_ordering_rule": {
-      "id": "tests/test_leaderboard.py::test_req_16_leaderboard_ordering_rule",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_leaderboard.py::test_req_16_snapshot_exposes_player_count_and_leaderboard": {
-      "id": "tests/test_leaderboard.py::test_req_16_snapshot_exposes_player_count_and_leaderboard",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_12_mark_and_unmark_a_word": {
-      "id": "tests/test_mark_word.py::test_req_12_mark_and_unmark_a_word",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_12_marking_twice_keeps_a_single_mark": {
-      "id": "tests/test_mark_word.py::test_req_12_marking_twice_keeps_a_single_mark",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_12_marking_again_does_not_lose_a_bingo": {
-      "id": "tests/test_mark_word.py::test_req_12_marking_again_does_not_lose_a_bingo",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_13_rejects_extraneous_mark_without_changing_the_card": {
-      "id": "tests/test_mark_word.py::test_req_13_rejects_extraneous_mark_without_changing_the_card",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_13_rejects_a_word_from_another_players_card": {
-      "id": "tests/test_mark_word.py::test_req_13_rejects_a_word_from_another_players_card",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_13_rejects_marks_from_players_who_did_not_join": {
-      "id": "tests/test_mark_word.py::test_req_13_rejects_marks_from_players_who_did_not_join",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_13_rejects_empty_or_missing_words": {
-      "id": "tests/test_mark_word.py::test_req_13_rejects_empty_or_missing_words",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_14_completed_row_is_detected_by_the_server": {
-      "id": "tests/test_mark_word.py::test_req_14_completed_row_is_detected_by_the_server",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_14_incomplete_line_is_not_a_bingo": {
-      "id": "tests/test_mark_word.py::test_req_14_incomplete_line_is_not_a_bingo",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_14_completed_column_is_detected": {
-      "id": "tests/test_mark_word.py::test_req_14_completed_column_is_detected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_14_completed_diagonals_are_detected": {
-      "id": "tests/test_mark_word.py::test_req_14_completed_diagonals_are_detected",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_15_bingos_accumulate_for_one_player": {
-      "id": "tests/test_mark_word.py::test_req_15_bingos_accumulate_for_one_player",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_15_the_same_line_is_only_counted_once": {
-      "id": "tests/test_mark_word.py::test_req_15_the_same_line_is_only_counted_once",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_mark_word.py::test_req_17_leaderboard_updates_as_soon_as_the_mark_is_accepted": {
-      "id": "tests/test_mark_word.py::test_req_17_leaderboard_updates_as_soon_as_the_mark_is_accepted",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_package_constraints.py::test_req_6_no_external_or_llm_services_are_called": {
-      "id": "tests/test_package_constraints.py::test_req_6_no_external_or_llm_services_are_called",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_package_constraints.py::test_req_25_package_uses_only_the_standard_library": {
-      "id": "tests/test_package_constraints.py::test_req_25_package_uses_only_the_standard_library",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_scale.py::test_req_26_200_players_join_one_game_concurrently": {
-      "id": "tests/test_scale.py::test_req_26_200_players_join_one_game_concurrently",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_scale.py::test_req_26_five_games_run_at_the_same_time": {
-      "id": "tests/test_scale.py::test_req_26_five_games_run_at_the_same_time",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_scale.py::test_req_26_concurrent_marks_do_not_double_count_a_bingo": {
-      "id": "tests/test_scale.py::test_req_26_concurrent_marks_do_not_double_count_a_bingo",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_4_topics_are_listed_from_the_json_files": {
-      "id": "tests/test_word_lists.py::test_req_4_topics_are_listed_from_the_json_files",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_4_words_are_served_per_topic": {
-      "id": "tests/test_word_lists.py::test_req_4_words_are_served_per_topic",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_4_unknown_topic_raises_a_word_list_error": {
-      "id": "tests/test_word_lists.py::test_req_4_unknown_topic_raises_a_word_list_error",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_4_word_list_service_exposes_topics_and_words": {
-      "id": "tests/test_word_lists.py::test_req_4_word_list_service_exposes_topics_and_words",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_4_load_topic_reads_and_validates_json_files": {
-      "id": "tests/test_word_lists.py::test_req_4_load_topic_reads_and_validates_json_files",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_5_game_creation_uses_the_local_json_word_list": {
-      "id": "tests/test_word_lists.py::test_req_5_game_creation_uses_the_local_json_word_list",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_5_game_creation_rejects_a_short_local_word_list": {
-      "id": "tests/test_word_lists.py::test_req_5_game_creation_rejects_a_short_local_word_list",
-      "kind": "test",
-      "label": ""
-    },
-    "tests/test_word_lists.py::test_req_6_words_come_only_from_local_files": {
-      "id": "tests/test_word_lists.py::test_req_6_words_come_only_from_local_files",
-      "kind": "test",
-      "label": ""
     }
   },
   "links": [
     {
       "source": "TICKET-1",
-      "target": "REQ-12",
+      "target": "REQ-9",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "REQ-10",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "REQ-25",
       "relation": "changes"
     },
     {
       "source": "REQ-1",
-      "target": "UC-1",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "UC-1",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-3",
       "target": "UC-1",
       "relation": "realized_by"
     },
@@ -728,22 +663,7 @@
       "relation": "realized_by"
     },
     {
-      "source": "REQ-6",
-      "target": "UC-1",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-19",
-      "target": "UC-1",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-22",
-      "target": "UC-1",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-28",
+      "source": "REQ-23",
       "target": "UC-1",
       "relation": "realized_by"
     },
@@ -753,17 +673,22 @@
       "relation": "shown_in"
     },
     {
+      "source": "REQ-2",
+      "target": "UC-2",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "UC-2",
+      "relation": "realized_by"
+    },
+    {
       "source": "REQ-4",
       "target": "UC-2",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-6",
-      "target": "UC-2",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-19",
+      "source": "REQ-24",
       "target": "UC-2",
       "relation": "realized_by"
     },
@@ -773,37 +698,7 @@
       "relation": "shown_in"
     },
     {
-      "source": "REQ-7",
-      "target": "UC-3",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "UC-3",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-9",
-      "target": "UC-3",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-10",
-      "target": "UC-3",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "UC-3",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-19",
-      "target": "UC-3",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-28",
+      "source": "REQ-6",
       "target": "UC-3",
       "relation": "realized_by"
     },
@@ -813,47 +708,22 @@
       "relation": "shown_in"
     },
     {
-      "source": "REQ-12",
+      "source": "REQ-7",
       "target": "UC-4",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-13",
+      "source": "REQ-8",
       "target": "UC-4",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-14",
-      "target": "UC-4",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-15",
+      "source": "REQ-9",
       "target": "UC-4",
       "relation": "realized_by"
     },
     {
       "source": "REQ-17",
-      "target": "UC-4",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-19",
-      "target": "UC-4",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "UC-4",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-29",
-      "target": "UC-4",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-30",
       "target": "UC-4",
       "relation": "realized_by"
     },
@@ -863,42 +733,22 @@
       "relation": "shown_in"
     },
     {
-      "source": "REQ-16",
+      "source": "REQ-9",
       "target": "UC-5",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-17",
+      "source": "REQ-10",
       "target": "UC-5",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-18",
+      "source": "REQ-12",
       "target": "UC-5",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-19",
-      "target": "UC-5",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "UC-5",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-21",
-      "target": "UC-5",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "UC-5",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-30",
+      "source": "REQ-25",
       "target": "UC-5",
       "relation": "realized_by"
     },
@@ -908,12 +758,17 @@
       "relation": "shown_in"
     },
     {
-      "source": "REQ-22",
+      "source": "REQ-11",
       "target": "UC-6",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-23",
+      "source": "REQ-12",
+      "target": "UC-6",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-13",
       "target": "UC-6",
       "relation": "realized_by"
     },
@@ -923,37 +778,57 @@
       "relation": "shown_in"
     },
     {
+      "source": "REQ-13",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "UC-7",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-7",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-23",
+      "target": "UC-8",
+      "relation": "realized_by"
+    },
+    {
+      "source": "UC-8",
+      "target": "DIAG-use_cases",
+      "relation": "shown_in"
+    },
+    {
       "source": "REQ-1",
       "target": "CLS-GameService",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-2",
+      "source": "REQ-3",
       "target": "CLS-GameService",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-5",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-7",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-9",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-12",
+      "source": "REQ-10",
       "target": "CLS-GameService",
       "relation": "realized_by"
     },
@@ -963,12 +838,7 @@
       "relation": "realized_by"
     },
     {
-      "source": "REQ-14",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-17",
+      "source": "REQ-16",
       "target": "CLS-GameService",
       "relation": "realized_by"
     },
@@ -983,6 +853,11 @@
       "relation": "realized_by"
     },
     {
+      "source": "REQ-21",
+      "target": "CLS-GameService",
+      "relation": "realized_by"
+    },
+    {
       "source": "REQ-22",
       "target": "CLS-GameService",
       "relation": "realized_by"
@@ -993,48 +868,13 @@
       "relation": "realized_by"
     },
     {
-      "source": "REQ-24",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-25",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-26",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-29",
-      "target": "CLS-GameService",
-      "relation": "realized_by"
-    },
-    {
       "source": "CLS-GameService",
       "target": "DIAG-classes",
       "relation": "shown_in"
     },
     {
       "source": "CLS-GameService",
-      "target": "DIAG-seq_create_game",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-GameService",
-      "target": "DIAG-seq_browse_topics",
+      "target": "DIAG-seq_open_game",
       "relation": "shown_in"
     },
     {
@@ -1049,7 +889,12 @@
     },
     {
       "source": "CLS-GameService",
-      "target": "DIAG-seq_view_state",
+      "target": "DIAG-seq_unmark_word",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-GameService",
+      "target": "DIAG-seq_poll_state",
       "relation": "shown_in"
     },
     {
@@ -1058,62 +903,32 @@
       "relation": "shown_in"
     },
     {
+      "source": "CLS-GameService",
+      "target": "DIAG-components",
+      "relation": "shown_in"
+    },
+    {
       "source": "REQ-2",
       "target": "CLS-Game",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-5",
+      "source": "REQ-4",
       "target": "CLS-Game",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-8",
+      "source": "REQ-12",
       "target": "CLS-Game",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-9",
+      "source": "REQ-14",
       "target": "CLS-Game",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-10",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-22",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-23",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-24",
-      "target": "CLS-Game",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-27",
+      "source": "REQ-19",
       "target": "CLS-Game",
       "relation": "realized_by"
     },
@@ -1124,7 +939,7 @@
     },
     {
       "source": "CLS-Game",
-      "target": "DIAG-seq_create_game",
+      "target": "DIAG-seq_open_game",
       "relation": "shown_in"
     },
     {
@@ -1139,7 +954,12 @@
     },
     {
       "source": "CLS-Game",
-      "target": "DIAG-seq_view_state",
+      "target": "DIAG-seq_unmark_word",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Game",
+      "target": "DIAG-seq_poll_state",
       "relation": "shown_in"
     },
     {
@@ -1153,252 +973,467 @@
       "relation": "shown_in"
     },
     {
-      "source": "REQ-8",
-      "target": "CLS-GamePlayer",
+      "source": "REQ-9",
+      "target": "CLS-PlayerSession",
       "relation": "realized_by"
     },
     {
       "source": "REQ-10",
-      "target": "CLS-GamePlayer",
+      "target": "CLS-PlayerSession",
       "relation": "realized_by"
     },
     {
-      "source": "REQ-15",
-      "target": "CLS-GamePlayer",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "CLS-GamePlayer",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-17",
-      "target": "CLS-GamePlayer",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "CLS-GamePlayer",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-GamePlayer",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-GamePlayer",
-      "target": "DIAG-seq_mark_word",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-10",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-12",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "CLS-BingoCard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-BingoCard",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-BingoCard",
-      "target": "DIAG-seq_join_game",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-BingoCard",
-      "target": "DIAG-seq_mark_word",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-BingoCard",
-      "target": "DIAG-seq_view_state",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-14",
-      "target": "CLS-Bingo",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "CLS-Bingo",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "CLS-Bingo",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-Bingo",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-16",
-      "target": "CLS-Leaderboard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-17",
-      "target": "CLS-Leaderboard",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-Leaderboard",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-Leaderboard",
-      "target": "DIAG-seq_join_game",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-Leaderboard",
-      "target": "DIAG-seq_mark_word",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-Leaderboard",
-      "target": "DIAG-seq_view_state",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-16",
-      "target": "CLS-LeaderboardEntry",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-LeaderboardEntry",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-2",
-      "target": "CLS-JoinCodeGenerator",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "CLS-JoinCodeGenerator",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-JoinCodeGenerator",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-JoinCodeGenerator",
-      "target": "DIAG-seq_create_game",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-2",
-      "target": "CLS-HostTokenGenerator",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "CLS-HostTokenGenerator",
-      "relation": "realized_by"
-    },
-    {
-      "source": "CLS-HostTokenGenerator",
-      "target": "DIAG-classes",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-HostTokenGenerator",
-      "target": "DIAG-seq_create_game",
-      "relation": "shown_in"
-    },
-    {
-      "source": "REQ-4",
-      "target": "CLS-WordListClient",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "CLS-WordListClient",
-      "relation": "realized_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "CLS-WordListClient",
+      "source": "REQ-24",
+      "target": "CLS-PlayerSession",
       "relation": "realized_by"
     },
     {
       "source": "REQ-25",
-      "target": "CLS-WordListClient",
+      "target": "CLS-PlayerSession",
       "relation": "realized_by"
     },
     {
-      "source": "CLS-WordListClient",
+      "source": "CLS-PlayerSession",
       "target": "DIAG-classes",
       "relation": "shown_in"
     },
     {
-      "source": "CLS-WordListClient",
-      "target": "DIAG-seq_create_game",
+      "source": "CLS-PlayerSession",
+      "target": "DIAG-seq_join_game",
       "relation": "shown_in"
     },
     {
-      "source": "CLS-WordListClient",
-      "target": "DIAG-seq_browse_topics",
+      "source": "CLS-PlayerSession",
+      "target": "DIAG-seq_mark_word",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-PlayerSession",
+      "target": "DIAG-seq_unmark_word",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-PlayerSession",
+      "target": "DIAG-seq_poll_state",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-7",
+      "target": "CLS-Card",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "CLS-Card",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "CLS-Card",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-Card",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Card",
+      "target": "DIAG-seq_join_game",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-Card",
+      "target": "DIAG-seq_mark_word",
+      "relation": "shown_in"
+    },
+    {
+      "source": "REQ-5",
+      "target": "CLS-WordListService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "CLS-WordListService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "CLS-WordListService",
+      "relation": "realized_by"
+    },
+    {
+      "source": "CLS-WordListService",
+      "target": "DIAG-classes",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-WordListService",
+      "target": "DIAG-seq_open_game",
+      "relation": "shown_in"
+    },
+    {
+      "source": "CLS-WordListService",
+      "target": "DIAG-components",
       "relation": "shown_in"
     },
     {
       "source": "TICKET-1",
-      "target": "UC-4",
+      "target": "UC-5",
       "relation": "changes"
     },
     {
       "source": "TICKET-1",
-      "target": "CLS-BingoCard",
+      "target": "CLS-PlayerSession",
       "relation": "changes"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_card.py::test_req_7_card_build_creates_5x5_card_with_free_centre",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_card.py::test_req_7_contains_word_but_not_free_centre",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_card.py::test_req_8_card_has_no_duplicate_words",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_card.py::test_req_8_card_build_deduplicates_input_words",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_card.py::test_req_11_every_full_row_column_and_diagonal_is_a_bingo",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_card.py::test_req_11_free_centre_counts_as_marked",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_card.py::test_req_11_incomplete_line_is_not_a_bingo",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_frontend_static.py::test_req_17_frontend_is_html_and_javascript_mobile_web_app",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_frontend_static.py::test_req_17_static_web_assets_are_served_with_web_content_types",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_frontend_static.py::test_req_9_second_tap_on_a_marked_square_does_not_remove_the_mark",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_frontend_static.py::test_req_25_frontend_has_an_explicit_unmark_action",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_game.py::test_req_23_verify_host_token",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_game.py::test_req_12_record_bingo_declares_winner_and_finishes_round",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_game.py::test_req_14_leaderboard_lists_bingos_in_verification_order",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_game.py::test_req_14_leaderboard_does_not_list_same_player_twice",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_game.py::test_req_24_find_player_is_case_insensitive_and_returns_same_session",
+      "relation": "verified_by"
     },
     {
       "source": "REQ-1",
-      "target": "src/app/__init__.py",
-      "relation": "implemented_in"
+      "target": "tests/test_game_service.py::test_req_1_host_opens_game_and_receives_join_code",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_game_service.py::test_req_2_player_joins_with_code_and_nickname_without_account",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_game_service.py::test_req_2_join_requires_a_nickname",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_game_service.py::test_req_3_unknown_join_code_is_rejected_with_readable_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_game_service.py::test_req_3_closed_join_code_is_rejected_with_readable_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_game_service.py::test_req_3_finished_join_code_is_rejected_with_readable_error",
+      "relation": "verified_by"
     },
     {
       "source": "REQ-4",
+      "target": "tests/test_game_service.py::test_req_4_duplicate_nickname_does_not_create_a_second_player",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_game_service.py::test_req_5_create_game_uses_the_selected_topics_word_list",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_game_service.py::test_req_5_unknown_topic_is_rejected_with_readable_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_game_service.py::test_req_7_join_generates_5x5_card_with_free_centre_from_topic",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_game_service.py::test_req_8_join_card_has_no_duplicate_words",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_game_service.py::test_req_9_player_can_get_own_card_and_mark_a_square",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_marks_are_recorded_on_the_server",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_mark_for_word_not_on_card_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_mark_requires_a_joined_player",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_marking_the_same_word_twice_is_idempotent",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_repeated_mark_returns_the_unchanged_marks_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_repeated_mark_does_not_lose_a_bingo",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_game_service.py::test_req_10_and_req_25_only_unmark_removes_a_mark",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_game_service.py::test_req_11_and_req_12_first_bingo_declares_winner_and_finishes_round",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_game_service.py::test_req_11_free_centre_counts_for_a_column_bingo",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_game_service.py::test_req_11_diagonal_bingo_is_verified",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_game_service.py::test_req_12_bingo_ends_the_round_for_all_players",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_game_service.py::test_req_13_other_players_see_winner_in_poll_state",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_game_service.py::test_req_14_leaderboard_lists_the_winning_player",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_game_service.py::test_req_15_and_req_16_poll_response_is_a_single_complete_payload",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_game_service.py::test_req_15_poll_response_reflects_new_marks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_game_service.py::test_req_19_state_is_only_in_memory",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_game_service.py::test_req_21_supports_200_players_in_one_game",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_game_service.py::test_req_21_supports_several_games_at_the_same_time",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_game_service.py::test_req_22_poll_request_answers_within_500_ms",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_game_service.py::test_req_23_close_game_requires_the_host_token",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_game_service.py::test_req_24_returning_player_gets_the_same_card_and_marks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_game_service.py::test_req_25_unmark_removes_a_mark_while_running",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_game_service.py::test_req_25_unmark_is_rejected_after_a_bingo",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_player_session.py::test_req_10_mark_is_idempotent",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_player_session.py::test_req_10_repeated_mark_returns_the_unchanged_marks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_player_session.py::test_req_10_repeated_mark_never_adds_a_second_copy",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_player_session.py::test_req_10_repeated_mark_cannot_lose_a_bingo",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_player_session.py::test_req_10_mark_rejects_a_word_that_is_not_on_the_card",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_player_session.py::test_req_10_marks_are_recorded_per_player",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_player_session.py::test_req_25_unmark_removes_a_mark",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_player_session.py::test_req_25_unmark_only_removes_the_given_word",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_player_session.py::test_req_25_unmark_of_an_unmarked_word_is_harmless",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "tests/test_player_session.py::test_req_16_snapshot_contains_card_and_own_marks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_word_list_service.py::test_req_6_serves_topics_as_json_read_from_files",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_word_list_service.py::test_req_6_serves_per_topic_word_lists_as_json",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_word_list_service.py::test_req_6_malformed_json_files_are_ignored",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_word_list_service.py::test_req_5_get_words_returns_the_selected_topics_list",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_word_list_service.py::test_req_5_unknown_topic_raises_readable_value_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_word_list_service.py::test_req_5_empty_topic_raises_value_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_word_list_service.py::test_req_5_topic_with_empty_word_list_raises_value_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_word_list_service.py::test_req_20_word_list_service_requires_no_api_key",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
       "target": "src/app/__init__.py",
       "relation": "implemented_in"
     },
@@ -1408,63 +1443,23 @@
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-25",
-      "target": "src/app/__init__.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-10",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-11",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-12",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-13",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-14",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-15",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-27",
-      "target": "src/app/bingo_card.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-5",
-      "target": "src/app/errors.py",
+      "source": "REQ-7",
+      "target": "src/app/card.py",
       "relation": "implemented_in"
     },
     {
       "source": "REQ-8",
-      "target": "src/app/errors.py",
+      "target": "src/app/card.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-13",
-      "target": "src/app/errors.py",
+      "source": "REQ-11",
+      "target": "src/app/card.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-22",
-      "target": "src/app/errors.py",
+      "source": "CLS-Card",
+      "target": "src/app/card.py",
       "relation": "implemented_in"
     },
     {
@@ -1473,88 +1468,28 @@
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-5",
+      "source": "REQ-4",
       "target": "src/app/game.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-8",
+      "source": "REQ-12",
       "target": "src/app/game.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-9",
+      "source": "REQ-14",
       "target": "src/app/game.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-10",
+      "source": "REQ-19",
       "target": "src/app/game.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-13",
+      "source": "CLS-Game",
       "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-15",
-      "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-16",
-      "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-22",
-      "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-23",
-      "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-24",
-      "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-27",
-      "target": "src/app/game.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-8",
-      "target": "src/app/game_player.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-10",
-      "target": "src/app/game_player.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-15",
-      "target": "src/app/game_player.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-16",
-      "target": "src/app/game_player.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-17",
-      "target": "src/app/game_player.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-28",
-      "target": "src/app/game_player.py",
       "relation": "implemented_in"
     },
     {
@@ -1563,32 +1498,12 @@
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-2",
+      "source": "REQ-3",
       "target": "src/app/game_service.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-5",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-7",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-8",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-9",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-12",
+      "source": "REQ-10",
       "target": "src/app/game_service.py",
       "relation": "implemented_in"
     },
@@ -1598,12 +1513,7 @@
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-14",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-17",
+      "source": "REQ-16",
       "target": "src/app/game_service.py",
       "relation": "implemented_in"
     },
@@ -1618,6 +1528,11 @@
       "relation": "implemented_in"
     },
     {
+      "source": "REQ-21",
+      "target": "src/app/game_service.py",
+      "relation": "implemented_in"
+    },
+    {
       "source": "REQ-22",
       "target": "src/app/game_service.py",
       "relation": "implemented_in"
@@ -1628,494 +1543,169 @@
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-24",
+      "source": "CLS-GameService",
       "target": "src/app/game_service.py",
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-25",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-26",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-27",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-28",
-      "target": "src/app/game_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-2",
-      "target": "src/app/generators.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-3",
-      "target": "src/app/generators.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-28",
-      "target": "src/app/generators.py",
+      "source": "REQ-15",
+      "target": "src/app/main.py",
       "relation": "implemented_in"
     },
     {
       "source": "REQ-16",
-      "target": "src/app/leaderboard.py",
+      "target": "src/app/main.py",
       "relation": "implemented_in"
     },
     {
       "source": "REQ-17",
-      "target": "src/app/leaderboard.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-1",
       "target": "src/app/main.py",
       "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-4",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-19",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-20",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-21",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-25",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-26",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-29",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-4",
-      "target": "src/app/word_list_client.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-5",
-      "target": "src/app/word_list_client.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-6",
-      "target": "src/app/word_list_client.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-25",
-      "target": "src/app/word_list_client.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-4",
-      "target": "src/app/word_list_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-6",
-      "target": "src/app/word_list_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-25",
-      "target": "src/app/word_list_service.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-22",
-      "target": "tests/test_close_game.py::test_req_22_close_requires_the_host_token",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-22",
-      "target": "tests/test_close_game.py::test_req_22_valid_host_token_closes_the_game",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-23",
-      "target": "tests/test_close_game.py::test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_frontend.py::test_req_20_player_view_runs_in_a_browser",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-21",
-      "target": "tests/test_frontend.py::test_req_21_host_view_creates_games_and_shows_state",
-      "relation": "verified_by"
     },
     {
       "source": "REQ-18",
-      "target": "tests/test_frontend.py::test_req_18_front_end_polls_at_most_once_per_second",
-      "relation": "verified_by"
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-12",
-      "target": "tests/test_frontend.py::test_req_12_marking_the_same_word_again_keeps_it_marked",
-      "relation": "verified_by"
+      "source": "REQ-21",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-30",
-      "target": "tests/test_frontend.py::test_req_30_player_view_unmark_is_a_separate_explicit_action",
-      "relation": "verified_by"
+      "source": "REQ-22",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-1",
-      "target": "tests/test_game_creation.py::test_req_1_create_game_without_an_account",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-1",
-      "target": "tests/test_game_creation.py::test_req_1_unknown_topic_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-1",
-      "target": "tests/test_game_creation.py::test_req_1_blank_topic_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_game_creation.py::test_req_2_join_code_is_unique_among_open_games",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_game_creation.py::test_req_2_host_token_authorises_host_actions",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_game_creation.py::test_req_5_words_come_from_the_selected_topic",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_game_creation.py::test_req_5_unavailable_word_list_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_game_creation.py::test_req_5_fewer_than_24_distinct_words_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_game_creation.py::test_req_5_exactly_24_distinct_words_is_accepted",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-19",
-      "target": "tests/test_http_api.py::test_req_19_full_json_flow_over_http",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-19",
-      "target": "tests/test_http_api.py::test_req_19_http_error_mapping",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_isolation.py::test_req_27_marks_and_bingos_do_not_leak_between_games",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_isolation.py::test_req_27_players_are_only_visible_in_their_own_game",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_isolation.py::test_req_27_each_game_uses_the_words_of_its_own_topic",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_isolation.py::test_req_27_closing_one_game_leaves_the_other_open",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-24",
-      "target": "tests/test_isolation.py::test_req_24_all_state_lives_in_memory_only",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-24",
-      "target": "tests/test_isolation.py::test_req_24_the_package_uses_no_persistence_library",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-7",
-      "target": "tests/test_join.py::test_req_7_join_with_code_and_nickname",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_join.py::test_req_3_join_code_lookup_is_case_insensitive",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_join.py::test_req_8_unknown_join_code_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_join.py::test_req_8_empty_nickname_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_join.py::test_req_8_duplicate_nickname_is_rejected_case_insensitively",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_join.py::test_req_8_closed_game_rejects_joins",
-      "relation": "verified_by"
+      "source": "CLS-GameService",
+      "target": "src/app/main.py",
+      "relation": "implemented_in"
     },
     {
       "source": "REQ-9",
-      "target": "tests/test_join.py::test_req_9_game_is_limited_to_200_players",
-      "relation": "verified_by"
+      "target": "src/app/player_session.py",
+      "relation": "implemented_in"
     },
     {
       "source": "REQ-10",
-      "target": "tests/test_join.py::test_req_10_card_is_5x5_with_24_distinct_words_and_free_centre",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-10",
-      "target": "tests/test_join.py::test_req_10_cards_are_randomised_per_player",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_join.py::test_req_11_centre_is_free_and_cannot_be_marked",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_join.py::test_req_11_free_centre_counts_for_bingo",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "tests/test_join.py::test_req_28_players_are_identified_by_code_and_nickname_only",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_join_code.py::test_req_3_join_code_is_short_and_unambiguous",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_join_code.py::test_req_3_join_codes_do_not_repeat_among_open_games",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_join_code.py::test_req_3_generator_avoids_the_codes_that_are_already_in_use",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_join_code.py::test_req_3_generated_codes_are_accepted_case_insensitively_by_the_service",
-      "relation": "verified_by"
+      "target": "src/app/player_session.py",
+      "relation": "implemented_in"
     },
     {
       "source": "REQ-16",
-      "target": "tests/test_leaderboard.py::test_req_16_leaderboard_entry_shows_nickname_and_bingo_count",
-      "relation": "verified_by"
+      "target": "src/app/player_session.py",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-16",
-      "target": "tests/test_leaderboard.py::test_req_16_players_are_ranked_by_bingo_count",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "tests/test_leaderboard.py::test_req_16_ties_are_broken_by_the_earlier_latest_bingo",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "tests/test_leaderboard.py::test_req_16_leaderboard_ordering_rule",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "tests/test_leaderboard.py::test_req_16_snapshot_exposes_player_count_and_leaderboard",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-12",
-      "target": "tests/test_mark_word.py::test_req_12_mark_and_unmark_a_word",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-12",
-      "target": "tests/test_mark_word.py::test_req_12_marking_twice_keeps_a_single_mark",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-12",
-      "target": "tests/test_mark_word.py::test_req_12_marking_again_does_not_lose_a_bingo",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_mark_word.py::test_req_13_rejects_extraneous_mark_without_changing_the_card",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_mark_word.py::test_req_13_rejects_a_word_from_another_players_card",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_mark_word.py::test_req_13_rejects_marks_from_players_who_did_not_join",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_mark_word.py::test_req_13_rejects_empty_or_missing_words",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "tests/test_mark_word.py::test_req_14_completed_row_is_detected_by_the_server",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "tests/test_mark_word.py::test_req_14_incomplete_line_is_not_a_bingo",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "tests/test_mark_word.py::test_req_14_completed_column_is_detected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "tests/test_mark_word.py::test_req_14_completed_diagonals_are_detected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "tests/test_mark_word.py::test_req_15_bingos_accumulate_for_one_player",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "tests/test_mark_word.py::test_req_15_the_same_line_is_only_counted_once",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-17",
-      "target": "tests/test_mark_word.py::test_req_17_leaderboard_updates_as_soon_as_the_mark_is_accepted",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_package_constraints.py::test_req_6_no_external_or_llm_services_are_called",
-      "relation": "verified_by"
+      "source": "REQ-24",
+      "target": "src/app/player_session.py",
+      "relation": "implemented_in"
     },
     {
       "source": "REQ-25",
-      "target": "tests/test_package_constraints.py::test_req_25_package_uses_only_the_standard_library",
-      "relation": "verified_by"
+      "target": "src/app/player_session.py",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-26",
-      "target": "tests/test_scale.py::test_req_26_200_players_join_one_game_concurrently",
-      "relation": "verified_by"
+      "source": "CLS-PlayerSession",
+      "target": "src/app/player_session.py",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-26",
-      "target": "tests/test_scale.py::test_req_26_five_games_run_at_the_same_time",
-      "relation": "verified_by"
+      "source": "REQ-9",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-26",
-      "target": "tests/test_scale.py::test_req_26_concurrent_marks_do_not_double_count_a_bingo",
-      "relation": "verified_by"
+      "source": "REQ-10",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-4",
-      "target": "tests/test_word_lists.py::test_req_4_topics_are_listed_from_the_json_files",
-      "relation": "verified_by"
+      "source": "REQ-15",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-4",
-      "target": "tests/test_word_lists.py::test_req_4_words_are_served_per_topic",
-      "relation": "verified_by"
+      "source": "REQ-16",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-4",
-      "target": "tests/test_word_lists.py::test_req_4_unknown_topic_raises_a_word_list_error",
-      "relation": "verified_by"
+      "source": "REQ-17",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-4",
-      "target": "tests/test_word_lists.py::test_req_4_word_list_service_exposes_topics_and_words",
-      "relation": "verified_by"
+      "source": "REQ-25",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
     },
     {
-      "source": "REQ-4",
-      "target": "tests/test_word_lists.py::test_req_4_load_topic_reads_and_validates_json_files",
-      "relation": "verified_by"
+      "source": "CLS-GameService",
+      "target": "src/app/static/app.js",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "src/app/static/index.html",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-15",
+      "target": "src/app/static/index.html",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "src/app/static/index.html",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-25",
+      "target": "src/app/static/index.html",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-9",
+      "target": "src/app/static/style.css",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-17",
+      "target": "src/app/static/style.css",
+      "relation": "implemented_in"
     },
     {
       "source": "REQ-5",
-      "target": "tests/test_word_lists.py::test_req_5_game_creation_uses_the_local_json_word_list",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_word_lists.py::test_req_5_game_creation_rejects_a_short_local_word_list",
-      "relation": "verified_by"
+      "target": "src/app/word_list_service.py",
+      "relation": "implemented_in"
     },
     {
       "source": "REQ-6",
-      "target": "tests/test_word_lists.py::test_req_6_words_come_only_from_local_files",
-      "relation": "verified_by"
+      "target": "src/app/word_list_service.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-20",
+      "target": "src/app/word_list_service.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "CLS-WordListService",
+      "target": "src/app/word_list_service.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/player_session.py",
+      "relation": "changes"
+    },
+    {
+      "source": "TICKET-1",
+      "target": "src/app/game_service.py",
+      "relation": "changes"
     }
   ]
 }

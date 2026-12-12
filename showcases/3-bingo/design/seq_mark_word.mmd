@@ -2,36 +2,38 @@ sequenceDiagram
   actor Player
   participant GameService
   participant Game
-  participant BingoCard
-  participant GamePlayer
-  participant Leaderboard
-
-  Note over Player: activating a cell always sends marked true
-  Note over Player: unmarking uses a separate explicit control that sends marked false
-  Player->>GameService: mark_word(join_code, nickname, word, marked)
-  alt join code unknown
-    GameService-->>Player: explanatory error
-  else known game
-    GameService->>Game: mark_word(nickname, word, marked, now)
-    alt word not on the player card or player not in this game
-      Game-->>GameService: explanatory error
-      GameService-->>Player: explanatory error
-    else accepted
-      alt marked is true
-        Game->>BingoCard: mark(word)
-        Note over BingoCard: an already marked word stays marked, repeated marks are no-ops
-      else marked is false
-        Game->>BingoCard: unmark(word)
+  participant PlayerSession
+  participant Card
+  Player->>GameService: mark_word(join_code, nickname, word)
+  GameService->>Game: find_player(nickname)
+  Game-->>GameService: session
+  GameService->>Game: is_running()
+  Game-->>GameService: true or false
+  alt round already finished or closed
+    GameService-->>Player: readable error message
+  else round running
+    GameService->>PlayerSession: mark(word)
+    PlayerSession->>Card: contains(word)
+    Card-->>PlayerSession: true or false
+    alt word not on card
+      PlayerSession-->>GameService: false
+      GameService-->>Player: readable error message
+    else word on card
+      alt word already marked
+        PlayerSession-->>GameService: marks unchanged, no error
+      else word not yet marked
+        PlayerSession-->>GameService: marks with the added mark
       end
-      Game->>BingoCard: evaluate_bingos(now)
-      BingoCard-->>Game: new_bingos
-      opt new bingos
-        Game->>GamePlayer: record_bingos(new_bingos)
-        GamePlayer-->>Game: updated bingo count
-        Game->>Leaderboard: update(players)
-        Leaderboard-->>Game: ok
+      GameService->>Game: check_bingo(session)
+      Game->>Card: is_bingo(marks)
+      Card-->>Game: completed row, column or diagonal
+      Game-->>GameService: true or false
+      alt bingo
+        GameService->>Game: record_bingo(session)
+        Game-->>GameService: winner, leaderboard and status finished
+        GameService-->>Player: state with winner
+      else no bingo
+        GameService-->>Player: unchanged or updated marks
       end
-      Game-->>GameService: updated card and leaderboard
-      GameService-->>Player: updated state
     end
   end

@@ -15,6 +15,7 @@ from aise.agents.design import DesignElement, DesignResult, Diagram
 from aise.agents.maintenance import ArtefactChange, ImpactAnalysis
 from aise.agents.requirements import RequirementItem, RequirementsResult
 from aise.agents.reviewer import DesignReview, Finding
+from aise.agents import maintenance, tester
 from aise.agents.tester import FailureAnalysis, TestFile, TestSuite
 from aise.config import Settings
 from aise.orchestrator import HAND_EDIT, QUICK, Orchestrator, Phase, _check_summary
@@ -275,6 +276,42 @@ def test_ticket_log_says_when_the_design_did_not_change(designed, script):
     assert "design NOT changed" in designed.ws.read("tickets/TICKET-1.md")
 
 
+
+def test_ticket_log_says_when_a_new_requirement_was_not_written(designed, script):
+    designed.goto(Phase.MAINTENANCE)
+    script.add("MaintenanceAgent", ImpactAnalysis(
+        kind="new_requirement", summary="Swap chores.", questions=[], message="Ready.",
+        changes=[ArtefactChange(artefact="requirements", ids=["REQ-2"], description="Add the swap requirement")]))
+    designed.send("New requirement: swap chores")
+    script.add("RequirementsAgent", QUESTION)                  # asks back instead of writing REQ-2
+    reply = designed.apply_ticket()
+    assert ("⚠️ requirements NOT changed: the RequirementsAgent changed no file in requirements.md. "
+            "It answered: Need info.") in reply
+    assert "requirements updated" not in reply
+
+
+def test_placeholder_answers_are_not_taken_as_a_plan(designed, script):
+    """Seen in the second real runs: an impact analysis made of "..." and a TestAnalyst answer without text."""
+    designed.goto(Phase.MAINTENANCE)
+    dots = ImpactAnalysis(kind="new_requirement", summary="...", questions=["..."], message="...", changes=[
+        ArtefactChange(artefact="requirements", ids=["REQ-..."], description="...")])
+    script.add("MaintenanceAgent", dots)
+    reply = designed.send("New requirement: swap chores")
+    assert reply.startswith("⚠️ TICKET-1: the MaintenanceAgent gave no usable impact analysis")
+    assert designed.apply_ticket().startswith("Nothing to apply: TICKET-1 has no impact analysis yet")
+    assert designed.state.pending_ticket["analysis"]["changes"] == []          # a next message analyses it again
+
+
+def test_diagram_ids_that_look_like_paths_are_normalised(designed, script):
+    """Seen in the second real runs: ids like "design/classes.mmd" were written to design/design/classes.mmd.mmd."""
+    r = design_result(action="update", message="Renamed.")
+    for d in r.diagrams:
+        d.id = f"design/{d.id}.mmd"
+    script.add("DesignAgent", r)
+    designed.send("Rename nothing, just rewrite the diagrams")
+    assert not (designed.ws.root / "design/design").exists()
+    assert sorted(d["id"] for d in designed.design_index()["diagrams"]) == ["classes", "components", "seq_add", "use_cases"]
+
 def test_buttons_do_not_change_the_design_prompt(designed, script):
     # check, review and dismiss write to the chat, but must not reach the DesignAgent:
     # the prompt is the cache key that mock mode replays
@@ -436,16 +473,13 @@ def test_injected_bug_is_caught_explained_and_fixed(tested, script):
     assert "!=" in bug.before and "The tests catch it: test_req_1_add_item fail" in reply
     assert tested.inject_bug(0) == "A bug is already injected. Fix it or undo it first."
 
-    empty = FailureAnalysis(cause="", culprit="code", message="", fix=[])   # seen with the real model (2026-12-11)
-    script.add("TestAnalyst", empty, FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.",
+    script.add("TestAnalyst", FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.",
                                               fix=[SourceFile(path="src/app/todo.py", content=BUGGY, implements=[])]))
-    assert "returned no analysis" in tested.analyse_failures() and not tested.state.pending_fix
-    prompt = script.calls("TestAnalyst")[-1]
-    assert "Current code" in prompt and "Current tests" in prompt              # no tools: the files are in the prompt
     assert "Inverted comparison." in tested.analyse_failures()
     assert " in 0." not in script.calls("TestAnalyst")[-1]                   # stable prompt for mock replay
     assert "1 passed" in tested.apply_fix()
     assert tested.state.injected_bug is None
+
 
 
 TWIN = CODE.replace("        self.items = []\n", "        self.items = []\n        self.n = 0\n").replace(
@@ -473,6 +507,101 @@ def test_a_fix_of_the_test_does_not_hide_the_injected_bug(tested, script):
     assert tested.state.injected_bug                         # the code still has the bug: Undo stays available
 
 
+
+def test_the_analyst_gets_the_conftest_in_its_prompt_and_has_no_tool(tested, script):
+    # Third real runs: with a read_file tool, DeepSeek called it until the turn limit, or answered with text that
+    # was not the expected JSON. The analyst now gets everything in the prompt.
+    assert tester.build_analyst().tools == []
+    tested.edit_file("src/app/todo.py", BUGGY)
+    tested.ws.write("tests/conftest.py", "import pytest\n\n\n@pytest.fixture\ndef shared_store(tmp_path):\n"
+                                         "    return tmp_path\n")
+    assert tested.run_tests().startswith("✅")
+    tested.inject_bug(0)
+    script.add("TestAnalyst", FailureAnalysis(cause="Inverted comparison.", culprit="code", message="Restore it.", fix=[]))
+    assert "Inverted comparison." in tested.analyse_failures()
+    assert "def shared_store" in script.calls("TestAnalyst")[-1]
+
+
+def test_the_maintenance_agent_sees_all_code_and_the_matrix_and_has_no_tool(tested, script):
+    # Third real runs: the MaintenanceAgent (tools plus a structured answer) gave an empty analysis twice. And no
+    # agent saw the front end: the Bingo ticket rewrote app.js from scratch.
+    assert maintenance.build_agent().tools == []
+    tested.edit_file("src/app/static/app.js", "// Implements: REQ-1\nfunction addItem() {}\n")
+    tested.goto(Phase.MAINTENANCE)
+    script.add("MaintenanceAgent", ImpactAnalysis(kind="bug", summary="Items get lost.", questions=["Which?"],
+                                                  message="Tell me more.", changes=[]))
+    tested.send("Items get lost")
+    prompt = script.calls("MaintenanceAgent")[-1]
+    assert "function addItem()" in prompt and "class TodoList" in prompt
+    assert "- REQ-1: design " in prompt and "test_req_1_add_item" in prompt and "src/app/static/app.js" in prompt
+
+
+def test_a_phase_without_its_artefacts_cannot_be_approved(orch, script):
+    script.add("RequirementsAgent", QUESTION, REQUIREMENTS)
+    orch.send("I want a to-do app")
+    reply = orch.approve()
+    assert reply.startswith("⛔ Cannot approve") and "no requirements yet" in reply
+    assert orch.state.phase == Phase.REQUIREMENTS and not orch.state.approved
+    orch.send("CLI")
+    assert orch.approve().startswith("✅") and orch.state.phase == Phase.DESIGN
+    assert "no class diagram yet" in orch.approve()
+
+
+def test_a_fix_that_breaks_the_tests_is_undone(tested, script):
+    tested.edit_file("src/app/todo.py", BUGGY)
+    tested.inject_bug(0)
+    broken_conftest = SourceFile(path="tests/conftest.py", content="import missing_module\n", implements=[])
+    script.add("TestAnalyst", FailureAnalysis(cause="placeholder", culprit="test", message="Fix the setup.",
+                                              fix=[broken_conftest]))
+    tested.analyse_failures()
+    reply = tested.apply_fix()
+    assert reply.startswith("⚠️ The proposed fix made the tests worse") and "so it was undone" in reply
+    assert "No test ran: pytest could not start (pytest exit code 4)" in reply
+    assert not (tested.ws.root / "tests/conftest.py").exists()
+    assert tested.state.test_report.failed == 1 and tested.state.injected_bug     # back to the state before
+
+
+
+def test_incomplete_requirements_are_asked_for_once(orch, script):
+    """Seen in the second real runs: "full list below" with 1 requirement for 5 numbered answers."""
+    three = RequirementsResult(questions=[], assumptions=[], message="Done.", requirements=[
+        RequirementItem(id=f"REQ-{i}", text=f"The system shall do {i}.", kind="functional", priority="must")
+        for i in (1, 2, 3)])
+    script.add("RequirementsAgent", REQUIREMENTS, three)
+    orch.send("1. Items have a title. 2) They can be deleted. 3. They are stored in a file.")
+    assert "numbered points" in script.calls("RequirementsAgent")[-1]
+    assert "REQ-3" in orch.ws.read("requirements.md")
+
+
+def test_a_test_answer_without_tests_is_asked_for_once(designed, script):
+    """Seen in the second real runs: the TesterAgent returned only a conftest.py."""
+    script.add("CoderAgent", CODE_RESULT)
+    designed.goto(Phase.CODE)
+    designed.send(QUICK[Phase.CODE][1])
+    only_conftest = TestSuite(files=[TestFile(path="tests/conftest.py", content="import pytest\n", verifies=[])],
+                              message="Here are the tests.")
+    script.add("TesterAgent", only_conftest, TEST_RESULT)
+    designed.goto(Phase.TEST)
+    assert "1 passed" in designed.send(QUICK[Phase.TEST][1])
+    assert "no test function" in script.calls("TesterAgent")[-1]
+
+
+def test_nothing_collected_is_not_sent_to_the_analyst(tested):
+    tested.ws.write("tests/test_todo.py", "X = 1\n")
+    tested.run_tests()
+    assert tested.analyse_failures().startswith("No test was collected")      # no scripted TestAnalyst call
+
+def test_bugs_and_mutants_only_go_into_green_tests(tested):
+    tested.edit_file("src/app/todo.py", BUGGY)
+    tested.ws.write("tests/test_todo.py", TEST.replace("== 1", "== 2"))
+    reply = tested.inject_bug(0)
+    assert reply.startswith("⚠️ Inject a bug only into green tests") and "0 passed, 1 failed" in reply
+    assert tested.state.injected_bug is None and tested.ws.read("src/app/todo.py") == BUGGY
+    tested.ws.write("tests/conftest.py", "import missing_module\n")
+    reply = tested.mutation_check()
+    assert reply.startswith("⚠️ The mutation check needs green tests first") and "No test ran" in reply
+    assert not (tested.ws.root / "tests/mutation-report.md").exists()
+
 def test_undo_bug_and_mutation_report(tested):
     tested.edit_file("src/app/todo.py", BUGGY)
     tested.inject_bug(0)
@@ -492,7 +621,7 @@ def test_answers_to_ticket_questions_stay_in_the_same_ticket(designed, script):
                           changes=[ArtefactChange(artefact="requirements", ids=["REQ-1"], description="limit")])
     script.add("MaintenanceAgent", ask, plan)
     assert "Answer the questions here" in designed.send("Limit the number of items")
-    assert "names no artefact to change" in designed.apply_ticket() and designed.state.pending_ticket
+    assert "has no impact analysis yet" in designed.apply_ticket() and designed.state.pending_ticket
     assert "Current code" in script.calls("MaintenanceAgent")[-1]
     assert designed.send("Global, 100 items").startswith("TICKET-1: Global limit.")
     assert designed.state.ticket_count == 1
@@ -515,6 +644,7 @@ def test_ticket_keeps_a_diff_and_shows_where_the_propagation_stopped(designed, s
     assert "REQ-2 is not realized by any design element" in reply           # the plan left out the design
     assert "**Files changed:** requirements.md" in reply
     assert "+- **REQ-2** (functional, must): The system shall remove items." in designed.ws.read("tickets/TICKET-1.diff")
+    assert "TICKET-1" in designed.graph.upstream("REQ-2")        # the trace says where the new requirement came from
 
 
 def test_hand_edits_are_linked_and_logged(tested):
@@ -522,6 +652,18 @@ def test_hand_edits_are_linked_and_logged(tested):
     assert "src/app/extra.py" in tested.graph.trace("REQ-1")
     assert tested.state.chat[-1].agent == HAND_EDIT and "src/app/extra.py" in tested.state.chat[-1].content
     assert tested.drift_report().only_in_code == ["Helper"]
+
+
+def test_front_end_files_are_in_the_trace_and_the_size(tested):
+    # The Bingo ticket fixed a bug in app.js, which the trace did not show: only `#` comments in .py were read.
+    before = tested.stats()["source files"]
+    tested.edit_file("src/app/static/app.js", "// Implements: REQ-1, CLS-TodoList\nfetch('/items');\n")
+    tested.edit_file("src/app/static/index.html", "<!-- Implements: REQ-1 -->\n<ul id='items'></ul>\n")
+    tested.edit_file("src/app/static/style.css", "/* Implements: REQ-1 - list without scrolling */\nul {}\n")
+    trace = tested.graph.trace("REQ-1")
+    assert {"src/app/static/app.js", "src/app/static/index.html", "src/app/static/style.css"} <= trace
+    assert "src/app/static/app.js" in tested.graph.downstream("CLS-TodoList")
+    assert tested.stats()["source files"] == before + 3
 
 
 def test_budget_error_tells_the_developer_what_to_do(orch, monkeypatch):
@@ -534,11 +676,41 @@ def test_budget_error_tells_the_developer_what_to_do(orch, monkeypatch):
 
 def test_stats_count_artefacts_and_llm_calls(tested):
     tested.ws.write("llm_calls.jsonl", '{"seconds": 2.4, "input_tokens": 100, "output_tokens": 20}\n'
-                                       '{"seconds": 1.2, "input_tokens": 50, "output_tokens": 5}\n')
+                                       '{"seconds": 1.2, "input_tokens": 50, "output_tokens": 5}\n'
+                                       '{"seconds": 9.0, "input_tokens": 0, "output_tokens": 0, "error": "MaxTurnsExceeded"}\n')
     s = tested.stats()
     assert (s["requirements"], s["classes"], s["tests"], s["tests passing"]) == (1, 1, 1, 1)
-    assert (s["LLM calls"], s["LLM seconds"], s["tokens"]) == (2, 4, 175)
+    assert s["tests linked to a requirement"] == 1
+    assert (s["LLM calls"], s["failed LLM calls"], s["LLM seconds"], s["tokens"]) == (3, 1, 13, 175)
 
+
+
+def test_each_agent_run_has_its_own_client_and_an_empty_answer_is_asked_again(tmp_path, monkeypatch):
+    """Seen in the real runs: a client reused in a second event loop failed with 'Event loop is closed', and
+    DeepSeek once answered a detailed P1 message with an empty message and one invented requirement."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    empty = RequirementsResult(questions=[], assumptions=[], message=" ", requirements=[
+        RequirementItem(id="REQ-1", text="Kein KI-Check.", kind="functional", priority="must")])
+    models, closed = [], []
+
+    async def fake_runner(agent, prompt, max_turns):
+        models.append(agent.model)
+        return SimpleNamespace(final_output=empty if len(models) == 1 else REQUIREMENTS,
+                               context_wrapper=SimpleNamespace(usage=Usage(requests=1, input_tokens=10, output_tokens=2)))
+
+    async def fake_close(client):
+        closed.append(client)
+
+    monkeypatch.setattr("aise.orchestrator.Runner.run", fake_runner)
+    monkeypatch.setattr("openai.AsyncOpenAI.close", fake_close)
+    settings = Settings(api_key="test-key", base_url="http://localhost", model="m", mock=False, autocommit=False,
+                        showcases_dir=tmp_path, cache_dir=tmp_path / ".cache")
+    live = Orchestrator("todo", settings)
+    live.send("A to-do app for the command line, with these five details ...")
+    assert "The system shall add items." in live.ws.read("requirements.md") and "Kein" not in live.ws.read("requirements.md")
+    assert len(models) == 2 and models[0] is not models[1] and len(closed) == 2
+    [call] = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
+    assert (call["requests"], call["input_tokens"], call["output_tokens"]) == (2, 20, 4)
 
 def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -560,8 +732,10 @@ def test_real_run_is_logged_retried_once_and_replayed_in_mock_mode(tmp_path, mon
     live = Orchestrator("todo", settings)
     assert "CLI or web?" in live.send("I want a to-do app")
     assert len(calls) == 2
-    [call] = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
+    failed, call = [json.loads(line) for line in live.ws.read("llm_calls.jsonl").splitlines()]
+    assert (failed["agent"], failed["error"]) == ("RequirementsAgent", "ModelBehaviorError")   # failed calls count
     assert (call["agent"], call["input_tokens"], call["output_tokens"]) == ("RequirementsAgent", 50, 7)
+    assert "error" not in call and len(list((tmp_path / ".cache" / "failed").glob("RequirementsAgent-*.json"))) == 1
 
     clients = {id(a.model) for a in seen}
     assert len(clients) == len(seen)       # a client per run: the same agent runs again for a correction or retry

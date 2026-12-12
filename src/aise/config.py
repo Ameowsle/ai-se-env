@@ -21,6 +21,7 @@ class Settings:
     showcases_dir: Path
     cache_dir: Path
     replay: bool = False   # AISE_MOCK=auto: recorded answers first, the model only for new steps
+    self_check: bool = False   # agents check their answer with a submit tool (D40); off: plain answers (D37)
 
 
 def get_settings() -> Settings:
@@ -33,4 +34,5 @@ def get_settings() -> Settings:
         showcases_dir=Path(os.getenv("AISE_SHOWCASES_DIR") or ROOT / "showcases"),
         cache_dir=ROOT / ".cache" / "llm",
         replay=os.getenv("AISE_MOCK", "0") == "auto",
+        self_check=os.getenv("AISE_SELF_CHECK", "1") == "1",
     )

@@ -1,22 +1,22 @@
-# Build context is the project root (see docker-compose.yml: context: ..).
-# Pure Python 3 standard library: no pip install step, no requirements file.
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
+# The app uses the Python standard library only: no requirements.txt, no pip install.
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src \
-    PORT=8000 \
-    EXPENSE_DB=/app/data/expenses.db
+    FLATSHARE_HOST=0.0.0.0 \
+    FLATSHARE_PORT=8000 \
+    FLATSHARE_DB=/data/data.db
 
 WORKDIR /app
 
-# Only the Python sources are needed: the static front end lives in src/app/static.
+# Build context is the project root (deploy/../), so src/ lives next to deploy/.
 COPY src/ ./src/
 
-# Directory that holds the SQLite file (mounted as a volume so data survives restarts).
-RUN mkdir -p /app/data
+RUN mkdir -p /data
 
-# The server binds to 127.0.0.1 only (REQ-28), so the container must use host networking.
+VOLUME ["/data"]
+
 EXPOSE 8000
 
 CMD ["python3", "src/app/main.py"]

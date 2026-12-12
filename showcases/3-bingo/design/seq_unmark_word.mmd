@@ -1,0 +1,17 @@
+sequenceDiagram
+  actor Player
+  participant GameService
+  participant Game
+  participant PlayerSession
+  Player->>GameService: unmark_word(join_code, nickname, word)
+  GameService->>Game: find_player(nickname)
+  Game-->>GameService: session
+  GameService->>Game: is_running()
+  Game-->>GameService: true or false
+  alt round already finished or closed
+    GameService-->>Player: readable error message
+  else round running, no bingo declared yet
+    GameService->>PlayerSession: unmark(word)
+    PlayerSession-->>GameService: marks
+    GameService-->>Player: updated marks
+  end

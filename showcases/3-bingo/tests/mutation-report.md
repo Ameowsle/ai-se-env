@@ -1,14 +1,16 @@
-**Injected bugs: 10 of 10 caught by the generated tests**
+**Injected bugs: 7 of 10 caught by the generated tests**
 
 | Bug | Caught | Failing tests |
 |---|---|---|
-| `src/app/bingo_card.py:31  for word in words or []:  →  for word in words and []:` | yes | test_req_22_close_requires_the_host_token, test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard, test_req_1_create_game_without_an_account, test_req_5_words_come_from_the_selected_topic |
-| `src/app/bingo_card.py:101  if len(row) == self.SIZE:  →  if len(row) != self.SIZE:` | yes | test_req_10_card_is_5x5_with_24_distinct_words_and_free_centre |
-| `src/app/bingo_card.py:159  lines.append(("row", row, [row * self.SIZE + col for col in range(self.SIZE)]))  →  lines.append(("row", row, [row * self.SIZE - col for col in range(self.SIZE)]))` | yes | test_req_23_closed_game_rejects_joins_but_keeps_the_leaderboard, test_req_27_marks_and_bingos_do_not_leak_between_games, test_req_11_free_centre_counts_for_bingo, test_req_16_leaderboard_entry_shows_nickname_and_bingo_count |
-| `src/app/game.py:116  if not key or key not in self._players:  →  if not key and key not in self._players:` | yes | test_req_27_players_are_only_visible_in_their_own_game, test_req_9_game_is_limited_to_200_players, test_req_13_rejects_marks_from_players_who_did_not_join |
-| `src/app/leaderboard.py:31  -entry.bingo_count,  →  +entry.bingo_count,` | yes | test_req_16_players_are_ranked_by_bingo_count, test_req_16_ties_are_broken_by_the_earlier_latest_bingo, test_req_16_leaderboard_ordering_rule, test_req_16_snapshot_exposes_player_count_and_leaderboard |
-| `src/app/main.py:49  if method == "GET" and path == "/topics":  →  if method != "GET" and path == "/topics":` | yes | test_req_19_full_json_flow_over_http |
-| `src/app/main.py:60  if len(parts) == 2 and method == "GET":  →  if len(parts) == 2 or method == "GET":` | yes | test_req_19_full_json_flow_over_http |
-| `src/app/main.py:80  if action == "mark" and method in ("POST", "PUT"):  →  if action != "mark" and method in ("POST", "PUT"):` | yes | test_req_19_full_json_flow_over_http, test_req_19_http_error_mapping |
-| `src/app/main.py:101  if action == "close" and method == "POST":  →  if action == "close" and method != "POST":` | yes | test_req_19_full_json_flow_over_http, test_req_19_http_error_mapping |
-| `src/app/word_list_client.py:34  path = "/topics/" + urllib.parse.quote(str(topic), safe="") + "/words"  →  path = "/topics/" + urllib.parse.quote(str(topic), safe="") - "/words"` | yes | test_req_4_words_are_served_per_topic, test_req_4_unknown_topic_raises_a_word_list_error, test_req_4_word_list_service_exposes_topics_and_words, test_req_5_game_creation_uses_the_local_json_word_list |
+| `src/app/card.py:20  pool = list(dict.fromkeys(words or []))  →  pool = list(dict.fromkeys(words and []))` | yes | test_req_7_card_build_creates_5x5_card_with_free_centre, test_req_8_card_has_no_duplicate_words, test_req_8_card_build_deduplicates_input_words, test_req_3_finished_join_code_is_rejected_with_readable_error |
+| `src/app/card.py:35  return word is not None and word in self.squares  →  return word is not None or word in self.squares` | yes | test_req_7_contains_word_but_not_free_centre, test_req_10_mark_for_word_not_on_card_is_rejected |
+| `src/app/card.py:47  return True  →  return False` | yes | test_req_11_every_full_row_column_and_diagonal_is_a_bingo, test_req_11_free_centre_counts_as_marked, test_req_11_diagonal_bingo_is_verified |
+| `src/app/card.py:50  return False  →  return True` | yes | test_req_11_incomplete_line_is_not_a_bingo, test_req_3_finished_join_code_is_rejected_with_readable_error, test_req_11_and_req_12_first_bingo_declares_winner_and_finishes_round, test_req_11_free_centre_counts_for_a_column_bingo |
+| `src/app/game.py:79  return (nickname or "").strip().casefold()  →  return (nickname and "").strip().casefold()` | yes | test_req_24_find_player_is_case_insensitive_and_returns_same_session, test_req_21_supports_200_players_in_one_game |
+| `src/app/game_service.py:99  while True:  →  while False:` | yes | test_req_1_host_opens_game_and_receives_join_code, test_req_2_player_joins_with_code_and_nickname_without_account, test_req_3_closed_join_code_is_rejected_with_readable_error, test_req_3_finished_join_code_is_rejected_with_readable_error |
+| `src/app/main.py:62  path = parsed.path or "/"  →  path = parsed.path and "/"` | **no** |  |
+| `src/app/main.py:106  nickname = (query.get("nickname") or [""])[0]  →  nickname = (query.get("nickname") and [""])[0]` | **no** |  |
+| `src/app/main.py:179  print("Lecture Bingo running on http://%s:%d" % (args.host, args.port), flush=True)  →  print("Lecture Bingo running on http://%s:%d" % (args.host, args.port), flush=False)` | **no** |  |
+| `src/app/word_list_service.py:27  "word_count": len(data.get("words") or []),  →  "word_count": len(data.get("words") and []),` | yes | test_req_6_serves_topics_as_json_read_from_files |
+
+A bug that no test catches points to a missing or too weak test.
