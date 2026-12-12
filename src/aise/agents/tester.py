@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ..llm import get_model
 from .coder import SourceFile
+from .platform import PLATFORM, Gap
 
 
 class TestFile(BaseModel):
@@ -20,6 +21,8 @@ class TestFile(BaseModel):
 class TestSuite(BaseModel):
     __test__ = False
     files: list[TestFile]
+    gaps: list[Gap] = Field(default_factory=list, description="Requirements you could not test, or only partly, "
+                            "each with the reason; empty if every requirement is tested")
     message: str
 
 
@@ -39,7 +42,9 @@ SEQUENCE DIAGRAMS, not from the code alone.
 - Test behaviour that a wrong implementation would break (edge cases, invalid input, exact results).
 - Files go to tests/test_<topic>.py. When tests exist already ("Current tests"), keep their names and return the
   complete content of every test file you change; files you leave out stay as they are.
-"""
+- If a requirement cannot be tested here, or only partly (behaviour in a browser, real timing, a real network),
+  declare it in `gaps` with the reason. Such a requirement does not count as verified, even if a test passes.
+""" + PLATFORM
 
 ANALYSIS_INSTRUCTIONS = """You are the TestAnalyst. You get failing pytest output, the code, the failing test
 files and the conftest files: everything you need, so answer right away. Find the root cause and decide whether the
