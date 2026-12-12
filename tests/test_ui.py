@@ -174,3 +174,23 @@ def test_run_and_open_keeps_the_app_running_until_the_developer_moves_on(full):
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception and not deploy_check.port_open(port)
     assert "Run and open" in [b.label for b in at.button]                     # P7 can start it again
+
+
+def test_docker_check_button_shows_its_result_in_the_deploy_tab(full, monkeypatch):
+    """D43: only in P6 and P7. In P1 its chat message would end up in the RequirementsAgent's prompt."""
+    from aise.tools import docker_check
+    results = [docker_check.DockerResult(ok=True, summary="`app` answered", output="app-1 | serving"),
+               docker_check.DockerResult(ok=False, available=False, summary="Docker is installed but not running")]
+    monkeypatch.setattr(docker_check, "docker_check", lambda root, name: results.pop(0))
+    full.goto(Phase.DEPLOY)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    next(b for b in at.button if b.label == "Run Docker check").click().run()
+    assert not at.exception
+    assert any(s.value == "Last Docker check: `app` answered." for s in at.success)
+    assert any(c.value == "app-1 | serving" for c in at.code)
+    next(b for b in at.button if b.label == "Run Docker check").click().run()
+    assert any("not running" in i.value for i in at.info)            # a hint, not a failed deployment
+
+    full.goto(Phase.REQUIREMENTS)
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert "Run Docker check" not in [b.label for b in at.button]

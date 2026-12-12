@@ -9,7 +9,7 @@ Rules:
 
 | | Criterion | What we will show | Where | Status |
 |---|---|---|---|---|
-| C1 | Phases beyond coding | Putzplan-Roulette from a one-line description through P1 to P7: questions asked, diagrams, tests running, deployment started | `C1-end-to-end.md`, `showcases/` | done |
+| C1 | Phases beyond coding | Putzplan-Roulette from a one-line description through P1 to P7: questions asked, diagrams, tests running, deployment started, also in Docker | `C1-end-to-end.md`, `showcases/` | done |
 | C2 | Alignment under change | Three changes: a requirement (small), a design element (medium), a hand edit of the code (larger). For each: the ticket, the impact analysis, the files that changed, tests and drift check afterwards. Plus where propagation failed. | `C2-changes.md`, `showcases/*/tickets/` | done |
 | C3 | Usability | The developer's path through the UI, what we changed after trying it ourselves | `C3-workflow.md`, live demo | done |
 | C4 | Agent architecture | Agents, their submit tools and checks, LLM and artefact flow; a real Putzplan run in which every agent handed in through its tool (D40) | [docs/architecture.md](../docs/architecture.md), `docs/report-notes.md` (P5, 2026-12-11) | done |

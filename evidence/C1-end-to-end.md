@@ -40,6 +40,17 @@
 
 The ticket diff is `showcases/1-putzplan/tickets/TICKET-1.diff` (1736 lines, 18 files); C2 discusses it.
 
+## The deployment runs in Docker
+"Run Docker check" (D43) on the generated `deploy/` files of the three showcases, 2026-12-12, Docker 29.6, files unchanged:
+
+| Showcase | Started from | Result |
+|---|---|---|
+| Putzplan | `Dockerfile` | the container ran and exited with code 0 (command-line app, prints its help) |
+| WG-Kasse | `docker-compose.yml` | `GET /` on container port 8000: HTTP 200 |
+| Bingo | `docker-compose.yml` | `GET /api/topics`, its own health check, on container port 8000: HTTP 200 |
+
+![The Docker check in the Deploy tab](img/wg-kasse-docker-check.jpg)
+
 ## What did not work
 1. **The first attempt stopped in P5.** At step 15 the TestAnalyst called its `read_file` tool until the turn limit (`MaxTurnsExceeded`). In WG-Kasse the same agent answered with text that was not the expected JSON. Both agents with tools had failed before (empty answers, placeholders). We removed the TestAnalyst's tool and put the files into its prompt (D37), then resumed the same run at step 15; steps 1 to 14 were not repeated. `run-log.md` keeps both attempts.
 2. **The run log said "0 LLM calls"** for the failed step although it took 27 s: failed calls were not logged. They are now, with their error (D37).

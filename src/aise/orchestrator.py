@@ -23,7 +23,7 @@ from .agents import coder, deployer, design, maintenance, requirements, reviewer
 from .agents.selfcheck import MAX_SUBMISSIONS, SelfCheck
 from .config import Settings, get_settings
 from .llm import model_session
-from .tools import deploy_check, mutation
+from .tools import deploy_check, docker_check, mutation
 from .tools.design_check import check_design, shorten
 from .tools.drift import DriftReport, detect_drift
 from .tools.git import commit_as_agent
@@ -93,6 +93,7 @@ class State(BaseModel):
     run_command: str = ""                                       # how the CoderAgent says the app starts
     injected_bug: dict | None = None                            # a bug the developer injected on purpose (C7)
     smoke: dict | None = None                                   # last start of the app with deploy/run.sh
+    docker: dict | None = None                                  # last Docker check (D43)
 
 
 UNCHANGED = "_Design unchanged._"
@@ -600,6 +601,17 @@ class Orchestrator:
         self._last_agent = "DeployCheck"
         r = deploy_check.docker_build(self.ws.root, f"aise-{self.showcase.lower()}")
         return f"{'✅' if r.ok else '❌'} {r.summary}." + (f"\n\n```\n{r.output[-1500:].strip()}\n```" if r.output else "")
+
+    @action
+    def check_docker(self) -> str:
+        """Build the image, start the stack in Docker and ask the app over HTTP, then remove it all (D43). Runs on
+        a copy of the project, so that a container cannot write into it."""
+        self._last_agent = "DeployCheck"
+        with self.ws.sandbox({}) as root:
+            r = docker_check.docker_check(root, self.showcase)
+        self.state.docker = r.model_dump()
+        icon = "✅" if r.ok else "❌" if r.available else "ℹ️"
+        return f"{icon} Docker check: {r.summary}." + (f"\n\n```\n{r.output[-1500:].strip()}\n```" if r.output else "")
 
     def stats(self) -> dict[str, int]:
         """Size of the showcase and the LLM work it took, for the comparison of the showcases (C6)."""

@@ -33,7 +33,7 @@ src/aise/config.py         settings from .env
 src/aise/llm.py            OpenRouter / DeepSeek model for the Agents SDK
 src/aise/orchestrator.py   phase state machine, runs agents, writes artefacts
 src/aise/agents/           one module per agent, each exposes build_agent()
-src/aise/tools/            workspace (files), pytest runner, design check, drift, git, deployment check,
+src/aise/tools/            workspace (files), pytest runner, design check, drift, git, deployment check, Docker check,
                            bug injection (mutation), code navigation
 src/aise/runner.py         demo runner: drives the orchestrator from demo/<showcase>.txt, writes run-log.md
 src/aise/trace/graph.py    traceability graph (trace.json per showcase)

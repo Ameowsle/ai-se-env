@@ -15,7 +15,7 @@ A multi-agent system, powered by an LLM, that accompanies a developer through al
 | P7 Maintenance | MaintenanceAgent (`submit_impact_analysis`) + drift check | `tickets/` with impact analysis and diff, propagated changes |
 
 Deterministic tools (no LLM) check every step: the design check (P2/P3), the code check (P4), the bug injector and
-mutation check (P5), the deployment check and a start of the app (P6), and the drift check (P4 to P7).
+mutation check (P5), the deployment check, a start of the app and a Docker check (P6), and the drift check (P4 to P7).
 "Run and open" (P6, P7) starts the generated app in the background and opens it in the browser.
 Each agent hands its answer in through a submit tool that runs the check of its phase and gives it the problems
 back, so the agent can fix them before the developer sees the result (D40).

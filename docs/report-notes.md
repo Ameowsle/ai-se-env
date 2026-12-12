@@ -40,6 +40,7 @@ Raw material for the individual reports (6 pages, organised along P1 to P7, then
 - 2026-12-10: pytest's duration ("in 0.12s") and temp paths went into the TestAnalyst prompt, so mock mode could never replay the failure analysis. The output is normalised now.
 
 ### P6 Deployment
+- 2026-12-12: first time the generated Docker files were started at all (D43). All three passed at the first try: Putzplan ran and exited with code 0, WG-Kasse answered `GET /` and Bingo its own health path `GET /api/topics`, both with HTTP 200. 26 s for the first build (download of the base image), about 8 s per check afterwards. Deliberately broken deployments were reported: a crash, a failed build, an invalid compose file, and a server that listens only on localhost inside the container, which the 20 s smoke test would count as started. Limits: the check asks one path and not the features; a command-line app is started without arguments, so Putzplan only prints its help; databases and other ready-made images only have to run; Docker has to be running.
 - 2026-12-11: the Putzplan `run.sh` called `python`, which macOS does not have (exit 127). The check now flags it (D34).
 - 2026-12-10: P6 had no way to show that the deployment works. Added the static deployment check (COPY sources, compose paths, `bash -n`, CMD) with one correction, and "Start the app", which runs `deploy/run.sh` like a user (D23). Limits: a run script that installs packages may still be running after 20 s and is then counted as "started"; Docker is built only on request.
 

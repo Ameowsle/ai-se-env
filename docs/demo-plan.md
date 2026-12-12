@@ -35,6 +35,8 @@ If a live call takes longer than 30 s, say so, switch to the recorded showcase a
 
 To show a generated app running: in P7 of `2-wg-kasse` or `3-bingo` press "Run and open"; the browser opens the app on localhost:8000. It stops with "Stop the app" or when you switch phase or showcase (D42).
 
+Optional, to show that the Docker files work: Deploy tab, "Run Docker check" (D43), about 8 s. Start Docker Desktop before and run the check once, so that the base image is loaded.
+
 ## Cheat sheet (paste, do not type: mock mode needs identical text)
 - P1 sentence and answers: lines 1 and 2 of the P1 block in `demo/1-putzplan.txt`.
 - Bug location in P5: the first candidate, `src/app/chore_cli.py:41` `==` → `!=`. One test turns red (`test_req_21_state_lives_in_the_file_between_runs`); "Undo injected bug" brings back 134 green. Checked on a copy of the final run, without the LLM.

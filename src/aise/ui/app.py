@@ -435,6 +435,18 @@ with art_col:
                 (st.success if smoke["ok"] else st.error)(f"Last start with deploy/run.sh: {smoke['summary']}.")
                 with st.expander("Output of the app"):
                     st.code(smoke["output"] or "(no output)", language="text")
+            # Only in P6 and P7: the result goes to the chat, and the P1 chat is part of the RequirementsAgent's prompt.
+            if phase in (Phase.DEPLOY, Phase.MAINTENANCE):
+                act(st, "Run Docker check", orch.check_docker,
+                    busy="Building the image, starting the container and asking the app…",
+                    why="Builds deploy/Dockerfile (or the compose stack), starts it on a free port, checks that the "
+                        "app answers, then removes the containers, images and volumes of the check.")
+            if docker := orch.state.docker:
+                show = st.success if docker["ok"] else st.error if docker["available"] else st.info
+                show(f"Last Docker check: {docker['summary']}.")
+                if docker["output"]:
+                    with st.expander("Container log"):
+                        st.code(docker["output"], language="text")
         for f in deploy_files:
             with st.expander(f, expanded=len(deploy_files) <= 3):
                 st.code(ws.read(f), language=language(f))

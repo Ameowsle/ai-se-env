@@ -66,6 +66,7 @@ a tool and the orchestrator runs the same check and asks once more. `AISE_SELF_C
 | Deterministic checks | Running tests, detecting drift and checking the design are plain code, not LLM calls. |
 | Design stays consistent | After every design change the design check runs: Mermaid structure, sequence participants and calls against the class diagram, requirement coverage. The DesignAgent sees the problems through `submit_design` and gets one more answer; the rest is a warning for the developer. A question never changes the design. |
 | Check, correct once, then warn | The same loop (inside the agent's submit tool) for code (parses, `# Implements:` lines, drift against the class diagram) and deployment (referenced files exist, `run.sh` parses, the app starts). Drift is sent back only when the code has to follow the design; otherwise the developer chooses the direction. |
+| The deployment is tried out | "Run Docker check" (D43, developer's button, no LLM) builds the images, starts an isolated copy of the stack, asks the app over HTTP and removes everything. The result is shown to the developer; it is not a gate. |
 | Tests that can catch bugs | The bug injector flips one operator in the generated code and runs the tests; the bug stays until the TestAnalyst's fix or an undo. A mutation check of 10 bugs gives each showcase a test-quality number. |
 | Maintenance is traceable | A ticket keeps its impact analysis, the developer's answers, the log of what each agent changed and a diff of all artefacts (`tickets/TICKET-n.diff`). |
 | Attribution | With `AISE_AUTOCOMMIT=1`, approved artefacts are committed with the producing agent as git author and an `Approved-by: developer` trailer. |
@@ -78,7 +79,7 @@ DeepSeek v4.1 Flash via OpenRouter: provided by the course with a daily budget, 
 - Use case diagrams are approximated with Mermaid flowcharts (Mermaid has no native use case diagram).
 - Drift detection covers public classes and methods of Python code only (not attributes, not calls).
 - Injected bugs are single operator flips; logic that is missing entirely is not simulated.
-- The deployment check starts `deploy/run.sh` for 20 s; it cannot tell a slow setup from a running server.
+- "Start the app" runs `deploy/run.sh` for 20 s; it cannot tell a slow setup from a running server. The Docker check (D43) can, but it asks only one path of the app and needs Docker to be running.
 - Diagrams are rendered by Mermaid from a CDN, so the UI needs network to show them.
 - The submit tools carry the whole answer as tool arguments; a second answer repeats all of it (the same cost as the orchestrator's correction call before D40).
 - The checks behind the tools are as good as the checks themselves: an agent optimises for passing them (D35).
