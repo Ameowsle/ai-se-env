@@ -609,6 +609,43 @@ def test_ticket_keeps_a_diff_and_shows_where_the_propagation_stopped(designed, s
     assert "TICKET-1" in designed.graph.upstream("REQ-2")        # the trace says where the new requirement came from
 
 
+def test_ticket_is_applied_step_by_step_and_discarding_undoes_it(designed, script):
+    """D53: one artefact per step, in the order of the phases; discarding undoes the steps already applied."""
+    designed.goto(Phase.MAINTENANCE)
+    plan = ImpactAnalysis(kind="new_requirement", summary="Remove items.", questions=[], message="ok", changes=[
+        ArtefactChange(artefact="design", ids=["CLS-TodoList"], description="add remove()"),
+        ArtefactChange(artefact="requirements", ids=["REQ-1"], description="add REQ-2")])
+    added = RequirementsResult(questions=[], assumptions=[], message="Added.", requirements=[
+        REQUIREMENTS.requirements[0],
+        RequirementItem(id="REQ-2", text="The system shall remove items.", kind="functional", priority="must")])
+    script.add("MaintenanceAgent", plan, plan)
+    script.add("RequirementsAgent", added, added)
+    script.add("DesignAgent", design_result(action="answer", message="Nothing to change."))
+    requirements_before, chat_before = designed.ws.read("requirements.md"), len(designed.state.chat)
+
+    designed.send("New requirement: remove items")
+    assert designed.ticket_progress() == (["requirements", "design"], [])
+    reply = designed.apply_ticket_step()
+    assert reply.startswith("TICKET-1 step 1 of 2: requirements") and "Next: **design**" in reply
+    assert "Files changed in this step: requirements.md" in reply
+    assert "REQ-2" in designed.ws.read("requirements.md") and designed.state.pending_ticket
+    assert designed.ticket_progress() == (["requirements", "design"], ["requirements"])
+    assert "being applied step by step" in designed.send("Also sort them")      # no new analysis in between
+    designed.discard_ticket()
+    assert designed.ws.read("requirements.md") == requirements_before
+    assert "REQ-2" not in designed.graph.nodes and designed.state.pending_ticket is None
+    assert "Undone: requirements." in designed.ws.read("tickets/TICKET-1.md")
+    assert len(designed.state.chat) > chat_before
+
+    designed.send("New requirement: remove items")
+    assert designed.apply_ticket_step().startswith("TICKET-2 step 1 of 2")
+    reply = designed.apply_ticket_step()                                       # the last step closes the ticket
+    assert reply.startswith("TICKET-2 propagated:") and "✔ requirements updated" in reply
+    assert "⚠️ design NOT changed" in reply and "**Files changed:** requirements.md" in reply
+    assert designed.state.pending_ticket is None and "TICKET-2" in designed.graph.upstream("REQ-2")
+    assert not script.unexpected
+
+
 def test_hand_edits_are_linked_and_logged(tested):
     tested.edit_file("src/app/extra.py", "# Implements: REQ-1\nclass Helper:\n    def run(self):\n        pass\n")
     assert "src/app/extra.py" in tested.graph.trace("REQ-1")

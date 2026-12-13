@@ -12,7 +12,7 @@ A multi-agent system, powered by an LLM, that accompanies a developer through al
 | P4 Code | CoderAgent (`submit_code`) | `src/` |
 | P5 Testing | TesterAgent (`submit_tests`), TestAnalyst (`submit_analysis`, runs the tests with its fix) | `tests/`, test report |
 | P6 Deployment | DeployerAgent (`submit_deployment`) | `deploy/` (Dockerfile, compose, run script) |
-| P7 Maintenance | MaintenanceAgent (`submit_impact_analysis`) + drift check | `tickets/` with impact analysis and diff, propagated changes |
+| P7 Maintenance | MaintenanceAgent (`submit_impact_analysis`) + drift check | `tickets/` with impact analysis and diff, changes applied one artefact at a time (D53) |
 
 Deterministic tools (no LLM) check every step: the design check (P2/P3), the code check (P4), the bug injector and
 mutation check (P5), the deployment check, a start of the app and a Docker check (P6), and the drift check (P4 to P7).
