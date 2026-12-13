@@ -1,4 +1,4 @@
-# Implements: REQ-5, REQ-6, REQ-14, REQ-16, REQ-18, REQ-28, CLS-AssignmentPlanner
+# Implements: REQ-5, REQ-6, REQ-14, REQ-16, REQ-18, CLS-AssignmentPlanner
 """Fair rotation: fewest prior assignments, then oldest last assignment, then name."""
 
 from .assignment import STATUS_ASSIGNED, Assignment

@@ -39,7 +39,7 @@ class ChoreService:
         if existing is not None:
             if existing.is_active():
                 raise ChoreError('housemate %r already exists' % (existing.name,))
-            existing.reactivate()
+            existing.removed_at = None
             self._save(state)
             return [['housemate', 'status'], [existing.name, 'reactivated']]
         state.housemates.append(Housemate(name))
@@ -73,8 +73,8 @@ class ChoreService:
         chore = state.find_chore(name)
         if chore is None:
             raise ChoreError('unknown chore %r' % (name,))
-        key = _normalize_key(chore.name)
-        if any(_normalize_key(assignment.chore_name) == key for assignment in state.assignments):
+        key = chore.name.strip().lower()
+        if any(assignment.chore_name.strip().lower() == key for assignment in state.assignments):
             raise ChoreError(
                 'chore %r cannot be removed: it appears in the assignment history' % (chore.name,)
             )
@@ -170,9 +170,7 @@ class ChoreService:
         for assignment in state.assignments:
             if assignment.status != STATUS_SKIPPED:
                 continue
-            key = _normalize_key(assignment.housemate_name)
-            if not key:
-                continue
+            key = assignment.housemate_name.strip().lower()
             counts[key] = counts.get(key, 0) + 1
             fallback_names.setdefault(key, assignment.housemate_name)
 
@@ -235,13 +233,11 @@ class ChoreService:
         chore = state.find_chore(chore_name)
         if chore is None:
             raise ChoreError('unknown chore %r' % (chore_name,))
-        housemate_key = _normalize_key(housemate.name)
-        chore_key = _normalize_key(chore.name)
         for assignment in state.assignments:
             if (
                 assignment.iso_week == iso_week
-                and _normalize_key(assignment.chore_name) == chore_key
-                and _normalize_key(assignment.housemate_name) == housemate_key
+                and assignment.chore_name.strip().lower() == chore.name.strip().lower()
+                and assignment.housemate_name.strip().lower() == housemate.name.strip().lower()
             ):
                 return assignment
         raise ChoreError(

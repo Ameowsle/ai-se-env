@@ -1,5 +1,5 @@
-# Implements: REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-7, REQ-8, REQ-9, REQ-10, REQ-13, REQ-17, REQ-19, REQ-20, REQ-21, CLS-ChoreCli
-'''Entry point: python src/app/main.py <command> [--file PATH] [options].'''
+# Implements: REQ-1, REQ-2, REQ-3, REQ-4, REQ-5, REQ-7, REQ-8, REQ-9, REQ-10, REQ-13, REQ-17, REQ-19, REQ-21, CLS-ChoreCli
+"""Entry point: python src/app/main.py <command> [--file PATH] [options]."""
 
 import os
 import sys
@@ -17,5 +17,5 @@ def main(argv=None):
     return ChoreCli().run(arguments)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())

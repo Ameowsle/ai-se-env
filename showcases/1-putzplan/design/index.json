@@ -8,7 +8,7 @@
     {
       "id": "classes",
       "kind": "class",
-      "title": "Class diagram"
+      "title": "Class model"
     },
     {
       "id": "seq_add_housemate",
@@ -18,7 +18,7 @@
     {
       "id": "seq_remove_housemate",
       "kind": "sequence",
-      "title": "Remove housemate (soft delete)"
+      "title": "Remove housemate"
     },
     {
       "id": "seq_add_chore",
@@ -33,7 +33,7 @@
     {
       "id": "seq_assign_chores",
       "kind": "sequence",
-      "title": "Assign chores for the current ISO week"
+      "title": "Assign chores for current week"
     },
     {
       "id": "seq_show_assignments",
@@ -73,12 +73,12 @@
     {
       "id": "seq_configure_path",
       "kind": "sequence",
-      "title": "Resolve the data file path (--file)"
+      "title": "Resolve the data file path"
     },
     {
       "id": "seq_swap_chores",
       "kind": "sequence",
-      "title": "Swap two housemates' current-week chores"
+      "title": "Swap two housemates' chores for current week"
     }
   ],
   "elements": [

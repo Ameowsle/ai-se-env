@@ -145,6 +145,251 @@
       "kind": "requirement",
       "label": "The system shall treat the swap as an explicit, user-initiated exception to the fairness rotation: the selection rule of REQ-6 and the skip-counting rule of REQ-16 stay unchanged, and because the swap rewrites the housemate of the stored current-week assignments, later fairness counts and skip counts attribute that week's chores to the housemates who hold them after the swap."
     },
+    "DIAG-use_cases": {
+      "id": "DIAG-use_cases",
+      "kind": "diagram",
+      "label": "Use cases"
+    },
+    "DIAG-classes": {
+      "id": "DIAG-classes",
+      "kind": "diagram",
+      "label": "Class model"
+    },
+    "DIAG-seq_add_housemate": {
+      "id": "DIAG-seq_add_housemate",
+      "kind": "diagram",
+      "label": "Add housemate"
+    },
+    "DIAG-seq_remove_housemate": {
+      "id": "DIAG-seq_remove_housemate",
+      "kind": "diagram",
+      "label": "Remove housemate"
+    },
+    "DIAG-seq_add_chore": {
+      "id": "DIAG-seq_add_chore",
+      "kind": "diagram",
+      "label": "Add chore"
+    },
+    "DIAG-seq_remove_chore": {
+      "id": "DIAG-seq_remove_chore",
+      "kind": "diagram",
+      "label": "Remove chore"
+    },
+    "DIAG-seq_assign_chores": {
+      "id": "DIAG-seq_assign_chores",
+      "kind": "diagram",
+      "label": "Assign chores for current week"
+    },
+    "DIAG-seq_show_assignments": {
+      "id": "DIAG-seq_show_assignments",
+      "kind": "diagram",
+      "label": "Show current week assignments"
+    },
+    "DIAG-seq_mark_done": {
+      "id": "DIAG-seq_mark_done",
+      "kind": "diagram",
+      "label": "Mark assignment done"
+    },
+    "DIAG-seq_report_skip": {
+      "id": "DIAG-seq_report_skip",
+      "kind": "diagram",
+      "label": "Report skipped chore"
+    },
+    "DIAG-seq_show_hall_of_shame": {
+      "id": "DIAG-seq_show_hall_of_shame",
+      "kind": "diagram",
+      "label": "Show hall of shame"
+    },
+    "DIAG-seq_show_history": {
+      "id": "DIAG-seq_show_history",
+      "kind": "diagram",
+      "label": "Show full history"
+    },
+    "DIAG-seq_show_fairness": {
+      "id": "DIAG-seq_show_fairness",
+      "kind": "diagram",
+      "label": "Show fairness counts"
+    },
+    "DIAG-components": {
+      "id": "DIAG-components",
+      "kind": "diagram",
+      "label": "Components"
+    },
+    "DIAG-seq_configure_path": {
+      "id": "DIAG-seq_configure_path",
+      "kind": "diagram",
+      "label": "Resolve the data file path"
+    },
+    "DIAG-seq_swap_chores": {
+      "id": "DIAG-seq_swap_chores",
+      "kind": "diagram",
+      "label": "Swap two housemates' chores for current week"
+    },
+    "UC-1": {
+      "id": "UC-1",
+      "kind": "use_case",
+      "label": "Add housemate"
+    },
+    "UC-2": {
+      "id": "UC-2",
+      "kind": "use_case",
+      "label": "Remove housemate"
+    },
+    "UC-3": {
+      "id": "UC-3",
+      "kind": "use_case",
+      "label": "Add chore"
+    },
+    "UC-4": {
+      "id": "UC-4",
+      "kind": "use_case",
+      "label": "Remove chore"
+    },
+    "UC-5": {
+      "id": "UC-5",
+      "kind": "use_case",
+      "label": "Assign chores for current week"
+    },
+    "UC-6": {
+      "id": "UC-6",
+      "kind": "use_case",
+      "label": "Show current week assignments"
+    },
+    "UC-7": {
+      "id": "UC-7",
+      "kind": "use_case",
+      "label": "Mark assignment done"
+    },
+    "UC-8": {
+      "id": "UC-8",
+      "kind": "use_case",
+      "label": "Report skipped chore"
+    },
+    "UC-9": {
+      "id": "UC-9",
+      "kind": "use_case",
+      "label": "Show hall of shame"
+    },
+    "UC-10": {
+      "id": "UC-10",
+      "kind": "use_case",
+      "label": "Show full history"
+    },
+    "UC-11": {
+      "id": "UC-11",
+      "kind": "use_case",
+      "label": "Show fairness counts"
+    },
+    "UC-12": {
+      "id": "UC-12",
+      "kind": "use_case",
+      "label": "Swap two housemates' chores for current week"
+    },
+    "CLS-ChoreCli": {
+      "id": "CLS-ChoreCli",
+      "kind": "class",
+      "label": "ChoreCli"
+    },
+    "CLS-ChoreService": {
+      "id": "CLS-ChoreService",
+      "kind": "class",
+      "label": "ChoreService"
+    },
+    "CLS-AssignmentPlanner": {
+      "id": "CLS-AssignmentPlanner",
+      "kind": "class",
+      "label": "AssignmentPlanner"
+    },
+    "CLS-StateStore": {
+      "id": "CLS-StateStore",
+      "kind": "class",
+      "label": "StateStore"
+    },
+    "CLS-JsonStateStore": {
+      "id": "CLS-JsonStateStore",
+      "kind": "class",
+      "label": "JsonStateStore"
+    },
+    "CLS-Housemate": {
+      "id": "CLS-Housemate",
+      "kind": "class",
+      "label": "Housemate"
+    },
+    "CLS-Chore": {
+      "id": "CLS-Chore",
+      "kind": "class",
+      "label": "Chore"
+    },
+    "CLS-Assignment": {
+      "id": "CLS-Assignment",
+      "kind": "class",
+      "label": "Assignment"
+    },
+    "CLS-ChoreState": {
+      "id": "CLS-ChoreState",
+      "kind": "class",
+      "label": "ChoreState"
+    },
+    "src/app/__init__.py": {
+      "id": "src/app/__init__.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/assignment.py": {
+      "id": "src/app/assignment.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/assignment_planner.py": {
+      "id": "src/app/assignment_planner.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/chore.py": {
+      "id": "src/app/chore.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/chore_cli.py": {
+      "id": "src/app/chore_cli.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/chore_service.py": {
+      "id": "src/app/chore_service.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/chore_state.py": {
+      "id": "src/app/chore_state.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/errors.py": {
+      "id": "src/app/errors.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/housemate.py": {
+      "id": "src/app/housemate.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/main.py": {
+      "id": "src/app/main.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/state_store.py": {
+      "id": "src/app/state_store.py",
+      "kind": "file",
+      "label": ""
+    },
+    "src/app/timeutil.py": {
+      "id": "src/app/timeutil.py",
+      "kind": "file",
+      "label": ""
+    },
     "tests/test_assignment.py::test_req_5_assigns_every_chore_once_for_the_current_week": {
       "id": "tests/test_assignment.py::test_req_5_assigns_every_chore_once_for_the_current_week",
       "kind": "test",
@@ -679,789 +924,9 @@
       "id": "tests/test_swap_chores.py::test_req_28_done_is_reported_for_the_post_swap_holder",
       "kind": "test",
       "label": ""
-    },
-    "DIAG-use_cases": {
-      "id": "DIAG-use_cases",
-      "kind": "diagram",
-      "label": "Use cases"
-    },
-    "DIAG-classes": {
-      "id": "DIAG-classes",
-      "kind": "diagram",
-      "label": "Class diagram"
-    },
-    "DIAG-seq_add_housemate": {
-      "id": "DIAG-seq_add_housemate",
-      "kind": "diagram",
-      "label": "Add housemate"
-    },
-    "DIAG-seq_remove_housemate": {
-      "id": "DIAG-seq_remove_housemate",
-      "kind": "diagram",
-      "label": "Remove housemate (soft delete)"
-    },
-    "DIAG-seq_add_chore": {
-      "id": "DIAG-seq_add_chore",
-      "kind": "diagram",
-      "label": "Add chore"
-    },
-    "DIAG-seq_remove_chore": {
-      "id": "DIAG-seq_remove_chore",
-      "kind": "diagram",
-      "label": "Remove chore"
-    },
-    "DIAG-seq_assign_chores": {
-      "id": "DIAG-seq_assign_chores",
-      "kind": "diagram",
-      "label": "Assign chores for the current ISO week"
-    },
-    "DIAG-seq_show_assignments": {
-      "id": "DIAG-seq_show_assignments",
-      "kind": "diagram",
-      "label": "Show current week assignments"
-    },
-    "DIAG-seq_mark_done": {
-      "id": "DIAG-seq_mark_done",
-      "kind": "diagram",
-      "label": "Mark assignment done"
-    },
-    "DIAG-seq_report_skip": {
-      "id": "DIAG-seq_report_skip",
-      "kind": "diagram",
-      "label": "Report skipped chore"
-    },
-    "DIAG-seq_show_hall_of_shame": {
-      "id": "DIAG-seq_show_hall_of_shame",
-      "kind": "diagram",
-      "label": "Show hall of shame"
-    },
-    "DIAG-seq_show_history": {
-      "id": "DIAG-seq_show_history",
-      "kind": "diagram",
-      "label": "Show full history"
-    },
-    "DIAG-seq_show_fairness": {
-      "id": "DIAG-seq_show_fairness",
-      "kind": "diagram",
-      "label": "Show fairness counts"
-    },
-    "DIAG-components": {
-      "id": "DIAG-components",
-      "kind": "diagram",
-      "label": "Components"
-    },
-    "DIAG-seq_configure_path": {
-      "id": "DIAG-seq_configure_path",
-      "kind": "diagram",
-      "label": "Resolve the data file path (--file)"
-    },
-    "DIAG-seq_swap_chores": {
-      "id": "DIAG-seq_swap_chores",
-      "kind": "diagram",
-      "label": "Swap two housemates' current-week chores"
-    },
-    "UC-1": {
-      "id": "UC-1",
-      "kind": "use_case",
-      "label": "Add housemate"
-    },
-    "UC-2": {
-      "id": "UC-2",
-      "kind": "use_case",
-      "label": "Remove housemate"
-    },
-    "UC-3": {
-      "id": "UC-3",
-      "kind": "use_case",
-      "label": "Add chore"
-    },
-    "UC-4": {
-      "id": "UC-4",
-      "kind": "use_case",
-      "label": "Remove chore"
-    },
-    "UC-5": {
-      "id": "UC-5",
-      "kind": "use_case",
-      "label": "Assign chores for current week"
-    },
-    "UC-6": {
-      "id": "UC-6",
-      "kind": "use_case",
-      "label": "Show current week assignments"
-    },
-    "UC-7": {
-      "id": "UC-7",
-      "kind": "use_case",
-      "label": "Mark assignment done"
-    },
-    "UC-8": {
-      "id": "UC-8",
-      "kind": "use_case",
-      "label": "Report skipped chore"
-    },
-    "UC-9": {
-      "id": "UC-9",
-      "kind": "use_case",
-      "label": "Show hall of shame"
-    },
-    "UC-10": {
-      "id": "UC-10",
-      "kind": "use_case",
-      "label": "Show full history"
-    },
-    "UC-11": {
-      "id": "UC-11",
-      "kind": "use_case",
-      "label": "Show fairness counts"
-    },
-    "UC-12": {
-      "id": "UC-12",
-      "kind": "use_case",
-      "label": "Swap two housemates' chores for current week"
-    },
-    "CLS-ChoreCli": {
-      "id": "CLS-ChoreCli",
-      "kind": "class",
-      "label": "ChoreCli"
-    },
-    "CLS-ChoreService": {
-      "id": "CLS-ChoreService",
-      "kind": "class",
-      "label": "ChoreService"
-    },
-    "CLS-AssignmentPlanner": {
-      "id": "CLS-AssignmentPlanner",
-      "kind": "class",
-      "label": "AssignmentPlanner"
-    },
-    "CLS-StateStore": {
-      "id": "CLS-StateStore",
-      "kind": "class",
-      "label": "StateStore"
-    },
-    "CLS-JsonStateStore": {
-      "id": "CLS-JsonStateStore",
-      "kind": "class",
-      "label": "JsonStateStore"
-    },
-    "CLS-Housemate": {
-      "id": "CLS-Housemate",
-      "kind": "class",
-      "label": "Housemate"
-    },
-    "CLS-Chore": {
-      "id": "CLS-Chore",
-      "kind": "class",
-      "label": "Chore"
-    },
-    "CLS-Assignment": {
-      "id": "CLS-Assignment",
-      "kind": "class",
-      "label": "Assignment"
-    },
-    "CLS-ChoreState": {
-      "id": "CLS-ChoreState",
-      "kind": "class",
-      "label": "ChoreState"
-    },
-    "src/app/__init__.py": {
-      "id": "src/app/__init__.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/assignment.py": {
-      "id": "src/app/assignment.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/assignment_planner.py": {
-      "id": "src/app/assignment_planner.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/chore.py": {
-      "id": "src/app/chore.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/chore_cli.py": {
-      "id": "src/app/chore_cli.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/chore_service.py": {
-      "id": "src/app/chore_service.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/chore_state.py": {
-      "id": "src/app/chore_state.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/errors.py": {
-      "id": "src/app/errors.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/housemate.py": {
-      "id": "src/app/housemate.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/main.py": {
-      "id": "src/app/main.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/state_store.py": {
-      "id": "src/app/state_store.py",
-      "kind": "file",
-      "label": ""
-    },
-    "src/app/timeutil.py": {
-      "id": "src/app/timeutil.py",
-      "kind": "file",
-      "label": ""
     }
   },
   "links": [
-    {
-      "source": "REQ-5",
-      "target": "tests/test_assignment.py::test_req_5_assigns_every_chore_once_for_the_current_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_assignment.py::test_req_5_only_one_assignment_per_chore_and_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_assignment.py::test_req_5_plan_week_creates_one_assignment_per_chore",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_prefers_housemate_with_fewest_assignments_of_that_chore",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_counts_are_per_chore",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_tie_break_is_longest_time_since_last_assignment",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_tie_break_is_name",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_removed_housemate_is_never_selected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_removed_housemate_gets_no_new_assignment_via_service",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-6",
-      "target": "tests/test_assignment.py::test_req_6_rotation_evens_out_over_many_weeks",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "tests/test_assignment.py::test_req_14_repeated_assign_prints_existing_assignments",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "tests/test_assignment.py::test_req_15_reassign_replaces_current_week_with_active_housemates",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-15",
-      "target": "tests/test_assignment.py::test_req_15_reassign_keeps_assignments_of_other_weeks",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-16",
-      "target": "tests/test_assignment.py::test_req_16_every_recorded_status_counts_towards_the_rotation",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-25",
-      "target": "tests/test_assignment.py::test_req_25_assign_without_active_housemate_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-25",
-      "target": "tests/test_assignment.py::test_req_25_assign_without_any_housemate_fails",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_chores.py::test_req_3_add_chore",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_chores.py::test_req_3_reject_duplicate_chore_case_insensitively",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_chores.py::test_req_3_reject_empty_chore_name",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-4",
-      "target": "tests/test_chores.py::test_req_4_remove_unused_chore",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-4",
-      "target": "tests/test_chores.py::test_req_4_refuse_removal_when_chore_has_history",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-4",
-      "target": "tests/test_chores.py::test_req_4_refuse_removal_when_chore_only_in_old_history",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-4",
-      "target": "tests/test_chores.py::test_req_4_remove_unknown_chore_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-3",
-      "target": "tests/test_chores.py::test_req_3_chore_roundtrip",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_cli.py::test_req_13_file_flag_selects_an_alternative_data_file",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_cli.py::test_req_13_file_flag_equals_form",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-13",
-      "target": "tests/test_cli.py::test_req_13_default_path_is_chores_json_in_the_working_directory",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_unknown_command_prints_error_and_exits_non_zero",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_no_command_is_an_error",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_unknown_housemate_leaves_the_file_untouched",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_removing_a_removed_housemate_fails",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_malformed_iso_week_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_file_flag_without_a_path_fails",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_extra_arguments_are_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_assign_without_active_housemate_leaves_the_file_untouched",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_cli.py::test_req_20_success_exits_zero_and_writes_to_stdout",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_done_skip.py::test_req_8_mark_done_records_the_completion_timestamp",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_done_skip.py::test_req_8_mark_done_accepts_a_lowercase_iso_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_done_skip.py::test_req_8_mark_done_unknown_assignment_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-8",
-      "target": "tests/test_done_skip.py::test_req_8_mark_done_rejects_a_malformed_iso_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-9",
-      "target": "tests/test_done_skip.py::test_req_9_report_skip_records_the_skip",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-9",
-      "target": "tests/test_done_skip.py::test_req_9_report_skip_unknown_assignment_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-9",
-      "target": "tests/test_done_skip.py::test_req_9_report_skip_unknown_housemate_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-9",
-      "target": "tests/test_done_skip.py::test_req_9_report_skip_rejects_a_malformed_iso_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-26",
-      "target": "tests/test_done_skip.py::test_req_26_mark_done_is_accepted_for_a_removed_housemate",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-26",
-      "target": "tests/test_done_skip.py::test_req_26_skip_is_accepted_for_a_removed_housemate_and_counted",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-1",
-      "target": "tests/test_housemates.py::test_req_1_add_housemate",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-1",
-      "target": "tests/test_housemates.py::test_req_1_add_housemate_trims_the_name",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-1",
-      "target": "tests/test_housemates.py::test_req_1_reject_duplicate_housemate_case_insensitively",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-1",
-      "target": "tests/test_housemates.py::test_req_1_reject_empty_housemate_name",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_housemates.py::test_req_2_housemate_mark_removed_keeps_identity",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_housemates.py::test_req_2_remove_housemate_is_a_soft_delete",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_housemates.py::test_req_2_removal_keeps_history_and_skip_record",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_housemates.py::test_req_2_remove_unknown_housemate_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-2",
-      "target": "tests/test_housemates.py::test_req_2_remove_already_removed_housemate_fails_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-24",
-      "target": "tests/test_housemates.py::test_req_24_readding_removed_housemate_reactivates_record",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-24",
-      "target": "tests/test_housemates.py::test_req_24_reactivated_housemate_keeps_skip_count",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-18",
-      "target": "tests/test_isoweek.py::test_req_18_iso_weeks_run_from_monday_to_sunday",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-18",
-      "target": "tests/test_isoweek.py::test_req_18_year_boundary_weeks_52_53_and_1",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-18",
-      "target": "tests/test_isoweek.py::test_req_18_current_week_is_derived_from_the_system_date",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-18",
-      "target": "tests/test_isoweek.py::test_req_18_normalize_accepts_valid_weeks",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-18",
-      "target": "tests/test_isoweek.py::test_req_18_normalize_rejects_invalid_weeks",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-7",
-      "target": "tests/test_reports.py::test_req_7_current_week_table_has_one_row_per_chore",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-7",
-      "target": "tests/test_reports.py::test_req_7_current_week_table_is_empty_without_assignments",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-10",
-      "target": "tests/test_reports.py::test_req_10_hall_of_shame_lists_skippers_ordered_by_skips_then_name",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-10",
-      "target": "tests/test_reports.py::test_req_10_hall_of_shame_is_empty_without_skips",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-17",
-      "target": "tests/test_reports.py::test_req_17_history_lists_every_assignment_with_status",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-17",
-      "target": "tests/test_reports.py::test_req_17_history_is_empty_without_assignments",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-19",
-      "target": "tests/test_reports.py::test_req_19_fairness_table_shows_counts_per_active_housemate",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_storage.py::test_req_11_full_state_is_persisted_and_reloaded",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_storage.py::test_req_11_removed_status_is_persisted",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_storage.py::test_req_11_history_is_written_after_every_state_changing_command",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-12",
-      "target": "tests/test_storage.py::test_req_12_creates_empty_json_structure_when_missing",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-12",
-      "target": "tests/test_storage.py::test_req_12_first_command_creates_the_file",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-21",
-      "target": "tests/test_storage.py::test_req_21_state_lives_in_the_file_between_runs",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-22",
-      "target": "tests/test_storage.py::test_req_22_save_writes_via_temporary_file_and_rename",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-22",
-      "target": "tests/test_storage.py::test_req_22_interrupted_write_keeps_the_previous_file",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-23",
-      "target": "tests/test_storage.py::test_req_23_large_history_fixture_has_10000_entries",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-23",
-      "target": "tests/test_storage.py::test_req_23_single_command_finishes_within_a_second",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_swap_exchanges_the_two_current_week_assignments",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_swap_accepts_names_in_any_case",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_swap_exchanges_all_current_week_chores_of_a_housemate",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_swap_leaves_other_weeks_untouched",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_unknown_housemate_is_rejected_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_removed_housemate_is_rejected_without_change",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_same_housemate_twice_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_week_without_assignments_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_housemate_without_current_week_assignment_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_second_swap_in_the_same_week_is_rejected",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_swap_is_allowed_again_in_a_new_iso_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_swap_marker_is_per_housemate_and_iso_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-5",
-      "target": "tests/test_swap_chores.py::test_req_5_swap_edits_the_stored_assignments_instead_of_replanning",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-7",
-      "target": "tests/test_swap_chores.py::test_req_7_weekly_table_shows_the_post_swap_pairing",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_swap_chores.py::test_req_11_swap_markers_are_persisted_per_housemate_and_week",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_swap_chores.py::test_req_11_swap_bookkeeping_survives_a_reload",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-11",
-      "target": "tests/test_swap_chores.py::test_req_11_a_file_without_swap_markers_still_loads_and_allows_a_swap",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-14",
-      "target": "tests/test_swap_chores.py::test_req_14_repeated_assign_after_a_swap_prints_the_post_swap_pairing",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-27",
-      "target": "tests/test_swap_chores.py::test_req_27_cli_swap_prints_the_new_pairing_and_exits_zero",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_unknown_housemate_is_an_error",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_removed_housemate_is_an_error",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_same_housemate_twice_is_an_error",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_without_current_week_assignments_is_an_error",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_twice_in_the_same_week_is_an_error",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-20",
-      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_argument_count_is_validated",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "tests/test_swap_chores.py::test_req_28_fairness_counts_follow_the_post_swap_holder",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "tests/test_swap_chores.py::test_req_28_skip_counts_follow_the_post_swap_holder",
-      "relation": "verified_by"
-    },
-    {
-      "source": "REQ-28",
-      "target": "tests/test_swap_chores.py::test_req_28_done_is_reported_for_the_post_swap_holder",
-      "relation": "verified_by"
-    },
     {
       "source": "REQ-1",
       "target": "UC-1",
@@ -2084,11 +1549,6 @@
     },
     {
       "source": "CLS-Housemate",
-      "target": "DIAG-seq_add_housemate",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-Housemate",
       "target": "DIAG-seq_remove_housemate",
       "relation": "shown_in"
     },
@@ -2184,11 +1644,6 @@
     },
     {
       "source": "CLS-ChoreState",
-      "target": "DIAG-seq_add_housemate",
-      "relation": "shown_in"
-    },
-    {
-      "source": "CLS-ChoreState",
       "target": "DIAG-seq_swap_chores",
       "relation": "shown_in"
     },
@@ -2224,11 +1679,6 @@
     },
     {
       "source": "REQ-5",
-      "target": "src/app/assignment.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-7",
       "target": "src/app/assignment.py",
       "relation": "implemented_in"
     },
@@ -2284,11 +1734,6 @@
     },
     {
       "source": "REQ-18",
-      "target": "src/app/assignment_planner.py",
-      "relation": "implemented_in"
-    },
-    {
-      "source": "REQ-28",
       "target": "src/app/assignment_planner.py",
       "relation": "implemented_in"
     },
@@ -2598,11 +2043,6 @@
       "relation": "implemented_in"
     },
     {
-      "source": "REQ-20",
-      "target": "src/app/main.py",
-      "relation": "implemented_in"
-    },
-    {
       "source": "REQ-21",
       "target": "src/app/main.py",
       "relation": "implemented_in"
@@ -2706,6 +2146,541 @@
       "source": "TICKET-1",
       "target": "src/app/main.py",
       "relation": "changes"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_assignment.py::test_req_5_assigns_every_chore_once_for_the_current_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_assignment.py::test_req_5_only_one_assignment_per_chore_and_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_assignment.py::test_req_5_plan_week_creates_one_assignment_per_chore",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_prefers_housemate_with_fewest_assignments_of_that_chore",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_counts_are_per_chore",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_tie_break_is_longest_time_since_last_assignment",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_tie_break_is_name",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_removed_housemate_is_never_selected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_removed_housemate_gets_no_new_assignment_via_service",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-6",
+      "target": "tests/test_assignment.py::test_req_6_rotation_evens_out_over_many_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_assignment.py::test_req_14_repeated_assign_prints_existing_assignments",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_assignment.py::test_req_15_reassign_replaces_current_week_with_active_housemates",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-15",
+      "target": "tests/test_assignment.py::test_req_15_reassign_keeps_assignments_of_other_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-16",
+      "target": "tests/test_assignment.py::test_req_16_every_recorded_status_counts_towards_the_rotation",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_assignment.py::test_req_25_assign_without_active_housemate_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-25",
+      "target": "tests/test_assignment.py::test_req_25_assign_without_any_housemate_fails",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_chores.py::test_req_3_add_chore",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_chores.py::test_req_3_reject_duplicate_chore_case_insensitively",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_chores.py::test_req_3_reject_empty_chore_name",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_chores.py::test_req_4_remove_unused_chore",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_chores.py::test_req_4_refuse_removal_when_chore_has_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_chores.py::test_req_4_refuse_removal_when_chore_only_in_old_history",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-4",
+      "target": "tests/test_chores.py::test_req_4_remove_unknown_chore_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-3",
+      "target": "tests/test_chores.py::test_req_3_chore_roundtrip",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_cli.py::test_req_13_file_flag_selects_an_alternative_data_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_cli.py::test_req_13_file_flag_equals_form",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-13",
+      "target": "tests/test_cli.py::test_req_13_default_path_is_chores_json_in_the_working_directory",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_unknown_command_prints_error_and_exits_non_zero",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_no_command_is_an_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_unknown_housemate_leaves_the_file_untouched",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_removing_a_removed_housemate_fails",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_malformed_iso_week_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_file_flag_without_a_path_fails",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_extra_arguments_are_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_assign_without_active_housemate_leaves_the_file_untouched",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_cli.py::test_req_20_success_exits_zero_and_writes_to_stdout",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_done_skip.py::test_req_8_mark_done_records_the_completion_timestamp",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_done_skip.py::test_req_8_mark_done_accepts_a_lowercase_iso_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_done_skip.py::test_req_8_mark_done_unknown_assignment_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-8",
+      "target": "tests/test_done_skip.py::test_req_8_mark_done_rejects_a_malformed_iso_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_done_skip.py::test_req_9_report_skip_records_the_skip",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_done_skip.py::test_req_9_report_skip_unknown_assignment_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_done_skip.py::test_req_9_report_skip_unknown_housemate_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-9",
+      "target": "tests/test_done_skip.py::test_req_9_report_skip_rejects_a_malformed_iso_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "tests/test_done_skip.py::test_req_26_mark_done_is_accepted_for_a_removed_housemate",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-26",
+      "target": "tests/test_done_skip.py::test_req_26_skip_is_accepted_for_a_removed_housemate_and_counted",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-1",
+      "target": "tests/test_housemates.py::test_req_1_add_housemate",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-1",
+      "target": "tests/test_housemates.py::test_req_1_add_housemate_trims_the_name",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-1",
+      "target": "tests/test_housemates.py::test_req_1_reject_duplicate_housemate_case_insensitively",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-1",
+      "target": "tests/test_housemates.py::test_req_1_reject_empty_housemate_name",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_housemates.py::test_req_2_housemate_mark_removed_keeps_identity",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_housemates.py::test_req_2_remove_housemate_is_a_soft_delete",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_housemates.py::test_req_2_removal_keeps_history_and_skip_record",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_housemates.py::test_req_2_remove_unknown_housemate_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-2",
+      "target": "tests/test_housemates.py::test_req_2_remove_already_removed_housemate_fails_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_housemates.py::test_req_24_readding_removed_housemate_reactivates_record",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-24",
+      "target": "tests/test_housemates.py::test_req_24_reactivated_housemate_keeps_skip_count",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_isoweek.py::test_req_18_iso_weeks_run_from_monday_to_sunday",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_isoweek.py::test_req_18_year_boundary_weeks_52_53_and_1",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_isoweek.py::test_req_18_current_week_is_derived_from_the_system_date",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_isoweek.py::test_req_18_normalize_accepts_valid_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-18",
+      "target": "tests/test_isoweek.py::test_req_18_normalize_rejects_invalid_weeks",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_reports.py::test_req_7_current_week_table_has_one_row_per_chore",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_reports.py::test_req_7_current_week_table_is_empty_without_assignments",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_reports.py::test_req_10_hall_of_shame_lists_skippers_ordered_by_skips_then_name",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-10",
+      "target": "tests/test_reports.py::test_req_10_hall_of_shame_is_empty_without_skips",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_reports.py::test_req_17_history_lists_every_assignment_with_status",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-17",
+      "target": "tests/test_reports.py::test_req_17_history_is_empty_without_assignments",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-19",
+      "target": "tests/test_reports.py::test_req_19_fairness_table_shows_counts_per_active_housemate",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_storage.py::test_req_11_full_state_is_persisted_and_reloaded",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_storage.py::test_req_11_removed_status_is_persisted",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_storage.py::test_req_11_history_is_written_after_every_state_changing_command",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_storage.py::test_req_12_creates_empty_json_structure_when_missing",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-12",
+      "target": "tests/test_storage.py::test_req_12_first_command_creates_the_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-21",
+      "target": "tests/test_storage.py::test_req_21_state_lives_in_the_file_between_runs",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_storage.py::test_req_22_save_writes_via_temporary_file_and_rename",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-22",
+      "target": "tests/test_storage.py::test_req_22_interrupted_write_keeps_the_previous_file",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_storage.py::test_req_23_large_history_fixture_has_10000_entries",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-23",
+      "target": "tests/test_storage.py::test_req_23_single_command_finishes_within_a_second",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_swap_exchanges_the_two_current_week_assignments",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_swap_accepts_names_in_any_case",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_swap_exchanges_all_current_week_chores_of_a_housemate",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_swap_leaves_other_weeks_untouched",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_unknown_housemate_is_rejected_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_removed_housemate_is_rejected_without_change",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_same_housemate_twice_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_week_without_assignments_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_housemate_without_current_week_assignment_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_second_swap_in_the_same_week_is_rejected",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_swap_is_allowed_again_in_a_new_iso_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_swap_marker_is_per_housemate_and_iso_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-5",
+      "target": "tests/test_swap_chores.py::test_req_5_swap_edits_the_stored_assignments_instead_of_replanning",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-7",
+      "target": "tests/test_swap_chores.py::test_req_7_weekly_table_shows_the_post_swap_pairing",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_swap_chores.py::test_req_11_swap_markers_are_persisted_per_housemate_and_week",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_swap_chores.py::test_req_11_swap_bookkeeping_survives_a_reload",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-11",
+      "target": "tests/test_swap_chores.py::test_req_11_a_file_without_swap_markers_still_loads_and_allows_a_swap",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-14",
+      "target": "tests/test_swap_chores.py::test_req_14_repeated_assign_after_a_swap_prints_the_post_swap_pairing",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-27",
+      "target": "tests/test_swap_chores.py::test_req_27_cli_swap_prints_the_new_pairing_and_exits_zero",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_unknown_housemate_is_an_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_removed_housemate_is_an_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_same_housemate_twice_is_an_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_without_current_week_assignments_is_an_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_twice_in_the_same_week_is_an_error",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-20",
+      "target": "tests/test_swap_chores.py::test_req_20_cli_swap_argument_count_is_validated",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "tests/test_swap_chores.py::test_req_28_fairness_counts_follow_the_post_swap_holder",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "tests/test_swap_chores.py::test_req_28_skip_counts_follow_the_post_swap_holder",
+      "relation": "verified_by"
+    },
+    {
+      "source": "REQ-28",
+      "target": "tests/test_swap_chores.py::test_req_28_done_is_reported_for_the_post_swap_holder",
+      "relation": "verified_by"
     }
   ]
 }

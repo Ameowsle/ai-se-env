@@ -1,4 +1,4 @@
-# Implements: REQ-5, REQ-7, REQ-8, REQ-9, REQ-11, REQ-17, REQ-27, CLS-Assignment
+# Implements: REQ-5, REQ-8, REQ-9, REQ-11, REQ-17, REQ-27, CLS-Assignment
 '''One recorded assignment of a chore to a housemate in an ISO week.'''
 
 STATUS_ASSIGNED = 'assigned'

@@ -46,8 +46,7 @@ class ChoreState:
         return None
 
     def current_week_assignments(self, iso_week):
-        week = str(iso_week) if iso_week is not None else ''
-        return [assignment for assignment in self.assignments if assignment.iso_week == week]
+        return [assignment for assignment in self.assignments if assignment.iso_week == iso_week]
 
     def assignment_count(self, housemate_name, chore_name):
         '''Number of recorded assignments (assigned, done or skipped) for a pair.'''

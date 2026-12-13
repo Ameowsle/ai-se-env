@@ -2,8 +2,6 @@ sequenceDiagram
     actor User
     participant ChoreCli
     participant ChoreService
-    participant ChoreState
-    participant Housemate
     participant JsonStateStore
 
     User->>ChoreCli: run(housemate add Alice --file data/my.json)
@@ -30,19 +28,7 @@ sequenceDiagram
         ChoreCli->>ChoreCli: print_error(duplicate housemate)
         ChoreCli-->>User: stderr message and non-zero exit
     else new name or reactivated removed name
-        ChoreService->>ChoreState: find_housemate(Alice)
-        activate ChoreState
-        ChoreState-->>ChoreService: existing removed record or none
-        deactivate ChoreState
-        opt name matches a removed housemate
-            ChoreService->>Housemate: reactivate()
-            activate Housemate
-            Housemate-->>ChoreService: removed status cleared, history and skip count kept
-            deactivate Housemate
-        end
-        opt unknown name
-            Note over ChoreService: create a new active housemate record
-        end
+        Note over ChoreService: create a new record or reactivate the removed record
         ChoreService->>JsonStateStore: save(state)
         activate JsonStateStore
         JsonStateStore-->>ChoreService: saved
