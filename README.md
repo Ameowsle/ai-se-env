@@ -11,7 +11,7 @@ A multi-agent system, powered by an LLM, that accompanies a developer through al
 | P3 Refinement | DesignAgent + DesignReviewer (the review is offered in P2 and P3) | updated diagrams, review findings |
 | P4 Code | CoderAgent (`submit_code`) | `src/` |
 | P5 Testing | TesterAgent (`submit_tests`), TestAnalyst (`submit_analysis`, runs the tests with its fix) | `tests/`, test report |
-| P6 Deployment | DeployerAgent (`submit_deployment`) | `deploy/` (Dockerfile, compose, run script) |
+| P6 Deployment | DeployerAgent (`submit_deployment`) | `deploy/` (Dockerfile, compose, run script); `README.md` of the project with how to start and test it (D54) |
 | P7 Maintenance | MaintenanceAgent (`submit_impact_analysis`) + drift check | `tickets/` with impact analysis and diff, changes applied one artefact at a time (D53) |
 
 Deterministic tools (no LLM) check every step: the design check (P2/P3), the code check (P4), the bug injector and

@@ -288,3 +288,9 @@ Format: **Dn Title** · Date · Status, then Context / Decision / Why / Conseque
 - Why: Developer control (C1, C3): a change is approved where it is made, phase by phase, like the first pass through P1 to P6. Undo makes rejecting a step cheap.
 - Consequences: The agents get the same prompts in the same order in both ways, so recorded runs still replay. The project as it was before the first step is kept in `.state.json` until the ticket is closed or discarded.
 
+**D54 The generated project gets a README written by plain code** · 2026-12-13 · accepted
+- Context: A generated project had requirements, design, code, tests and deployment, but nothing that told a reader how to start it or what it is. That was only in the chat (the DeployerAgent's "how to run") and in the comments of `deploy/run.sh`.
+- Decision: `Orchestrator.readme()` writes `README.md` in the project folder after every action, as soon as there are requirements: what the developer asked for (the first message of P1), how to start it (`deploy/run.sh`, Docker Compose or the Dockerfile, the run command of the CoderAgent, the DeployerAgent's `how_to_run`, now kept in the state), how to run the tests and the result of the last run, each requirement with its priority and verification status (D47), and what each folder holds.
+- Why: The project should be usable without aise (C6), and a reader of the submission sees each showcase's state at a glance. Plain code, not an agent: the facts are already in the artefacts, it costs no LLM call, it cannot invent a command, and it never goes out of date.
+- Consequences: The README is not an artefact of a ticket and is not sent to any agent, so prompts and recorded runs are unchanged. A hand edit of it is overwritten at the next step; the header says so.
+
