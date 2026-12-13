@@ -14,10 +14,6 @@ class Housemate:
         self.removed_at = timestamp
         return self.removed_at
 
-    def reactivate(self):
-        self.removed_at = None
-        return self.removed_at
-
     def to_dict(self):
         return {"name": self.name, "removed_at": self.removed_at}
 

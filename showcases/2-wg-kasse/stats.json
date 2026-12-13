@@ -4,13 +4,17 @@
   "classes": 15,
   "diagrams": 9,
   "source files": 18,
-  "lines of code": 1514,
+  "lines of code": 1527,
   "tests": 108,
-  "tests passing": 107,
+  "tests passing": 108,
   "tests linked to a requirement": 63,
+  "requirements verified": 27,
   "tickets": 2,
-  "LLM calls": 19,
+  "phases out of date": 0,
+  "LLM calls": 22,
   "failed LLM calls": 0,
-  "LLM seconds": 1066,
-  "tokens": 495634
+  "self-checks": 3,
+  "self-checks with a second answer": 0,
+  "LLM seconds": 1133,
+  "tokens": 558935
 }

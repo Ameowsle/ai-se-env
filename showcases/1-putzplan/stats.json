@@ -8,9 +8,13 @@
   "tests": 134,
   "tests passing": 134,
   "tests linked to a requirement": 107,
+  "requirements verified": 28,
   "tickets": 1,
+  "phases out of date": 0,
   "LLM calls": 19,
   "failed LLM calls": 0,
+  "self-checks": 0,
+  "self-checks with a second answer": 0,
   "LLM seconds": 1108,
   "tokens": 496864
 }
