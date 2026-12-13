@@ -334,7 +334,8 @@ class Orchestrator:
         return hashlib.sha256(json.dumps(files).encode()).hexdigest()[:16]
 
     def _record_basis(self, *phases: Phase) -> None:
-        """The phase is now built from the current state of its inputs: approved again, or generated anew."""
+        """The phase is now built from the current state of its inputs: approved again, or generated anew. Writers
+        call it only when the agent returned files: an answer with questions only changes nothing (D48)."""
         for p in phases:
             if p in UPSTREAM:
                 self.state.basis[p] = self._fingerprint(UPSTREAM[p])
@@ -492,6 +493,8 @@ class Orchestrator:
         report = self._drift()
         reply = self._design(f"The code was edited by hand. Update the design so it matches the code.\n"
                              f"Drift:\n{report.summary()}\n\n" + _sec("Code", self.ws.snapshot("src", "*.py")))
+        if self._drift().in_sync:
+            self._record_basis(Phase.CODE)          # the design now follows the code, so the code is current (D48)
         return f"{reply}\n\n**Drift check afterwards:** {self._drift().summary()}"
 
     @action
@@ -528,7 +531,7 @@ class Orchestrator:
         instruction = (f"Apply ticket {t['id']}: {t['text']}\n\nImpact analysis:\n"
                        + "\n".join(f"- {c['artefact']} {c['ids']}: {c['description']}" for c in changes))
         design_changed = False      # the code has to follow the design only if this ticket changed the design
-        steps = {"requirements": lambda: self._requirements(instruction, history=False),
+        steps = {"requirements": lambda: self._requirements(instruction, history=False, named=t["text"]),
                  "design": lambda: self._design(instruction),
                  "code": lambda: self._code(instruction, follow_design=design_changed),
                  "tests": lambda: self._tests(instruction), "deployment": lambda: self._deploy(instruction)}
@@ -708,13 +711,17 @@ class Orchestrator:
         }
 
     # ------------------------------------------------------------------ phase handlers
-    def _requirements(self, text: str, history: bool = True) -> str:
+    def _requirements(self, text: str, history: bool = True, named: str | None = None) -> str:
+        """P1, also for tickets. `named` is the developer's own text: only a requirement id named there may be
+        removed (D45). For a ticket that is the ticket text, not the impact analysis, which lists ids of every
+        artefact the ticket touches."""
+        named = text if named is None else named
         convo = "\n".join(f"{m.role}: {m.content}" for m in self.state.chat
                           if m.phase == Phase.REQUIREMENTS) if history else text
         agent = requirements.build_agent()
         prompt = _sec("Conversation", convo) + _sec("Current requirements.md", self.ws.read("requirements.md"))
         r, sc = self._produce(agent, prompt, "submit_requirements", "complete list, unique ids",
-                              lambda a: self._requirements_problems(a, text))
+                              lambda a: self._requirements_problems(a, text, named))
         points = len(NUMBERED.findall(text))
         if self._may_correct(sc) and r.requirements and len(r.requirements) < points:
             # Seen with DeepSeek: "full list below" with 1 requirement for 5 numbered answers. Asked again once.
@@ -724,7 +731,7 @@ class Orchestrator:
         kept = []
         if r.requirements:
             reqs, kept = _merge_requirements(parse_requirements(self.ws.read("requirements.md")),
-                                             [q.model_dump() for q in r.requirements], text)
+                                             [q.model_dump() for q in r.requirements], named)
             self.ws.write("requirements.md", render_requirements(reqs))
             self._sync_requirements(reqs)
         out = [r.message]
@@ -739,7 +746,7 @@ class Orchestrator:
             out.append(sc.summary(list_problems=True))
         return "\n\n".join(out)
 
-    def _requirements_problems(self, r, text: str) -> list[str]:
+    def _requirements_problems(self, r, text: str, named: str | None = None) -> list[str]:
         """submit_requirements: a message for the developer, a complete list (D35), unique ids."""
         problems = []
         if _blank(r.message):
@@ -753,7 +760,8 @@ class Orchestrator:
         if dup := sorted({i for i in ids if ids.count(i) > 1}):
             problems.append(f"requirement ids used more than once: {', '.join(dup)}")
         if r.requirements and (gone := _dropped(parse_requirements(self.ws.read("requirements.md")),
-                                                 [q.model_dump() for q in r.requirements], text)):
+                                                 [q.model_dump() for q in r.requirements],
+                                                 text if named is None else named)):
             problems.append(f"{len(gone)} requirement(s) of the current list are missing: {', '.join(gone[:15])}"
                             + (" ..." if len(gone) > 15 else "") + ". Return the complete list with every current "
                             "requirement; remove one only when the developer names its id")
@@ -946,7 +954,8 @@ class Orchestrator:
         if r.run_command:
             self.state.run_command = r.run_command
         self._relink_code()
-        self._record_basis(Phase.CODE)
+        if r.files:
+            self._record_basis(Phase.CODE)
         return written
 
     def _code_problems(self, written: list[str], follow_design: bool, root: Path | None = None) -> list[str]:
@@ -972,6 +981,7 @@ class Orchestrator:
             return self._code_problems(sorted(files), follow_design, root)
 
     def _tests(self, text: str) -> str:
+        tests_before = self._fingerprint(("tests/",))
         current = self.ws.snapshot("tests", "test_*.py") if self.ws.files("tests", "test_*.py") else ""
         gaps = _gap_sec(self.state.test_gaps)
         r, sc = self._produce(tester.build_agent(), self._ctx(design=True, code=True)
@@ -990,7 +1000,8 @@ class Orchestrator:
             for f in r.files:
                 self.ws.write(_place(f.path, "tests"), f.content)
         self._relink_tests()
-        self._record_basis(Phase.TEST)
+        if r.files or self._fingerprint(("tests/",)) != tests_before:
+            self._record_basis(Phase.TEST)
         self.state.test_gaps = _merge_gaps(self.state.test_gaps, r.gaps, r.resolved)
         return (f"{r.message}\n\n" + self._run_tests() + (f"\n\n{sc.summary(list_problems=True)}" if sc else "")
                 + _gap_list("Not tested, or only partly, so not counted as verified", self.state.test_gaps))
@@ -1014,8 +1025,10 @@ class Orchestrator:
                 problems.append(f"{len(unlinked)} test(s) are not named test_req_<n>_<what>, so they are linked to no "
                                 f"requirement: {', '.join(unlinked[:8])}" + (" ..." if len(unlinked) > 8 else ""))
             tested = {f"REQ-{n}" for t in tests for _, n in TEST_FN.findall((root / t).read_text(encoding="utf-8"))}
+            declared = ({g.requirement for g in suite.gaps} | {g["requirement"] for g in self.state.test_gaps}) \
+                - set(suite.resolved)                                        # a declared gap is no missing test
             untested = [r["id"] for r in parse_requirements(self.ws.read("requirements.md"))
-                        if r["kind"] == "functional" and r["priority"] == "must" and r["id"] not in tested]
+                        if r["kind"] == "functional" and r["priority"] == "must" and r["id"] not in tested | declared]
             if untested:                                                     # D49
                 problems.append(f"{len(untested)} functional must requirement(s) have no test named test_req_<n>_<what>: "
                                 + ", ".join(untested[:10]) + (" ..." if len(untested) > 10 else "")
@@ -1067,7 +1080,8 @@ class Orchestrator:
             self.ws.write(path, f.content)
             if path.endswith(".sh"):
                 (self.ws.root / path).chmod(0o755)
-        self._record_basis(Phase.DEPLOY)
+        if r.files:
+            self._record_basis(Phase.DEPLOY)
 
     def _ticket(self, text: str) -> str:
         """P7. A new ticket gets an impact analysis. While a ticket is pending, a message answers its questions:
@@ -1166,7 +1180,7 @@ class Orchestrator:
         report = self.state.test_report
         outcomes: dict[str, list[str]] = {}
         for c in report.cases if report else []:
-            if c.requirement:
+            if c.requirement and c.outcome != "skipped":     # a skipped test shows nothing either way
                 outcomes.setdefault(c.requirement, []).append(c.outcome)
         not_met = {g["requirement"] for g in self.state.code_gaps}
         partly = {g["requirement"] for g in self.state.test_gaps}
