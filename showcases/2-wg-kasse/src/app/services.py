@@ -131,16 +131,15 @@ class ExpenseService:
     def create_expense(self, payload):
         data = self.validate(payload)
 
-        if self.members.get_member(data["payer_id"]) is None:
-            raise ApiError(400, f"unknown member id: {data['payer_id']}")
-
-        participants = []
+        known = {
+            member["id"]: member
+            for member in self.members.get_members(data["participant_ids"])
+        }
         for member_id in data["participant_ids"]:
-            member = self.members.get_member(member_id)
-            if member is None:
+            if member_id not in known:
                 raise ApiError(400, f"unknown member id: {member_id}")
-            participants.append(member)
 
+        participants = [known[member_id] for member_id in data["participant_ids"]]
         shares = self.money.split(data["amount_rappen"], participants)
         return self.expenses.insert_expense(
             data["payer_id"],

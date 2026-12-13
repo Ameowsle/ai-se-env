@@ -153,7 +153,7 @@
     "DIAG-classes": {
       "id": "DIAG-classes",
       "kind": "diagram",
-      "label": "Class diagram"
+      "label": "Classes"
     },
     "DIAG-seq_start_server": {
       "id": "DIAG-seq_start_server",
@@ -163,7 +163,7 @@
     "DIAG-seq_view_dashboard": {
       "id": "DIAG-seq_view_dashboard",
       "kind": "diagram",
-      "label": "View dashboard: expenses, balances and settle-up"
+      "label": "Open web app and view dashboard"
     },
     "DIAG-seq_add_expense": {
       "id": "DIAG-seq_add_expense",
@@ -188,7 +188,7 @@
     "DIAG-components": {
       "id": "DIAG-components",
       "kind": "diagram",
-      "label": "Components"
+      "label": "Components and deployment"
     },
     "UC-1": {
       "id": "UC-1",
@@ -1008,6 +1008,11 @@
       "relation": "realized_by"
     },
     {
+      "source": "REQ-13",
+      "target": "CLS-MemberRepository",
+      "relation": "realized_by"
+    },
+    {
       "source": "CLS-MemberRepository",
       "target": "DIAG-classes",
       "relation": "shown_in"
@@ -1554,6 +1559,11 @@
     },
     {
       "source": "REQ-11",
+      "target": "src/app/member_repository.py",
+      "relation": "implemented_in"
+    },
+    {
+      "source": "REQ-13",
       "target": "src/app/member_repository.py",
       "relation": "implemented_in"
     },

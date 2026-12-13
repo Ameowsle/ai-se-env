@@ -114,7 +114,13 @@ def test_req_18_settle_up_endpoint_uses_calculator_transfer_shape(env):
         assert {'from', 'to', 'amount'} <= set(transfer)
         assert isinstance(transfer['amount'], int) and transfer['amount'] > 0
     assert all(t['from'] != t['to'] for t in transfers)
-    assert sum(t['amount'] for t in transfers if t['to'] == ids['Anna']) == 667
+    # 1000 Rappen split three ways: Anna (alphabetically first) receives the
+    # remainder Rappen, so her share is 334 and her balance is 1000 - 334 = 666.
+    anna_balance = next(
+        b['balance_rappen'] for b in env['balance_service'].balances() if b['id'] == ids['Anna']
+    )
+    assert anna_balance == 666
+    assert sum(t['amount'] for t in transfers if t['to'] == ids['Anna']) == anna_balance
 
 
 @pytest.mark.parametrize(

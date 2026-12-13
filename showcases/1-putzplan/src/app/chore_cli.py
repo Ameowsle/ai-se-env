@@ -17,15 +17,13 @@ class ChoreCli:
     def run(self, argv):
         arguments = list(argv) if argv is not None else []
         try:
-            path_was_given = self._has_file_argument(arguments)
             data_path = self.resolve_data_path(arguments)
             command, params = self._parse(arguments)
         except ChoreError as error:
             self.print_error(str(error))
             return 1
 
-        if path_was_given:
-            self._service.set_data_path(data_path)
+        self._service.set_data_path(data_path)
         try:
             rows = self._execute(command, params)
         except ChoreError as error:
@@ -34,15 +32,6 @@ class ChoreCli:
 
         self.print_table(rows)
         return 0
-
-    @staticmethod
-    def _has_file_argument(argv):
-        for argument in argv:
-            if argument == '--file':
-                return True
-            if isinstance(argument, str) and argument.startswith('--file='):
-                return True
-        return False
 
     def resolve_data_path(self, argv):
         '''Consume --file PATH / --file=PATH from argv and return the path.'''
@@ -63,7 +52,7 @@ class ChoreCli:
             index += 1
         if not str(path).strip():
             raise ChoreError('--file requires a path')
-        return path
+        return str(path)
 
     def print_table(self, rows):
         table = [['' if cell is None else str(cell) for cell in row] for row in rows or []]

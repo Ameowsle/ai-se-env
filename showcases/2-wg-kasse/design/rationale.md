@@ -16,3 +16,10 @@ No new class or method is needed; the rest of the design already satisfies the r
 - SettleUpService is removed instead of kept as a second facade: it would only forward to BalanceService.suggest_transfers(), and the requirements are equally served with one class less. ApiRouter talks to BalanceService directly and GET /api/settle-up keeps its response shape.
 - 'Fewest transfers' is interpreted as the existing REQ-18 greedy result (at most n-1 transfers, all balances zero), so no requirement text changes and the algorithm stays deterministic.
 - No new module dependency, no schema change and no port/command change, so the component and start-up diagrams stay as they are.
+
+## Change
+- REQ-13 requires rejecting unknown member IDs, and REQ-9 requires the payer to be a participant, so the lookup must cover payer + all participants, not one id.
+- MemberRepository.get_members(member_ids) returns only the rows it found; comparing the count with the requested ids detects every unknown id in one query instead of N queries.
+- get_member(member_id) is kept because seq_record_settlement validates the two settlement parties individually.
+- The unknown-id check runs before Money.split() and before insert_expense(), so nothing is written for a rejected payload (no partial expense rows).
+- No other diagram changes: the component diagram and the remaining sequences already reference classes and methods that still exist.

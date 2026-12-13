@@ -22,3 +22,9 @@ JSON reading and writing stays in one class, now behind a small StateStore port,
 - All swap rejections (unknown/removed housemate, same name twice, no current-week assignment, already swapped) happen before any save, so the atomic StateStore.save is called only on success and the JSON file stays byte-identical on error (REQ-20).
 - Because the swap rewrites the housemate on the assignments, the weekly table, the fairness counts and the skip counts automatically attribute that week to the post-swap holders; no extra query code is needed.
 - ChoreService keeps orchestration and error messages, ChoreCli stays a thin parser/printer, and the new command needs no new component.
+
+## Change
+- Reactivation is behaviour of the housemate record, so it lives on Housemate as reactivate() (clearing the removed status/timestamp) next to mark_removed(timestamp); the history and skip data remain untouched.
+- ChoreService decides reactivate-versus-create after ChoreState.find_housemate(name) returns a removed record, which keeps the REQ-24 policy in the service and the state lookup in the state object.
+- The class diagram gained a ChoreService -> Housemate association labelled with mark_removed(timestamp), reactivate() so both soft-delete directions are visible.
+- Nothing else changed: the JSON schema, swap bookkeeping, fairness planning and CLI port stay as approved, so only these two diagrams needed editing.

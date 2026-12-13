@@ -17,3 +17,6 @@
 {"time": "2026-12-11T17:05:08", "agent": "CoderAgent", "phase": "P7 Maintenance", "seconds": 13.5, "requests": 1, "input_tokens": 19490, "output_tokens": 5978}
 {"time": "2026-12-11T17:05:47", "agent": "TesterAgent", "phase": "P7 Maintenance", "seconds": 38.9, "requests": 1, "input_tokens": 30352, "output_tokens": 18221}
 {"time": "2026-12-11T17:05:56", "agent": "DeployerAgent", "phase": "P7 Maintenance", "seconds": 6.1, "requests": 1, "input_tokens": 19851, "output_tokens": 1816}
+{"time": "2026-12-12T14:54:11", "agent": "DesignAgent", "phase": "P2 Design", "seconds": 19.7, "requests": 1, "input_tokens": 8434, "output_tokens": 7303, "submissions": 1}
+{"time": "2026-12-12T14:57:39", "agent": "CoderAgent", "phase": "P4 Code", "seconds": 9.8, "requests": 1, "input_tokens": 19071, "output_tokens": 3200, "submissions": 1}
+{"time": "2026-12-12T14:59:21", "agent": "TestAnalyst", "phase": "P5 Testing", "seconds": 37.1, "requests": 1, "input_tokens": 18695, "output_tokens": 6598, "submissions": 1}

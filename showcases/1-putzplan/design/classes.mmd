@@ -40,6 +40,7 @@ classDiagram
     class Housemate {
         +is_active()
         +mark_removed(timestamp)
+        +reactivate()
         +to_dict()
         +from_dict(data)
     }
@@ -69,6 +70,7 @@ classDiagram
     ChoreService --> AssignmentPlanner : plan_week(state)
     ChoreService --> StateStore : set_path(path), ensure_initialized(), load(), save(state)
     ChoreService --> ChoreState : find_housemate(name), current_week_assignments(iso_week), record_swap(housemate_name, iso_week)
+    ChoreService --> Housemate : mark_removed(timestamp), reactivate()
     AssignmentPlanner --> ChoreState : reads assignment counts and last assignment times
     StateStore <|-- JsonStateStore
     ChoreState "1" o-- "*" Housemate

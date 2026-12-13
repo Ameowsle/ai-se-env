@@ -38,8 +38,19 @@ CSS = """<style>
   radial-gradient(1100px 480px at 88% 112%,rgba(232,131,74,.16),transparent 62%),
   radial-gradient(900px 520px at 18% 118%,rgba(123,92,255,.20),transparent 62%),var(--bg);
   background-attachment:fixed}
-[data-testid="stHeader"]{background:transparent}
-.block-container,[data-testid="stMainBlockContainer"]{padding-top:3rem !important;max-width:1560px}
+[data-testid="stHeader"]{background:transparent !important;pointer-events:none}
+[data-testid="stHeader"] button,[data-testid="stHeader"] a{pointer-events:auto}
+[data-testid="stAppDeployButton"]{display:none}
+.block-container,[data-testid="stMainBlockContainer"]{padding-top:1.1rem !important;padding-bottom:1rem !important;
+ max-width:1560px;box-sizing:border-box !important}
+html.aise-locked,
+html.aise-locked body,
+html.aise-locked .stApp,
+html.aise-locked [data-testid="stAppViewContainer"],
+html.aise-locked [data-testid="stMain"],
+html.aise-locked [data-testid="stMainBlockContainer"]{
+ height:100dvh !important;max-height:100dvh !important;
+ overflow:hidden !important;overflow:clip !important}
 h1,h2,h3,h4{font-family:var(--serif) !important;letter-spacing:-.01em}
 
 /* buttons: the main action glows violet, the approval glows warm */
@@ -58,9 +69,40 @@ h1,h2,h3,h4{font-family:var(--serif) !important;letter-spacing:-.01em}
 .st-key-decision{background:linear-gradient(180deg,rgba(36,40,46,.78),rgba(22,25,30,.88));
  border:1px solid rgba(168,149,255,.22);border-radius:18px;padding:.85rem 1.1rem .8rem;
  box-shadow:0 18px 50px rgba(0,0,0,.35),0 0 40px rgba(123,92,255,.08)}
-/* the chat box fits the window, so that the input field below it is always on screen */
-div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px),640px)) !important;flex:0 0 auto !important}
-.st-key-fit{position:absolute;width:0;height:0;overflow:hidden}
+/* the chat box fits the window; when chat input grows, it expands upward and shrinks the history in the same frame */
+html:not(.aise-locked) div:not([data-testid="stVerticalBlock"]):not([data-testid="stColumn"]):has(> .st-key-chatbox){
+ height:var(--aise-chat,clamp(260px,calc(100dvh - 470px),640px)) !important;
+ max-height:var(--aise-chat,clamp(260px,calc(100dvh - 470px),640px)) !important;
+ flex:0 0 auto !important;overscroll-behavior:contain}
+html.aise-locked [data-testid="stColumn"]:has(.aise-chat-col){
+ overflow-y:clip !important;overflow-x:visible !important}
+html.aise-locked .aise-chat-col{
+ display:flex !important;flex-direction:column !important;justify-content:flex-end !important;
+ height:var(--aise-chatcol,clamp(320px,calc(100dvh - 410px),720px)) !important;
+ max-height:var(--aise-chatcol,clamp(320px,calc(100dvh - 410px),720px)) !important;
+ min-height:0 !important;overflow-x:visible !important;overflow-y:clip !important;
+ padding-bottom:6px !important;box-sizing:border-box !important}
+html.aise-locked .aise-chat-slot:not(.st-key-chatbox){
+ flex:1 1 0% !important;height:0 !important;min-height:80px !important;max-height:none !important;
+ overflow:hidden !important;display:flex !important;flex-direction:column !important;box-sizing:border-box !important}
+html.aise-locked .aise-chat-inner{
+ flex:1 1 0% !important;height:100% !important;min-height:0 !important;
+ display:flex !important;flex-direction:column !important}
+html.aise-locked .st-key-chatbox{
+ flex:1 1 0% !important;height:100% !important;max-height:100% !important;min-height:0 !important;
+ overflow-y:auto !important;overflow-x:hidden !important;overscroll-behavior:contain !important;
+ box-sizing:border-box !important}
+html.aise-locked .aise-chat-slot.st-key-chatbox{
+ height:0 !important;min-height:80px !important;max-height:none !important}
+html.aise-locked .st-key-chatbox > *{flex-shrink:0 !important}
+html.aise-locked .aise-input-slot{flex:0 0 auto !important;margin-top:0 !important}
+html.aise-locked [data-testid="stChatInput"] textarea{
+ max-height:min(40dvh,calc(var(--aise-chatcol,500px) - 140px)) !important;
+ overflow-y:auto !important}
+.st-key-fit,
+div:not([data-testid="stVerticalBlock"]):not([data-testid="stColumn"]):not([data-testid="stHorizontalBlock"]):not([data-testid="stMainBlockContainer"]):has(> .st-key-fit){
+ position:absolute !important;width:0 !important;height:0 !important;overflow:hidden !important;
+ margin:0 !important;padding:0 !important;pointer-events:none !important}
 [data-testid="stChatInput"]{border:1px solid rgba(168,149,255,.55) !important;border-radius:14px !important;
  box-shadow:0 0 0 3px rgba(123,92,255,.12),0 0 26px rgba(123,92,255,.28) !important}
 [data-testid="stChatInput"]:focus-within{border-color:rgba(232,131,74,.75) !important;
@@ -69,11 +111,6 @@ div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px
 .st-key-decision [data-testid="stHorizontalBlock"]:has(>[data-testid="stColumn"]){flex-wrap:wrap;row-gap:.6rem}
 .st-key-decision [data-testid="stColumn"]{min-width:min(100%,360px)}
 .st-key-decision [data-testid="stColumn"] [data-testid="stColumn"]{min-width:0}
-/* the page starts right at the top: Streamlit's header is see-through, its Deploy button is not needed */
-[data-testid="stHeader"]{background:transparent !important;pointer-events:none}
-[data-testid="stHeader"] button,[data-testid="stHeader"] a{pointer-events:auto}
-[data-testid="stAppDeployButton"]{display:none}
-[data-testid="stMainBlockContainer"]{padding-top:1.1rem !important}
 [data-testid="stChatMessage"]{background:rgba(22,25,30,.72);border:1px solid var(--line);border-radius:14px;padding:.6rem .8rem;gap:.6rem}
 /* chat text a size smaller than the page, so that a whole answer fits in the box */
 [data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p,
@@ -85,10 +122,21 @@ div:has(> .st-key-chatbox){height:var(--aise-chat,clamp(260px,calc(100vh - 470px
 [data-baseweb="tab-highlight"]{background:var(--violet) !important;box-shadow:0 0 10px var(--violet)}
 /* all seven artefact tabs fit next to the chat on a 1280 px wide screen, without the scroll arrow */
 [data-testid="stTabs"] [role="tablist"]{gap:.5rem !important}
-/* keep the tab bar fixed and scroll only the active artefact section */
-[data-testid="stTabs"]{height:var(--aise-tabs,clamp(300px,calc(100vh - 470px),700px));overflow:hidden}
-[data-testid="stTabs"] [role="tablist"]{flex:0 0 auto}
-[data-testid="stTabs"] [role="tabpanel"]{height:calc(100% - 44px);overflow-y:auto;overflow-x:hidden;padding-right:.35rem}
+/* size each tab's native scroll container the same way as chatbox */
+div:not([data-testid="stVerticalBlock"]):not([data-testid="stColumn"]):has(> [class*="st-key-tabbody-"]){
+ height:var(--aise-tabbody,clamp(260px,calc(100dvh - 515px),660px)) !important;
+ max-height:var(--aise-tabbody,clamp(260px,calc(100dvh - 515px),660px)) !important;
+ flex:0 0 auto !important;overflow:hidden !important}
+[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [class*="st-key-tabbody-"]){
+ height:var(--aise-tabbody,clamp(260px,calc(100dvh - 515px),660px)) !important;
+ max-height:var(--aise-tabbody,clamp(260px,calc(100dvh - 515px),660px)) !important;
+ overflow:hidden !important}
+[class*="st-key-tabbody-"]{
+ height:var(--aise-tabbody,clamp(260px,calc(100dvh - 515px),660px)) !important;
+ max-height:var(--aise-tabbody,clamp(260px,calc(100dvh - 515px),660px)) !important;
+ overflow-y:auto !important;overflow-x:hidden !important;
+ overscroll-behavior:contain;padding:0 .4rem 1rem .1rem;box-sizing:border-box}
+[class*="st-key-tabbody-"] > *{flex-shrink:0 !important}
 [data-testid="stMetricValue"]{font-family:var(--serif)}
 
 /* phase stepper */
@@ -191,6 +239,20 @@ ol.ai-tl li::before{content:"";position:absolute;left:-5px;top:.42rem;width:9px;
 ol.ai-tl li.bad::before{background:var(--bad);box-shadow:0 0 8px var(--bad)}
 ol.ai-tl li.rep::before{background:var(--warn);box-shadow:0 0 8px var(--warn)}
 ol.ai-tl li small{display:block;color:var(--dim);font-family:var(--ui);font-size:.7rem;margin-top:.1rem}
+
+/* thinking indicator while an agent is computing a reply */
+[data-testid="stChatMessage"]:has(.ai-think){
+ border-color:rgba(168,149,255,.45);
+ background:linear-gradient(135deg,rgba(123,92,255,.12),rgba(232,131,74,.06),rgba(22,25,30,.78));
+ animation:aiThinkGlow 2s ease-in-out infinite}
+.ai-think{display:flex;align-items:center;gap:.65rem;color:var(--muted);font-size:.9rem;padding:.15rem 0}
+.ai-dots{display:inline-flex;gap:.28rem;align-items:center}
+.ai-dots i{display:block;width:6px;height:6px;border-radius:50%;background:var(--violet-hi);
+ box-shadow:0 0 8px rgba(123,92,255,.75);animation:aiBounce 1.2s ease-in-out infinite}
+.ai-dots i:nth-child(2){animation-delay:.16s;background:#C79BFF}
+.ai-dots i:nth-child(3){animation-delay:.32s;background:var(--glow);box-shadow:0 0 8px rgba(232,131,74,.75)}
+@keyframes aiBounce{0%,80%,100%{transform:translateY(0);opacity:.35}40%{transform:translateY(-4px);opacity:1}}
+@keyframes aiThinkGlow{0%,100%{box-shadow:0 0 0 0 rgba(123,92,255,.10)}50%{box-shadow:0 0 18px rgba(123,92,255,.25)}}
 </style>"""
 
 
@@ -434,20 +496,227 @@ def steps_html(steps: list[dict]) -> str:
     return '<ol class="ai-tl">' + "".join(items) + "</ol>"
 
 
-# Stepper, card, chat and the chat input on one screen: the header differs per phase, so a small script measures
-# where the chat box starts and gives it the rest of the window (CSS variable --aise-chat, read by the CSS above).
+def thinking(agent: str, text: str) -> str:
+    return (f'<div class="ai-head"><b>{esc(agent)}</b><span class="tag llm">LLM</span>'
+            '<span class="m">working…</span></div>'
+            f'<div class="ai-think"><span class="ai-dots"><i></i><i></i><i></i></span>'
+            f'<span>{esc(text)}</span></div>')
+
+
+# Locks the outer viewport and gives the left chat column (--aise-chatcol) and the right native tab containers
+# (--aise-tabbody) the exact remaining height below the dynamic header.
 FIT_CHAT = """<script>
-const doc = window.parent.document;
-function fit() {
-  const box = doc.querySelector('.st-key-chatbox'), input = doc.querySelector('[data-testid="stChatInput"]');
-  if (!box || !input) return;
-  const main = doc.querySelector('.stMain') || doc.body;   // the element that scrolls in Streamlit
-  const top = box.parentElement.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-  const h = Math.max(220, window.parent.innerHeight - top - input.offsetHeight - 36);
-  doc.documentElement.style.setProperty('--aise-chat', h + 'px');
-  doc.documentElement.style.setProperty('--aise-tabs', (h + input.offsetHeight + 36) + 'px');
+const win = window.parent;
+const doc = win.document;
+
+if (typeof win.__aiseFitCleanup === 'function') {
+  win.__aiseFitCleanup();
 }
-new ResizeObserver(fit).observe(doc.body);
-window.parent.addEventListener('resize', fit);
+
+const BOTTOM_PAD = 10;       // + 6px padding-bottom in .aise-chat-col = 16px
+const TABS_BOTTOM_PAD = 16;  // matches padding-bottom: 1rem on stMainBlockContainer
+let raf = 0;
+let timer = 0;
+let trackedBox = null;
+let lastBoxH = 0;
+let stickBottom = true;
+
+function setVar(name, value) {
+  const root = doc.documentElement;
+  if (root.style.getPropertyValue(name) !== value) {
+    root.style.setProperty(name, value);
+  }
+}
+
+function setOnlyClass(cls, targets) {
+  const want = new Set(targets.filter(Boolean));
+  doc.querySelectorAll('.' + cls).forEach((el) => {
+    if (!want.has(el)) el.classList.remove(cls);
+  });
+  want.forEach((el) => {
+    if (!el.classList.contains(cls)) el.classList.add(cls);
+  });
+}
+
+function tagChatFlex(box, input) {
+  let colBlock = box.parentElement;
+  while (colBlock && !colBlock.contains(input)) {
+    colBlock = colBlock.parentElement;
+  }
+  if (!colBlock) return null;
+
+  let chatSlot = box;
+  while (chatSlot.parentElement && chatSlot.parentElement !== colBlock) {
+    chatSlot = chatSlot.parentElement;
+  }
+  let inputSlot = input;
+  while (inputSlot.parentElement && inputSlot.parentElement !== colBlock) {
+    inputSlot = inputSlot.parentElement;
+  }
+  const inners = [];
+  let cur = box.parentElement;
+  while (cur && cur !== chatSlot) {
+    inners.push(cur);
+    cur = cur.parentElement;
+  }
+
+  setOnlyClass('aise-chat-col', [colBlock]);
+  setOnlyClass('aise-chat-slot', [chatSlot]);
+  setOnlyClass('aise-chat-inner', inners);
+  setOnlyClass('aise-input-slot', [inputSlot]);
+  return colBlock;
+}
+
+function resetOuterScroll(colBlock) {
+  const root = doc.documentElement;
+  const els = [
+    root,
+    doc.body,
+    doc.querySelector('.stApp'),
+    doc.querySelector('[data-testid="stAppViewContainer"]'),
+    doc.querySelector('[data-testid="stMain"], section.main'),
+    doc.querySelector('[data-testid="stMainBlockContainer"]'),
+    colBlock,
+    colBlock && colBlock.closest('[data-testid="stColumn"]'),
+  ];
+  for (const el of els) {
+    if (el && el.scrollTop) el.scrollTop = 0;
+  }
+  if (win.scrollY) win.scrollTo(0, 0);
+}
+
+function fit() {
+  raf = 0;
+  const root = doc.documentElement;
+  const box = doc.querySelector('.st-key-chatbox');
+  const input = doc.querySelector('[data-testid="stChatInput"]');
+  const tabs = doc.querySelector('[data-testid="stTabs"]');
+  if (!box || !input || !tabs) {
+    root.classList.remove('aise-locked');
+    return;
+  }
+
+  const colBlock = tagChatFlex(box, input);
+  if (!colBlock) return;
+
+  const main = doc.querySelector('[data-testid="stMain"], section.main') || root;
+  const locked = root.classList.contains('aise-locked');
+  if (locked) resetOuterScroll(colBlock);
+
+  const scrollTop = locked ? 0 : (main.scrollTop || 0);
+  const colTop = colBlock.getBoundingClientRect().top + scrollTop;
+  const tabsTop = tabs.getBoundingClientRect().top + scrollTop;
+
+  const bodies = Array.from(tabs.querySelectorAll('[class*="st-key-tabbody-"]'));
+  const activeBody = bodies.find((el) => !el.closest('[hidden]') && el.getBoundingClientRect().width > 0);
+  const tabList = tabs.querySelector('[role="tablist"]');
+  const bodyTop = activeBody
+    ? activeBody.getBoundingClientRect().top + scrollTop
+    : (tabList ? Math.ceil(tabList.getBoundingClientRect().bottom + scrollTop + 16) : tabsTop + 56);
+
+  const vh = win.innerHeight;
+  const chatColH = Math.floor(vh - colTop - BOTTOM_PAD);
+  const tabBodyH = Math.floor(vh - bodyTop - TABS_BOTTOM_PAD);
+  const sideBySide = Math.abs(colTop - tabsTop) < 40;
+
+  if (sideBySide && chatColH >= 260 && tabBodyH >= 200) {
+    root.classList.add('aise-locked');
+    setVar('--aise-chatcol', chatColH + 'px');
+    setVar('--aise-tabbody', tabBodyH + 'px');
+    resetOuterScroll(colBlock);
+  } else {
+    root.classList.remove('aise-locked');
+    setVar('--aise-chat', '420px');
+    setVar('--aise-tabbody', Math.max(420, Math.floor(vh * 0.65)) + 'px');
+  }
+}
+
+function schedule(delayed = false) {
+  if (!raf) raf = win.requestAnimationFrame(fit);
+  if (delayed) {
+    win.clearTimeout(timer);
+    timer = win.setTimeout(() => schedule(false), 220);
+  }
+}
+
+const onBoxScroll = () => {
+  if (!trackedBox || trackedBox.clientHeight !== lastBoxH) return;
+  stickBottom = trackedBox.scrollHeight - trackedBox.clientHeight - trackedBox.scrollTop < 28;
+};
+
+const boxRo = new win.ResizeObserver(() => {
+  if (!trackedBox) return;
+  const h = trackedBox.clientHeight;
+  if (h < lastBoxH && stickBottom) {
+    trackedBox.scrollTop = trackedBox.scrollHeight - h;
+  }
+  lastBoxH = h;
+});
+
+const mainBlock = doc.querySelector('[data-testid="stMainBlockContainer"]') || doc.body;
+const ro = new win.ResizeObserver(() => schedule(false));
+ro.observe(mainBlock);
+const observed = new Set([mainBlock]);
+
+function syncTargets() {
+  for (const el of observed) {
+    if (el !== mainBlock && !el.isConnected) {
+      ro.unobserve(el);
+      observed.delete(el);
+    }
+  }
+  for (const sel of ['.st-key-decision', '.ai-map']) {
+    const el = doc.querySelector(sel);
+    if (el && !observed.has(el)) {
+      ro.observe(el);
+      observed.add(el);
+    }
+  }
+  const box = doc.querySelector('.st-key-chatbox');
+  if (box !== trackedBox) {
+    if (trackedBox) {
+      trackedBox.removeEventListener('scroll', onBoxScroll);
+      boxRo.unobserve(trackedBox);
+    }
+    trackedBox = box;
+    if (trackedBox) {
+      lastBoxH = trackedBox.clientHeight;
+      stickBottom = trackedBox.scrollHeight - trackedBox.clientHeight - trackedBox.scrollTop < 28;
+      trackedBox.addEventListener('scroll', onBoxScroll, { passive: true });
+      boxRo.observe(trackedBox);
+    }
+  }
+}
+
+const mo = new win.MutationObserver((records) => {
+  syncTargets();
+  const toggled = records.some((r) => r.type === 'attributes');
+  schedule(toggled);
+});
+mo.observe(mainBlock, {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: ['open', 'hidden', 'aria-selected', 'aria-hidden'],
+});
+
+const onResize = () => schedule(true);
+const onClick = (e) => {
+  if (e.target && e.target.closest('[role="tab"]')) schedule(true);
+};
+win.addEventListener('resize', onResize);
+mainBlock.addEventListener('click', onClick);
+syncTargets();
 fit();
+
+win.__aiseFitCleanup = () => {
+  if (raf) win.cancelAnimationFrame(raf);
+  win.clearTimeout(timer);
+  if (trackedBox) trackedBox.removeEventListener('scroll', onBoxScroll);
+  boxRo.disconnect();
+  ro.disconnect();
+  mo.disconnect();
+  win.removeEventListener('resize', onResize);
+  mainBlock.removeEventListener('click', onClick);
+};
 </script>"""

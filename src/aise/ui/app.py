@@ -323,16 +323,27 @@ with chat_col:
     hint = HINTS[phase]
     if phase == Phase.MAINTENANCE and orch.state.pending_ticket:
         hint = f"Answer the questions of {orch.state.pending_ticket['id']}, or apply it with the button above…"
-    with st.container(key="fit"):   # sizes the chat box so that the input below it stays on screen
-        components.html(look.FIT_CHAT, height=0)
     if prompt := st.chat_input(hint):
-        with st.spinner(BUSY[phase]):
+        agent = BUSY[phase].split()[0]
+        with box:
+            with st.chat_message("user", avatar=":material/person:"):
+                st.markdown(demote(prompt))
+            pending = st.empty()
+            with pending.container():
+                with st.chat_message("assistant", avatar=AVATARS.get(agent, ":material/smart_toy:")):
+                    st.markdown(look.thinking(agent, BUSY[phase]), unsafe_allow_html=True)
+        try:
             orch.send(prompt)
+        finally:
+            pending.empty()
         st.rerun()
 
 with art_col:
     ws = orch.ws
-    tabs = dict(zip(TABS, call(st.tabs, TABS, default=GUIDE[phase][1], key=f"tabs-{phase}")))
+    tabs = {}
+    for t, tab in zip(TABS, call(st.tabs, TABS, default=GUIDE[phase][1], key=f"tabs-{phase}")):
+        with tab:
+            tabs[t] = call(st.container, height=560, border=False, key=f"tabbody-{t}")
 
     # -------------------------------------------------------------- requirements
     with tabs["Requirements"]:
@@ -479,7 +490,7 @@ with art_col:
             if smoke := orch.state.smoke:
                 (st.success if smoke["ok"] else st.error)(f"Last start with deploy/run.sh: {smoke['summary']}.")
                 with st.expander("Output of the app"):
-                    st.code(smoke["output"] or "(no output)", language="text")
+                    st.code(smoke["output"] or "(no output yet)", language="text")
             # Only in P6 and P7: the result goes to the chat, and the P1 chat is part of the RequirementsAgent's prompt.
             if phase in (Phase.DEPLOY, Phase.MAINTENANCE):
                 act(st, "Run Docker check", orch.check_docker,
@@ -569,3 +580,6 @@ with art_col:
             st.caption("Requirements without tests: " + (", ".join(g.uncovered("requirement", "test")) or "none"))
         else:
             st.caption("Trace graph is empty. Start with P1.")
+
+with st.container(key="fit"):   # sizes the chat column and tab bodies so the outer viewport stays fixed
+    components.html(look.FIT_CHAT, height=0)

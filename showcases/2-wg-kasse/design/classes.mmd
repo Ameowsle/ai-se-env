@@ -22,6 +22,7 @@ classDiagram
         +Database db
         +list_members() list
         +get_member(member_id) dict
+        +get_members(member_ids) list
         +seed_members() list
     }
 
@@ -123,6 +124,7 @@ classDiagram
     note for RequestHandler "Subclass of http.server.BaseHTTPRequestHandler"
     note for ApiError "Raised by services and rendered as JSON error by RequestHandler"
     note for SettlementCalculator "Greedy matching of largest debtor with largest creditor, ties broken alphabetically; at most n-1 transfers"
+    note for MemberRepository "get_members(member_ids) returns only the ids it found, so ExpenseService rejects unknown payer or participant ids with 400"
 
     AppServer *-- Config
     AppServer *-- Database
