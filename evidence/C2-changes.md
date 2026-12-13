@@ -10,7 +10,7 @@
 | Impact analysis | 8 s | 74 s (after a first ticket that got none) | 5 s |
 | Apply | 421 s, 5 LLM calls | 100 s, 5 LLM calls | 176 s, 5 LLM calls |
 | Files changed | 18 | 15 | 16 |
-| Tests afterwards | 134 of 134 | 107 of 108 | 69 of 69 |
+| Tests afterwards | 134 of 134 | 107 of 108 (108 after the wrong test was fixed) | 69 of 69 |
 | Drift check afterwards | in sync | in sync | in sync |
 | Ticket and diff | `showcases/1-putzplan/tickets/` | `showcases/2-wg-kasse/tickets/` | `showcases/3-bingo/tickets/` |
 
@@ -70,7 +70,7 @@ Its two questions are the two real ambiguities of the ticket: does "fewest" mean
 **The failing test is wrong, not the code.** `test_req_18_settle_up_endpoint_uses_calculator_transfer_shape`, new in this ticket, books a pizza for 10.00 paid by Anna and shared by Anna, Ben and Chiara, and expects Anna to receive 6.67. REQ-10 gives the remainder Rappen to the first name alphabetically, so Anna's share is 3.34, she is owed 6.66, and the code transfers 3.33 from Ben and 3.33 from Chiara. Another generated test in the same suite asserts exactly these shares (`test_expenses_and_settlements.py`: Anna 334, Ben 333, Chiara 333). We checked this by hand on the run's files, without the LLM. The refactoring itself kept the behaviour: the three REQ-18 tests from before the ticket, now pointed at the new class, pass, and so do the other 104 tests.
 
 **Where it went wrong:**
-1. **The tool cannot tell a wrong test from a broken change.** It reports "1 failed" and stops; the developer has to find out that the TesterAgent miscalculated a rounding rule it had tested correctly elsewhere. In P5 the TestAnalyst does exactly this; after a ticket the script did not run it.
+1. **The tool cannot tell a wrong test from a broken change.** It reports "1 failed" and stops; the developer has to find out that the TesterAgent miscalculated a rounding rule it had tested correctly elsewhere. In P5 the TestAnalyst does exactly this; after a ticket the script did not run it. Run later in the UI (2026-12-13), the TestAnalyst rewrote the wrong test, and WG-Kasse is at 108 of 108.
 2. **Nobody answered the questions,** as in change 1. This time the DesignAgent made the choice and wrote the reason down, which is the better case, but the developer was not asked.
 3. **The DeployerAgent changed deployment files although the analysis said none were needed:** comments in the Dockerfile and `run.sh`, and a new `docker-compose.yml`. Nothing breaks, but none of it belongs to the ticket.
 4. **The trace links the ticket to the wrong ids.** TICKET-2 "changes" REQ-1, REQ-2, REQ-3 and REQ-27, because the analysis listed them in its "no deployment change" row, but not CLS-SettlementCalculator or `settlement_calculator.py`, which it created. The second half is fixed in D39; the first is still open.

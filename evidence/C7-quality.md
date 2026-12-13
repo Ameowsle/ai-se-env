@@ -43,13 +43,13 @@ Both analyses name the exact line and the mechanism, in the words of the code. I
 - **Mutation check: 7 of 10 caught.** The three survivors are all in `src/app/main.py`, the HTTP layer: `parsed.path or "/"` → `and`, the nickname default `or` → `and`, and `flush=True` → `flush=False` (equivalent for the tests, it only changes buffering). No test starts the HTTP server, which is also why the trace lists REQ-18 (HTTP JSON API) as the one requirement without a test. Two tools, one gap.
 
 ### Mutation check with the stricter rule (D46)
-Rerun on copies of the final showcases, 2026-12-12, no LLM. The 9, 7 and 7 of 10 elsewhere in the evidence are the recorded runs, measured in P5 before the tickets.
+Rerun on copies of the final showcases, 2026-12-13, no LLM. The 9, 7 and 7 of 10 elsewhere in the evidence are the recorded runs, measured in P5 before the tickets.
 
 | Showcase | Result | Note |
 |---|---|---|
 | Putzplan | 8 of 10 | the same with the old rule: the ticket added code (`swap`), and one of the two survivors is in it |
 | Bingo | 7 of 10 | the same three survivors in `src/app/main.py` |
-| WG-Kasse | refused | needs green tests first; its ticket left one wrong test |
+| WG-Kasse | 7 of 9 (1 more not counted) | after the wrong test of its ticket was fixed (C2); one injected bug made the tests time out, which D46 does not count as caught |
 
 ### Putzplan and WG-Kasse
 - **Requirements, good:** questions first, then complete lists with assumptions (C1). WG-Kasse turned "the fewest transfers" into an honest assumption: the greedy algorithm needs at most n-1 transfers, "a globally minimal number of transfers is not guaranteed in pathological cases".
