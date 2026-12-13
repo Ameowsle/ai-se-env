@@ -14,7 +14,7 @@ Every phase has the same screen: the phase stepper on top, the agent in charge w
 | P4 Code | the code check result (parses, every file linked, matches the class diagram); files and their `Implements:` line in the Code tab | |
 | P5 Testing | per-test results with their requirement; inject a bug, run the mutation check, let the TestAnalyst explain a failure | [bingo-p5.png](img/bingo-p5.png) |
 | P6 Deployment | the deployment check, then **Start the app** runs `deploy/run.sh` and shows its output; **Run Docker check** starts the container and asks the app (D43) | [bingo-p6.png](img/bingo-p6.png), [wg-kasse-docker-check.jpg](img/wg-kasse-docker-check.jpg) |
-| P7 Maintenance | pastes a ticket, reads the impact analysis, **Apply ticket**; the Tickets tab keeps the analysis and the diff; **Drift** compares code and class diagram | [bingo-p7.png](img/bingo-p7.png), [bingo-ticket.png](img/bingo-ticket.png) |
+| P7 Maintenance | pastes a ticket, reads the impact analysis, applies it one artefact at a time (**Apply requirements**, **Apply design**, …) or **Discard ticket** to undo it (D53); the Tickets tab keeps the analysis and the diff; **Drift** compares code and class diagram | [bingo-p7.png](img/bingo-p7.png), [bingo-ticket.png](img/bingo-ticket.png) |
 | any phase | the Trace tab follows a requirement to its code and tests (C5) | [bingo-trace-REQ-10.png](img/bingo-trace-REQ-10.png) |
 
 ![P1 after one round of questions](img/bingo-p1.png)

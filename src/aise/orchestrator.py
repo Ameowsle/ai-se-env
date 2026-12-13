@@ -113,6 +113,9 @@ ARTEFACT_AREA = {"requirements": "requirements.md", "design": "design/", "code":
                  "deployment": "deploy/"}
 ARTEFACT_AGENT = {"requirements": "RequirementsAgent", "design": "DesignAgent", "code": "CoderAgent",
                   "tests": "TesterAgent", "deployment": "DeployerAgent"}
+# What a ticket's steps may change besides the files; discarding the ticket sets it back (D53)
+TICKET_UNDO = {"design_problems", "review", "test_report", "pending_fix", "run_command", "smoke", "docker", "basis",
+               "code_gaps", "test_gaps"}
 PLACEHOLDER = re.compile(r"[.…\s]*|placeholder|todo|tbd", re.I)
 NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)]\s")      # "1. ..." or "2) ..." in a developer's message
 REQ_ID = re.compile(r"\bREQ-\d+\b")
@@ -522,36 +525,95 @@ class Orchestrator:
 
     @action
     def apply_ticket(self) -> str:
+        """Every step of the pending ticket that is left, at once (scripts and "Apply all steps")."""
+        t, why = self._ticket_to_apply()
+        if not t:
+            return why
+        self._ticket_begin(t)
+        while self._ticket_next(t):
+            self._ticket_step(t)
+        return self._ticket_finish(t)
+
+    @action
+    def apply_ticket_step(self) -> str:
+        """The next step of the pending ticket only, one artefact in the order of the phases (D53). The developer
+        looks at what it changed and then applies the next step, or discards the ticket, which undoes every step."""
+        t, why = self._ticket_to_apply()
+        if not t:
+            return why
+        self._ticket_begin(t)
+        artefact = self._ticket_next(t)
+        log, reply = self._ticket_step(t)
+        plan = self._ticket_plan(t)
+        if not (nxt := self._ticket_next(t)):
+            return self._ticket_finish(t)
+        said = f"\n\n**{ARTEFACT_AGENT[artefact]}:** {reply}" if reply and not log[0].startswith("⚠️") else ""
+        return (f"{t['id']} step {plan.index(artefact) + 1} of {len(plan)}: {artefact}\n\n" + "\n\n".join(log)
+                + said + f"\n\nCheck the change. Next: **{nxt}**. Apply the next step, or discard the ticket "
+                "to undo every change it made.")
+
+    def ticket_progress(self) -> tuple[list[str], list[str]]:
+        """The steps of the pending ticket and the ones already applied, for the UI."""
+        t = self.state.pending_ticket
+        return (self._ticket_plan(t), list(t.get("done", []))) if t else ([], [])
+
+    def _ticket_to_apply(self) -> tuple[dict | None, str]:
         t = self.state.pending_ticket
         if not t:
-            return "No ticket pending."
-        changes = t["analysis"]["changes"]
-        if not changes:
-            return f"Nothing to apply: {t['id']} has no impact analysis yet. Write more about it, or discard it."
+            return None, "No ticket pending."
+        if not t["analysis"]["changes"]:
+            return None, f"Nothing to apply: {t['id']} has no impact analysis yet. Write more about it, or discard it."
+        return t, ""
+
+    @staticmethod
+    def _ticket_plan(t: dict) -> list[str]:
+        """The artefacts the impact analysis names, in the order of the phases."""
+        return [a for a in ARTEFACT_AREA if any(c["artefact"] == a for c in t["analysis"]["changes"])]
+
+    def _ticket_next(self, t: dict) -> str:
+        return next((a for a in self._ticket_plan(t) if a not in t.get("done", [])), "")
+
+    def _ticket_begin(self, t: dict) -> None:
+        """Before the first step: what the project looks like, to show what the ticket changed and to undo it."""
+        if "done" in t:
+            return
+        t.update(done=[], log=[], design_changed=False, known=sorted(self.graph.nodes),
+                 before=self._artefacts(), graph=self.graph.model_dump(mode="json"),
+                 state=self.state.model_dump(mode="json", include=TICKET_UNDO))
+
+    def _ticket_step(self, t: dict) -> tuple[list[str], str]:
+        """One artefact of the ticket: the agent of its phase changes it. Returns the log lines and its answer."""
+        artefact, changes = self._ticket_next(t), t["analysis"]["changes"]
         instruction = (f"Apply ticket {t['id']}: {t['text']}\n\nImpact analysis:\n"
                        + "\n".join(f"- {c['artefact']} {c['ids']}: {c['description']}" for c in changes))
-        design_changed = False      # the code has to follow the design only if this ticket changed the design
         steps = {"requirements": lambda: self._requirements(instruction, history=False, named=t["text"]),
                  "design": lambda: self._design(instruction),
-                 "code": lambda: self._code(instruction, follow_design=design_changed),
+                 # the code has to follow the design only if this ticket changed the design
+                 "code": lambda: self._code(instruction, follow_design=t["design_changed"]),
                  "tests": lambda: self._tests(instruction), "deployment": lambda: self._deploy(instruction)}
-        before, known = self._artefacts(), set(self.graph.nodes)
-        log = []
-        for artefact in steps:
-            if any(c["artefact"] == artefact for c in changes):
-                ahead = self._artefacts()
-                reply = steps[artefact]()
-                now = self._artefacts()
-                where = ARTEFACT_AREA[artefact]
-                if not any(ahead.get(f) != now.get(f) for f in ahead.keys() | now.keys() if f.startswith(where)):
-                    # the agent answered (e.g. with questions) without changing anything: say so, never claim it
-                    log.append(f"⚠️ {artefact} NOT changed: the {ARTEFACT_AGENT[artefact]} changed no file in {where}"
-                               + (f". It answered: {_first_line(reply)}" if reply else ""))
-                    continue
-                design_changed |= artefact == "design"
-                log.append(f"✔ {artefact} updated ({ARTEFACT_AGENT[artefact]})")
-                if artefact == "design" and self.state.design_problems:
-                    log.append(f"⚠️ design check: {len(self.state.design_problems)} problem(s) remain")
+        ahead = self._artefacts()
+        reply = steps[artefact]()
+        now = self._artefacts()
+        where = ARTEFACT_AREA[artefact]
+        t["done"].append(artefact)
+        if not any(ahead.get(f) != now.get(f) for f in ahead.keys() | now.keys() if f.startswith(where)):
+            # the agent answered (e.g. with questions) without changing anything: say so, never claim it
+            log = [f"⚠️ {artefact} NOT changed: the {ARTEFACT_AGENT[artefact]} changed no file in {where}"
+                   + (f". It answered: {_first_line(reply)}" if reply else "")]
+        else:
+            t["design_changed"] |= artefact == "design"
+            log = [f"✔ {artefact} updated ({ARTEFACT_AGENT[artefact]})"]
+            if artefact == "design" and self.state.design_problems:
+                log.append(f"⚠️ design check: {len(self.state.design_problems)} problem(s) remain")
+            changed = sorted(f for f in ahead.keys() | now.keys() if ahead.get(f) != now.get(f))
+            log.append("Files changed in this step: " + ", ".join(changed))
+        t["log"] += [line for line in log if not line.startswith("Files changed in this step")]
+        self._last_agent = "Orchestrator"
+        return log, reply
+
+    def _ticket_finish(self, t: dict) -> str:
+        """After the last step: checks, tests, drift, trace links, the diff and the resolution of the ticket."""
+        log, before, known = list(t["log"]), t["before"], set(t["known"])
         if self.ws.files("design", "*.mmd") and (problems := self._check_design()):
             # e.g. a new requirement that no design element realizes: the propagation stopped somewhere
             log.append(f"⚠️ design check after the ticket: {len(problems)} problem(s): " + "; ".join(shorten(problems, 5)))
@@ -562,7 +624,7 @@ class Orchestrator:
         changed = sorted(f for f in before.keys() | after.keys() if before.get(f) != after.get(f))
         # Links the analysis could not make yet: what the ticket created (a requirement, use case, test ...) and
         # the source files it changed, which the analysis may not have named
-        for i in {i for c in changes for i in c["ids"]} | set(changed) | (set(self.graph.nodes) - known):
+        for i in {i for c in t["analysis"]["changes"] for i in c["ids"]} | set(changed) | (set(self.graph.nodes) - known):
             if i in self.graph.nodes and i != t["id"]:
                 self.graph.link(t["id"], i, "changes")
         log.append("**Files changed:** " + (", ".join(changed) or "none"))
@@ -576,10 +638,26 @@ class Orchestrator:
         return f"{t['id']} propagated:\n\n" + "\n\n".join(log)
 
     def discard_ticket(self) -> None:
+        """Drop the pending ticket. Steps already applied are undone: files, trace and checks as before (D53)."""
         if t := self.state.pending_ticket:
-            self.ws.write(f"tickets/{t['id']}.md", self.ws.read(f"tickets/{t['id']}.md") + "\n## Discarded by the developer\n")
+            undone = ""
+            if t.get("done"):
+                before = t["before"]
+                for f in set(self._artefacts()) - set(before):
+                    (self.ws.root / f).unlink(missing_ok=True)
+                for f, content in before.items():
+                    self.ws.write(f, content)
+                    if f.endswith(".sh"):
+                        (self.ws.root / f).chmod(0o755)
+                self.graph = TraceGraph.model_validate(t["graph"])
+                restored = State.model_validate({**self.state.model_dump(mode="json"), **t["state"]})
+                for field in TICKET_UNDO:
+                    setattr(self.state, field, getattr(restored, field))
+                undone = f" Undone: {', '.join(t['done'])}."
+            self.ws.write(f"tickets/{t['id']}.md", self.ws.read(f"tickets/{t['id']}.md")
+                          + f"\n## Discarded by the developer\n{undone.strip()}\n")
             self.state.pending_ticket = None
-            self._say("user", f"Discarded {t['id']}.", agent=BUTTON)
+            self._say("user", f"Discarded {t['id']}.{undone}", agent=BUTTON)
             self.save()
 
     # ------------------------------------------------------------------ C7: injected bugs
@@ -1086,7 +1164,10 @@ class Orchestrator:
     def _ticket(self, text: str) -> str:
         """P7. A new ticket gets an impact analysis. While a ticket is pending, a message answers its questions:
         the same ticket is analysed again with the answer, instead of opening a second ticket."""
-        if pending := self.state.pending_ticket:
+        if (pending := self.state.pending_ticket) and pending.get("done"):
+            return (f"{pending['id']} is being applied step by step ({', '.join(pending['done'])} done). Apply the "
+                    "next step, or discard the ticket to undo it, before you write about it again.")
+        if pending:
             tid, full = pending["id"], f"{pending['text']}\n\nDeveloper: {text}"
             self.graph.remove(tid)                             # its old impact links
         else:

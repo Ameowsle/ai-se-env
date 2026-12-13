@@ -237,6 +237,7 @@ report = orch.state.test_report
 design_problems = orch.current_design_problems() if orch.ws.files("design", "*.mmd") else None
 drift = orch.drift_report() if orch.ws.files("src") and orch.ws.files("design", "*.mmd") else None
 actions = []   # (label, function, disabled, busy text)
+nxt = ""       # the next step of a pending ticket (D53)
 if phase in QUICK:
     actions.append((QUICK[phase][0], lambda: orch.send(QUICK[phase][1]), False, BUSY[phase]))
 if phase in (Phase.DESIGN, Phase.REFINEMENT):
@@ -253,7 +254,12 @@ if phase == Phase.DEPLOY:
                 ("Build Docker image", orch.build_image, not orch.ws.read("deploy/Dockerfile"), "docker build…")]
 if phase == Phase.MAINTENANCE:
     ticket = orch.state.pending_ticket
-    actions += [("Apply ticket", orch.apply_ticket, not ticket, "Propagating the ticket through all artefacts…"),
+    plan, done = orch.ticket_progress()
+    nxt = next((a for a in plan if a not in done), "")
+    # One step per artefact, in the order of the phases: the developer checks each before the next (D53)
+    actions += [(f"Apply {nxt}" if nxt else "Apply ticket", orch.apply_ticket_step, not nxt,
+                 f"Applying {ticket['id']}: {nxt}…" if nxt else ""),
+                ("Apply all steps", orch.apply_ticket, not nxt, "Propagating the ticket through all artefacts…"),
                 ("Discard ticket", orch.discard_ticket, not ticket, "")]
 if phase in (Phase.DEPLOY, Phase.MAINTENANCE) and orch.ws.files("deploy"):
     # The smoke test above stops the app after 20 s; this one keeps it running for the developer to try (D42).
@@ -281,7 +287,7 @@ if show_card:
         with act_col:
             cols = button_row(len(actions) + 2)
             for col, (label, fn, disabled, busy) in zip(cols, actions):
-                act(col, label, fn, disabled=disabled, primary=label in (QUICK.get(phase, ("",))[0], "Apply ticket"),
+                act(col, label, fn, disabled=disabled, primary=label in (QUICK.get(phase, ("",))[0], f"Apply {nxt}"),
                     busy=busy)
             if with_drift:   # design and code compared by plain code; the developer picks the direction of a repair
                 with call(cols[-2].popover, "Drift", icon=":material/compare_arrows:"):
@@ -512,7 +518,14 @@ with art_col:
     # -------------------------------------------------------------- tickets
     with tabs["Tickets"]:
         if t := orch.state.pending_ticket:
-            st.info(f"{t['id']} is waiting: answer its questions in the chat, then apply or discard it.")
+            plan, done = orch.ticket_progress()
+            if done:
+                steps = " → ".join(f"✔ {a}" if a in done else a for a in plan)
+                st.info(f"{t['id']} is applied step by step: {steps}. Check the last change in its tab, then apply "
+                        "the next step, or discard the ticket to undo every step.")
+            else:
+                st.info(f"{t['id']} is waiting: answer its questions in the chat, then apply it step by step "
+                        f"({' → '.join(plan) or 'no plan yet'}) or discard it.")
         tickets = sorted(ws.files("tickets", "*.md"), key=lambda f: int(re.sub(r"\D", "", f) or 0), reverse=True)
         for f in tickets:
             body = ws.read(f)

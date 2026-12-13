@@ -127,6 +127,8 @@ def run_step(o: Orchestrator, command: str, arg: str) -> str:
             return o.sync_code_from_design()
         case "apply":
             return o.apply_ticket()
+        case "apply-step":
+            return o.apply_ticket_step()
         case "discard":
             o.discard_ticket()
             return "Ticket discarded."

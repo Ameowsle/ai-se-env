@@ -119,7 +119,7 @@ def test_every_phase_renders_with_a_full_project(full):
         if phase in QUICK:
             assert QUICK[phase][0] in labels
     # P7: the pending ticket can be applied, the resolved one shows its diff, the injected bug is visible
-    assert "Apply ticket" in labels and "Discard ticket" in labels
+    assert {"Apply code", "Apply all steps", "Discard ticket"} <= set(labels)       # the pending ticket changes code (D53)
     assert any("TICKET-2 is waiting" in i.value for i in at.info)
     assert any("Injected bug" in e.value for e in at.error)
     assert any(c.language == "diff" for c in at.code)
