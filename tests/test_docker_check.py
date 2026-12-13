@@ -175,3 +175,22 @@ def test_the_orchestrator_checks_a_copy_and_keeps_the_result(tmp_path, monkeypat
     assert o.check_docker().startswith("✅ Docker check: fine.")
     assert seen[0][0] != o.ws.root and seen[0][1:] == (True, "demo")
     assert Orchestrator("demo", get_settings()).state.docker["summary"] == "fine"
+
+
+def test_the_docker_command_gets_no_api_key_and_the_stack_no_host_access(root, monkeypatch):
+    """D44 for Docker: Compose fills `${OPENROUTER_API_KEY}` and a bare `- OPENROUTER_API_KEY` from its own
+    environment, so a compose file the model wrote could hand our key to the container."""
+    seen = {}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-secret")
+    monkeypatch.setattr(dc.subprocess, "run", lambda *a, **kw: seen.update(kw) or subprocess.CompletedProcess(a, 0, "", ""))
+    dc._docker("compose", "version")
+    assert "OPENROUTER_API_KEY" not in seen["env"] and "PATH" in seen["env"]
+
+    stack = {"services": {"web": {
+        "network_mode": "host", "pid": "host", "privileged": True, "cap_add": ["SYS_ADMIN"],
+        "volumes": [{"type": "bind", "source": "/etc", "target": "/host-etc"},
+                    {"type": "bind", "source": str(root / "deploy/data"), "target": "/data"},
+                    {"type": "volume", "source": "data", "target": "/db"}]}}}
+    web = dc.isolated(stack, root)["services"]["web"]
+    assert not {"network_mode", "pid", "privileged", "cap_add"} & set(web)
+    assert [v["target"] for v in web["volumes"]] == ["/data", "/db"]

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from .deploy_check import COMPOSE_FILES, PORT_HINTS, RunResult, port_setting
+from .testing import clean_env
 
 EXPOSE = PORT_HINTS[-1]
 # The path of a health check that the stack defines itself, e.g. http://127.0.0.1:8000/api/topics
@@ -26,10 +27,11 @@ class DockerResult(RunResult):
 
 
 def _docker(*args: str, stdin: str | None = None, timeout: int = 60) -> subprocess.CompletedProcess:
-    """Every call of the docker command goes through here (the tests replace this function)."""
+    """Every call of the docker command goes through here (the tests replace this function). Without our API key in
+    the environment: Compose fills `${OPENROUTER_API_KEY}` and a bare `- OPENROUTER_API_KEY` from it (D44)."""
     try:
         return subprocess.run(["docker", *args], input=stdin, capture_output=True, text=True, errors="replace",
-                              timeout=timeout)
+                              timeout=timeout, env=clean_env())
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args, 124, "", f"no answer within {timeout} s")
 
@@ -45,12 +47,24 @@ def docker_problem() -> str:
     return ""
 
 
-def isolated(stack: dict) -> dict:
+HOST_ACCESS = ("privileged", "cap_add", "devices", "security_opt")
+
+
+def isolated(stack: dict, root: Path | None = None) -> dict:
     """The stack without anything it could share with another one on this machine: fixed names, image tags and host
-    ports (Docker picks free ones). Without a restart policy, so that a crash is seen as a crash."""
+    ports (Docker picks free ones). Without a restart policy, so that a crash is seen as a crash. Without access to
+    the host: no host network, PID or IPC namespace, no privileges, and no bind mount outside `root`, the copy of
+    the project."""
     for service in stack["services"].values():
-        for key in ("container_name", "restart") + (("image",) if service.get("build") else ()):
+        for key in ("container_name", "restart") + (("image",) if service.get("build") else ()) + HOST_ACCESS:
             service.pop(key, None)
+        for key in ("network_mode", "pid", "ipc"):
+            if str(service.get(key, "")).startswith("host"):
+                service.pop(key)
+        if root is not None:
+            inside = (str(root), str(root.resolve()))
+            service["volumes"] = [v for v in service.get("volumes") or [] if not isinstance(v, dict)
+                                  or v.get("type") != "bind" or str(v.get("source", "")).startswith(inside)]
         (service.get("deploy") or {}).pop("restart_policy", None)
         for port in service.get("ports") or []:
             port.pop("published", None)
@@ -68,12 +82,12 @@ def load_stack(root: Path, project: str) -> tuple[dict, str]:
     for name in COMPOSE_FILES:
         if (path := root / "deploy" / name).exists():
             r = _docker("compose", "-p", project, "-f", str(path), "config", "--format", "json")
-            return (isolated(json.loads(r.stdout)), "") if r.returncode == 0 else ({}, r.stderr.strip())
+            return (isolated(json.loads(r.stdout), root), "") if r.returncode == 0 else ({}, r.stderr.strip())
     dockerfile = (root / "deploy/Dockerfile").read_text(encoding="utf-8", errors="replace")
     m = EXPOSE.search(dockerfile)
     port = int(m[1]) if m else port_setting(root)[1]
     return isolated({"services": {"app": {"build": {"context": str(root), "dockerfile": "deploy/Dockerfile"},
-                                          "ports": [{"target": port}] if port else []}}}), ""
+                                          "ports": [{"target": port}] if port else []}}}, root), ""
 
 
 def health_path(service: dict) -> str:
