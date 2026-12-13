@@ -97,6 +97,7 @@ class State(BaseModel):
     pending_ticket: dict | None = None
     ticket_count: int = 0
     run_command: str = ""                                       # how the CoderAgent says the app starts
+    how_to_run: str = ""                                        # how the DeployerAgent says to run it (D54)
     injected_bug: dict | None = None                            # a bug the developer injected on purpose (C7)
     smoke: dict | None = None                                   # last start of the app with deploy/run.sh
     docker: dict | None = None                                  # last Docker check (D43)
@@ -114,8 +115,8 @@ ARTEFACT_AREA = {"requirements": "requirements.md", "design": "design/", "code":
 ARTEFACT_AGENT = {"requirements": "RequirementsAgent", "design": "DesignAgent", "code": "CoderAgent",
                   "tests": "TesterAgent", "deployment": "DeployerAgent"}
 # What a ticket's steps may change besides the files; discarding the ticket sets it back (D53)
-TICKET_UNDO = {"design_problems", "review", "test_report", "pending_fix", "run_command", "smoke", "docker", "basis",
-               "code_gaps", "test_gaps"}
+TICKET_UNDO = {"design_problems", "review", "test_report", "pending_fix", "run_command", "how_to_run", "smoke",
+               "docker", "basis", "code_gaps", "test_gaps"}
 PLACEHOLDER = re.compile(r"[.…\s]*|placeholder|todo|tbd", re.I)
 NUMBERED = re.compile(r"(?:^|\s)\d{1,2}[.)]\s")      # "1. ..." or "2) ..." in a developer's message
 REQ_ID = re.compile(r"\bREQ-\d+\b")
@@ -276,6 +277,60 @@ class Orchestrator:
     def save(self) -> None:
         self.ws.state_path.write_text(self.state.model_dump_json(indent=2), encoding="utf-8")
         self.graph.save(self.ws.trace_path)
+        if self.ws.read("requirements.md").strip():
+            self.ws.write("README.md", self.readme())
+
+    def readme(self) -> str:
+        """README.md of the generated project: what it is, how to start and test it, the requirements with their
+        verification, the folders. Written by plain code from the artefacts after every action, no LLM (D54)."""
+        name = re.sub(r"^\d+-", "", self.showcase)
+        out = [f"# {name}", "", "Generated with aise. This file is written from the project's artefacts after every "
+               "step; edit the artefacts, not this file.", ""]
+        asked = next((m.content for m in self.state.chat if m.role == "user" and not m.agent
+                      and m.phase == Phase.REQUIREMENTS), "")
+        if asked:
+            first = asked.strip().split("\n\n")[0]
+            out += ["## What it is", "", "What the developer asked for:", "",
+                    "> " + (first[:600] + " …" if len(first) > 600 else first).replace("\n", "\n> "), ""]
+        start = []
+        if self.ws.read("deploy/run.sh"):
+            start.append("- Without Docker: `./deploy/run.sh`")
+        if self.ws.read("deploy/docker-compose.yml"):
+            start.append("- With Docker: `docker compose -f deploy/docker-compose.yml up --build`")
+        elif self.ws.read("deploy/Dockerfile"):
+            start.append(f"- With Docker: `docker build -f deploy/Dockerfile -t {name} .` and then "
+                         f"`docker run --rm -it {name}`")
+        if self.state.run_command:
+            start.append(f"- From the source: `PYTHONPATH=src {self.state.run_command}`")
+        if start:
+            out += ["## Start", "", "Run these commands from this folder.", "", *start, ""]
+            if self.state.how_to_run.strip():
+                out += ["What the DeployerAgent says about running it:", "", self.state.how_to_run.strip(), ""]
+        if self.ws.files("tests", "test_*.py"):
+            report = self.state.test_report
+            out += ["## Tests", "", "`PYTHONPATH=src python -m pytest -q tests`", ""]
+            if report:
+                out += [f"Last run in aise: {report.passed} passed, {report.failed + report.errors} failing, "
+                        f"{report.total} in all.", ""]
+        if reqs := parse_requirements(self.ws.read("requirements.md")):
+            verdicts = self.verification()
+            out += ["## Requirements", "", *([verification_line(verdicts), ""] if verdicts else []),
+                    "| Id | Priority | Status | Requirement |", "|---|---|---|---|"]
+            for r in reqs:
+                text = r["text"] if len(r["text"]) <= 140 else r["text"][:140].rsplit(" ", 1)[0] + " …"
+                out.append(f"| {r['id']} | {r.get('priority', '')} | {verdicts.get(r['id'], '')} | "
+                           f"{text.replace('|', '/')} |")
+            out += ["", "The full text is in [requirements.md](requirements.md).", ""]
+        folders = [("requirements.md", "the requirements, numbered REQ-1, REQ-2, …"),
+                   ("design/", "Mermaid diagrams (use cases, classes, sequences) and the design index"),
+                   ("src/", "the code; every file names the requirements it implements in `# Implements:`"),
+                   ("tests/", "pytest tests named `test_req_<n>_…` after the requirement they test"),
+                   ("deploy/", "start script and Docker files"),
+                   ("tickets/", "maintenance tickets with their impact analysis and diff"),
+                   ("trace.json", "the trace from each requirement to design, code and tests")]
+        out += ["## Folders", ""] + [f"- `{f}`: {what}" for f, what in folders
+                                     if (self.ws.root / f).is_file() or self.ws.files(f.rstrip("/"))] + [""]
+        return "\n".join(out)
 
     def send(self, text: str) -> str:
         """Chat message from the developer, routed to the agent of the current phase."""
@@ -1160,6 +1215,8 @@ class Orchestrator:
                 (self.ws.root / path).chmod(0o755)
         if r.files:
             self._record_basis(Phase.DEPLOY)
+        if r.how_to_run.strip():
+            self.state.how_to_run = r.how_to_run
 
     def _ticket(self, text: str) -> str:
         """P7. A new ticket gets an impact analysis. While a ticket is pending, a message answers its questions:

@@ -455,6 +455,25 @@ def test_deployment_check_sends_problems_back_once_and_the_app_starts(tested, sc
     assert "ran and exited with code 0" in tested.smoke_test() and tested.state.smoke["ok"]
 
 
+def test_generated_project_gets_a_readme(tested, script):
+    """D54: written by plain code from the artefacts, so it follows every step."""
+    readme = tested.ws.read("README.md")
+    assert "./deploy/run.sh" not in readme and "- From the source: `PYTHONPATH=src python -m app.main`" in readme
+    assert "`PYTHONPATH=src python -m pytest -q tests`" in readme and "Last run in aise: 1 passed" in readme
+    assert "Requirements verified: 1 of 1" in readme and "| REQ-1 | must | verified |" in readme
+    script.add("DeployerAgent", DeployResult(
+        files=[DeployFile(path="deploy/run.sh", content="#!/bin/bash\ncd \"$(dirname \"$0\")/..\"\necho started\n"),
+               DeployFile(path="deploy/Dockerfile", content="FROM python:3.12\nCOPY src/ /app/src/\n"
+                                                            "CMD python -m app.main\n")],
+        how_to_run="Run `./deploy/run.sh`.", message="Ready."))
+    tested.goto(Phase.DEPLOY)
+    tested.send(QUICK[Phase.DEPLOY][1])
+    readme = tested.ws.read("README.md")
+    assert "- Without Docker: `./deploy/run.sh`" in readme and "docker build -f deploy/Dockerfile" in readme
+    assert "Run `./deploy/run.sh`." in readme and "- `deploy/`: start script and Docker files" in readme
+    assert "README.md" not in tested._artefacts()                               # not an artefact of a ticket
+
+
 def test_injected_bug_is_caught_explained_and_fixed(tested, script):
     tested.edit_file("src/app/todo.py", BUGGY)
     assert tested.run_tests().startswith("✅")

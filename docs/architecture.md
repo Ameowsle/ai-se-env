@@ -25,7 +25,7 @@ flowchart LR
     O --> T2[[drift check<br/>Mermaid vs AST]]
     O --> T3[[git commit as agent]]
     O --> T7[[bug injector<br/>flip one operator, run tests]]
-    O <--> WS[(showcases/name<br/>requirements.md, design/*.mmd,<br/>src, tests, deploy, tickets + diffs)]
+    O <--> WS[(showcases/name<br/>requirements.md, design/*.mmd,<br/>src, tests, deploy, tickets + diffs,<br/>README.md)]
     O <--> TG[(trace.json<br/>REQ → UC/CLS → file → test)]
     O --> LOG[(llm_calls.jsonl, run-log.md)]
     RA & DA & DR & CA & TA & AN & DE & MA -.-> LLM{{DeepSeek v4.1 Flash<br/>via OpenRouter}}
