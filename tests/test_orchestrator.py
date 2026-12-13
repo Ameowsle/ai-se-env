@@ -835,3 +835,43 @@ def test_an_answer_carries_the_llm_runs_behind_it(orch):
     assert steps[0]["submissions"] == 2 and steps[1]["replayed"]
     orch._say("assistant", "✅ approved.", "Orchestrator")
     assert orch.state.chat[-1].steps == []
+
+
+def test_edge_cases_of_the_checks_d45_d47_d48_d49(tested, script):
+    """Found in review: a ticket's impact analysis named every id, so D45 let requirements vanish; an answer without
+    files made a stale phase current (D48); a declared gap still counted as a missing test (D49); a skipped test
+    counted as failing (D47)."""
+    from aise.agents.platform import Gap
+    from aise.tools.testing import TestCase
+    reqs = tested.ws.read("requirements.md") + "- **REQ-2** (functional, must): The system shall delete items.\n"
+    tested.update_requirements(reqs)
+    # D45: the impact analysis lists REQ-2 under code, but the developer's ticket text names no id
+    from aise.agents.requirements import RequirementItem, RequirementsResult
+    answer = RequirementsResult(questions=[], assumptions=[], message="Renamed.", requirements=[
+        RequirementItem(id="REQ-1", text="The system shall add items.", kind="functional", priority="must")])
+    analysis = "Apply ticket TICKET-1: rename items\n\nImpact analysis:\n- code ['REQ-1', 'REQ-2']: rename"
+    assert not tested._requirements_problems(answer, analysis, analysis)            # the old behaviour
+    assert "missing: REQ-2" in tested._requirements_problems(answer, analysis, "rename items")[-1]
+
+    # D48: an answer without files leaves a stale phase stale
+    tested.goto(Phase.CODE)
+    tested.approve()
+    tested.edit_file("design/classes.mmd", tested.ws.read("design/classes.mmd") + "    class Extra\n")
+    assert Phase.CODE in tested.stale_phases()
+    question = CODE_RESULT.model_copy(update={"files": [], "message": "Which name?"})
+    script.add("CoderAgent", question)
+    script.add("CoderAgent", question)                  # the drift to the new class asks once more
+    tested.goto(Phase.CODE)
+    tested.send("Rename the class.")
+    assert Phase.CODE in tested.stale_phases()
+
+    # D49: a declared gap is not a missing test
+    suite = TEST_RESULT.model_copy(update={"gaps": [Gap(requirement="REQ-2", reason="browser only")]})
+    assert not any("must requirement" in p for p in tested._test_proposal_problems(suite))
+    assert any("REQ-2" in p for p in tested._test_proposal_problems(TEST_RESULT))
+
+    # D47: a skipped test is no evidence either way
+    report = tested.state.test_report
+    tested.state.test_report = report.model_copy(update={"cases": [
+        TestCase(file="tests/test_todo.py", name="test_req_2_delete_item", outcome="skipped"), *report.cases]})
+    assert tested.verification()["REQ-2"] == "no test"
