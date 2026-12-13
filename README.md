@@ -8,7 +8,7 @@ A multi-agent system, powered by an LLM, that accompanies a developer through al
 |---|---|---|
 | P1 Requirements | RequirementsAgent (`submit_requirements`) | `requirements.md` (asks clarifying questions first) |
 | P2 Design | DesignAgent (`submit_design`) | Mermaid UML in `design/` |
-| P3 Refinement | DesignAgent + DesignReviewer | updated diagrams, review findings |
+| P3 Refinement | DesignAgent + DesignReviewer (the review is offered in P2 and P3) | updated diagrams, review findings |
 | P4 Code | CoderAgent (`submit_code`) | `src/` |
 | P5 Testing | TesterAgent (`submit_tests`), TestAnalyst (`submit_analysis`, runs the tests with its fix) | `tests/`, test report |
 | P6 Deployment | DeployerAgent (`submit_deployment`) | `deploy/` (Dockerfile, compose, run script) |
@@ -55,9 +55,9 @@ Every LLM answer is cached in `.cache/llm/`. With `AISE_MOCK=1` the environment 
 ## Showcases
 | Showcase | Size | Folder | Status |
 |---|---|---|---|
-| Putzplan-Roulette (flat-share chore roulette, CLI) | small | `showcases/1-putzplan` | script ready (`demo/1-putzplan.txt`) |
-| WG-Kasse (shared expenses, SQLite, web front end) | medium | `showcases/2-wg-kasse` | script ready (`demo/2-wg-kasse.txt`) |
-| Buzzword-Bingo Live (real-time, several services) | larger | `showcases/3-bingo` | script ready (`demo/3-bingo.txt`) |
+| Putzplan-Roulette (flat-share chore roulette, CLI) | small | `showcases/1-putzplan` | recorded run P1 to P7, 2026-12-11 (`demo/1-putzplan.txt`) |
+| WG-Kasse (shared expenses, SQLite, web front end) | medium | `showcases/2-wg-kasse` | recorded run P1 to P7, 2026-12-11 (`demo/2-wg-kasse.txt`) |
+| Buzzword-Bingo Live (real-time, several services) | larger | `showcases/3-bingo` | recorded run P1 to P7, 2026-12-11 (`demo/3-bingo.txt`) |
 
 Every folder below `showcases/` appears in the UI.
 

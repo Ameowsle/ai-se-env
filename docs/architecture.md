@@ -43,7 +43,7 @@ phase and returns the problems; the agent fixes them and hands in once more (D40
 |---|---|---|---|
 | RequirementsAgent | P1, tickets | `submit_requirements` | a message for the developer, one requirement or more per numbered point, unique ids, no current requirement left out unless the developer named it (D45) |
 | DesignAgent | P2, P3, tickets, drift repair | `submit_design` | the design check on the merged design: Mermaid structure, sequence participants and calls against the class diagram, every requirement realized. A question (`action: answer`) passes at once and changes nothing. |
-| DesignReviewer | P3 | none | produces findings, not an artefact |
+| DesignReviewer | P2, P3 | none | produces findings, not an artefact |
 | CoderAgent | P4, tickets, drift repair | `submit_code` | on a sandbox copy with the proposed files: the code parses, every file has `# Implements:`, and (when the code has to follow the design) no drift against the class diagram |
 | TesterAgent | P5, tickets | `submit_tests` | on a sandbox copy: there are tests, they parse, they are named `test_req_<n>_...`, every functional must requirement has a test (D49), pytest collects and starts them. A failing assertion is no problem: it may have found a bug. |
 | TestAnalyst | P5 | `submit_analysis` | runs the tests with the proposed fix on a sandbox copy and reports what still fails |

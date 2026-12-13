@@ -11,9 +11,10 @@
 | Reached | P7, all 28 steps | P7, all 26 steps | P7, all 24 steps |
 | Requirements / use cases | 28 / 12 | 27 / 10 | 25 / 8 |
 | Classes / diagrams | 9 / 16 | 15 / 9 | 5 / 9 |
-| Source files / lines | 12 / 905 | 18 / 1514 | 10 / 1487 |
-| Tests (functions / cases), passing | 116 / 134, all | 63 / 108, 107 passing (1 wrong test, C2) | 69 / 69, all |
-| Mutation check | 9 of 10 caught | 7 of 10 | 7 of 10 |
+| Source files / lines | 12 / 905 | 18 / 1527 | 10 / 1487 |
+| Tests (functions / cases), passing | 116 / 134, all | 63 / 108, all (107 after the ticket; the wrong test was fixed later, C2) | 69 / 69, all |
+| Mutation check (recorded run, P5) | 9 of 10 caught | 7 of 10 | 7 of 10 |
+| Mutation check (final showcase, stricter rule D46) | 8 of 10 | 7 of 9, 1 not counted | 7 of 10 |
 | Ticket | new requirement: applied, 134 green | design change: applied at the second attempt, 107 of 108 green | bug: applied, 69 green |
 | LLM calls / tokens | 19 / 497k | 19 / 496k | 15 / 270k |
 | Model time | 18.5 min | 17.8 min | 18.9 min |

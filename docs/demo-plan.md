@@ -23,7 +23,7 @@ live calls with the recorded runs in `showcases/`, and every live step can be re
 ## Flow
 | Time | Showcase | What we do | Live | Model wait |
 |---|---|---|---|---|
-| 0:00 to 1:00 | slide | What aise is: seven agents propose, only the orchestrator writes, the developer approves every phase; everything carries a trace id (REQ, UC, CLS); checks without the LLM around every agent | | |
+| 0:00 to 1:00 | slide | What aise is: eight agents propose, only the orchestrator writes, the developer approves every phase; everything carries a trace id (REQ, UC, CLS); checks without the LLM around every agent | | |
 | 1:00 to 3:30 | new project `demo-putzplan` | P1: paste the one sentence; the RequirementsAgent asks five questions instead of guessing. Paste the five answers; requirements with assumptions come back. Point at one assumption ("fair" = least-assigned rotation). Approve (the button stays disabled while there are no requirements) | yes | about 3 s and 20 s |
 | 3:30 to 5:00 | `1-putzplan` (recorded) | Design tab: use cases, class diagram, one sequence diagram; the review findings the developer accepted or dismissed; the P3 comment that moved the JSON file into its own class (`design/rationale.md`) | no | none |
 | 5:00 to 7:30 | `1-putzplan` | Sidebar "Jump to phase": P5. Run tests (134 green, seconds). Tests tab, "Inject a bug": one operator flipped, a test turns red. "Analyse failures": the TestAnalyst names the cause and proposes a fix. "Apply proposed fix": green again. Then show the last mutation check (9 of 10 caught) and say that a generated test found a real bug in generated code (C7) | yes | about 15 s |
@@ -49,7 +49,7 @@ Optional, to show that the Docker files work: Deploy tab, "Run Docker check" (D4
   "Check drift" then reports `Card: methods only in code: marked_count` (checked on a copy, without the LLM).
 
 ## Lessons for the last slide
-1. **"Done" means little until someone reads it.** Every first run ended with exit code 0, and only the run logs showed what was usable. Bingo's ticket was green with tests that do not test the bug; WG-Kasse's was red because of a wrong test (C2).
+1. **"Done" means little until someone reads it.** Every first run ended with exit code 0, and only the run logs showed what was usable. Bingo's ticket was green with tests that do not test the bug; WG-Kasse's was red because of a wrong test, which the TestAnalyst fixed later (C2).
 2. **Context belongs in the prompt, checks belong in a tool.** Tool loops, invalid JSON and an empty impact analysis disappeared once the TestAnalyst and the MaintenanceAgent got everything in their prompt instead of a tool to read files (D37, D38). The tools the agents keep are checks: each agent hands its answer in through a submit tool that checks it and gives it the problems back (D40).
 3. **The checks around the LLM carry the reliability.** Design check, code check, drift check, trace and mutation check run without the LLM; every stop in the final runs was an LLM answer. What the checks do not stop is scope: in every ticket an agent changed files nobody asked for, visible only in the ticket's diff.
 
